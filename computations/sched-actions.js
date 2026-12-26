@@ -205,6 +205,7 @@
       d.events.push({ id: id, title: row[0], space: c.space });
       d.programs.push(c.program);
       d.short += c.short;
+      if (c.needsOverride) d.needsOverride = true;
       if (webctrl && (!d.webctrl || webctrl.ymd > d.webctrl.ymd)) d.webctrl = webctrl;
     });
     var out = [];
@@ -214,7 +215,8 @@
       Object.keys(u.days).forEach(function (date) {
         var d = u.days[date];
         d.spans = mergeSpans(d.spans);
-        var sig = d.spans.map(function (g) { return g[0] + '-' + g[1]; }).join(',');
+        // a date under a Holiday needs an Override schedule, so it is not one line with a date that needs a Normal one
+        var sig = d.spans.map(function (g) { return g[0] + '-' + g[1]; }).join(',') + (d.needsOverride ? '|override' : '');
         (bySig[sig] = bySig[sig] || []).push(date);
       });
       Object.keys(bySig).forEach(function (sig) {
@@ -225,9 +227,11 @@
         var names = uniq(programs.map(programName));
         var spans = ds[0].spans;
         var webctrl = ds.reduce(function (best, d) { return d.webctrl && (!best || d.webctrl.ymd > best.ymd) ? d.webctrl : best; }, null);
-        var change = 'add ' + spansText(spans) + (u.group ? ' to group ' + u.group : '');
+        var needsOverride = !!ds[0].needsOverride;
+        var change = 'add ' + spansText(spans) + (u.group ? ' to group ' + u.group : '') + (needsOverride ? ' with Override priority' : '');
         out.push({
           change: change,
+          needsOverride: needsOverride,
           webctrl: webctrl ? Object.assign({ text: webctrlText(webctrl) }, webctrl) : null,
           id: uk + '|' + sig,
           date: dates[dates.length - 1],
@@ -257,13 +261,14 @@
   }
 
   // A schedule of the event's scheduling group that is saved but has no day selected (not active) and whose occupied periods span every
-  // uncovered stretch: turning it on is easier than a new schedule. Returns { name, days:'Wed,Thu' } or null. dates = the dates of the line.
+  // uncovered stretch: turning it on is easier than a new schedule. Under a Holiday only a saved Override schedule helps. Returns { name, days:'Wed,Thu' } or null. dates = the dates of the line.
   function activateOption(o, a, dates) {
     var g = null;
     var hit = null;
     BC.groupsFor(o.groups, a.program).some(function (grp) {
       hit = (grp.schedules || []).filter(function (s) {
         if (BD.scheduleActive(s) || s.type === 'date' || s.type === 'recurring') return false;
+        if (a.needsOverride && BD.priorityRank(s) !== 3) return false;
         var occ = (s.periods || []).filter(function (p) { return p.mode === 'occ'; }).map(function (p) { return [p.from, p.to, 'occ']; });
         return occ.length && a.spans.every(function (sp) { return BC.minutesShort(occ, sp[0], sp[1]) === 0; });
       })[0];
@@ -559,7 +564,7 @@
       id: n.id,
       items: itemList.slice(0, ITEMS_SHOWN),
       more: more,
-      doThis: 'Do this: ' + base + ', add ' + doWhen + '.' + act,
+      doThis: 'Do this: ' + base + ', add ' + doWhen + (a.needsOverride ? ', with Override priority' : '') + '.' + act,
       why: why ? 'Why: ' + why : '',
       count: shownDates.length,
       dates: shownDates,

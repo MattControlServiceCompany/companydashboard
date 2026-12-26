@@ -135,7 +135,15 @@
     if (cur !== null) iv.push([cur, 1440]);
     return { name: nm[1], days: days, iv: iv };
   }
-  // A "Date" or "Date List" occupancy schedule of an audit event -> the SAME schedule object the groups import makes (BasDiff, app/bas-diff.js):
+  // The dates of a "Date Range" or "Dated Weekly" schedule: every day from the first to the last date, only on the weekdays named.
+  function datesBetween(first, last, days) {
+    var out = [];
+    for (var d = first; d <= last; d = addDays(d, 1)) {
+      if (!days.length || days.indexOf(BD.weekdayOf(d)) !== -1) out.push(d);
+    }
+    return out;
+  }
+  // A "Date", "Date List", "Date Range" or "Dated Weekly" occupancy schedule of an audit event -> the SAME schedule object the groups import makes (BasDiff, app/bas-diff.js):
   // { name, priority, type:'date', days:[], dates:['YYYY-MM-DD',..], from:'', to:'', recur:null, periods:[{mode:'occ'|'unocc', from, to}] (minutes), raw }.
   // At "h:m" set "Occupied" starts an occupied period, set "Unoccupied" an unoccupied one, set "null" ends the period before it (no value).
   // A period lasts until the next At line (or midnight). null for any other type, or a text with no name, no date or no period.
@@ -144,7 +152,7 @@
   function parseDateSchedule(txt) {
     var t = String(txt);
     var nm = t.match(/schedule "([^"]*)"/);
-    var ty = t.match(/^Type "(Date|Date List)"(.*)$/m);
+    var ty = t.match(/^Type "(Date|Date List|Date Range|Dated Weekly)"(.*)$/m);
     if (!nm || !ty) return null;
     var dates = [];
     var re = /"[A-Za-z]{3} (\d{1,2}) ([A-Za-z]{3}) (\d{4})"/g;
@@ -153,6 +161,13 @@
       if (!MON3[m[2]]) continue;
       var ymd = m[3] + '-' + pad(MON3[m[2]]) + '-' + pad(+m[1]);
       if (dates.indexOf(ymd) < 0) dates.push(ymd);
+    }
+    if (/Range|Weekly/.test(ty[1])) {
+      if ((ty[2].match(re) || []).length !== 2) return null; // no first or last date
+      var weekdays = ty[2].match(/days:(.*)$/);
+      var days = weekdays ? weekdays[1].split(/\s+/).filter(Boolean) : [];
+      if (weekdays && !days.length) return null; // no day selected: not active
+      dates = datesBetween(dates[0], dates[dates.length - 1], days);
     }
     var pr = t.match(/at priority "(\w+)"/);
     var marks = [];
@@ -167,7 +182,7 @@
     if (!dates.length || !periods.length) return null;
     return { name: nm[1], priority: pr ? pr[1] : 'Normal', type: 'date', days: [], dates: dates.sort(), from: '', to: '', recur: null, periods: periods, raw: '' };
   }
-  // The Date and Date List schedules the audit log shows on locations, as location entries { location, building, area, schedule } of the
+  // The dated schedules (Date, Date List, Date Range, Dated Weekly) the audit log shows on locations, as location entries { location, building, area, schedule } of the
   // same shape as en_bas_groups.locations, so BasCoverage.groupEffectOn / BasDiff.effectiveBlocksOn read them with the others (no second reader).
   // The log is the only record of date schedules that WebCTRL has deleted since (church use, one-off events). Each schedule keeps only the
   // dates it was in force for: from the day it was added up to the day before it was deleted or replaced (an Update closes the old text
@@ -498,12 +513,15 @@
   }
   var KIND_TYPE = { A: 'Schedule added', U: 'Schedule changed', D: 'Schedule deleted', S: 'Set point' };
   // The Weekly block an added or changed schedule has AFTER the edit ({ name, days, iv } from parseBlock), else null
-  // (deleted, set point, or a schedule type that is not Weekly). The Calendar "What needs to change" card reads it to see if an edit spans an event.
+  // (deleted, set point, or a schedule type that is not Weekly), plus its priority. The Calendar "What needs to change" card reads it to see if an edit spans an event.
   function newBlockOf(kind, text) {
-    if (kind === 'A') return parseBlock(text);
-    if (kind !== 'U') return null;
-    var j = text.indexOf('New values:');
-    return j < 0 ? null : parseBlock(text.slice(j));
+    if (kind !== 'A' && kind !== 'U') return null;
+    var j = kind === 'U' ? text.indexOf('New values:') : 0;
+    var block = j < 0 ? null : parseBlock(text.slice(j));
+    if (!block) return null;
+    var priority = text.slice(j).match(/at priority "(\w+)"/);
+    block.priority = priority ? priority[1] : 'Normal';
+    return block;
   }
   // 'Occupied heating 63\u00B0F \u2192 66\u00B0F; Occupied cooling 68\u00B0F \u2192 73\u00B0F' from the stored lines 'H 63 66' and 'C 68 73'.
   function setPointWords(text) {
@@ -514,7 +532,7 @@
   }
   // The schedule and set point events of a stored audit log, newest first, for the Calendar tab.
   // opts.today (YYYY-MM-DD) with opts.days gives the range: events on or after today minus days. No days = every stored event.
-  // dateSchedules = dateScheduleEntries(store): the Date and Date List schedules of the log as location entries (see there).
+  // dateSchedules = dateScheduleEntries(store): the dated schedules of the log as location entries (see there).
   // Returns { has, lastDay, total, dateSchedules, rows:[{ iso, ymd, type, building, area, what, operator, block }] }. block = newBlockOf (schedule added or changed, else null). has is false when nothing was imported.
   // operator is '' when the stored log came from an import made before names were kept (import the file again).
   function changeList(store, opts) {

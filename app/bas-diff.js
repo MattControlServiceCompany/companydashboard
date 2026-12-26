@@ -535,6 +535,19 @@
     }
     return { occ: occ, forcedUnocc: forced };
   }
+  // The Holiday and Override schedules with an unoccupied period in one of the spans [[from,to]] on a date: ['Winter Break (Holiday priority)'].
+  function unoccupiedByOn(schedules, ymd, spans) {
+    var names = [];
+    (schedules || []).forEach(function (s) {
+      if (priorityRank(s) < 2 || !scheduleAppliesOn(s, ymd)) return;
+      var hit = s.periods.some(function (p) {
+        return p.mode === 'unocc' && spans.some(function (span) { return p.from < span[1] && p.to > span[0]; });
+      });
+      var name = (s.name ? s.name + ' ' : '') + '(' + s.priority + ' priority)';
+      if (hit && names.indexOf(name) < 0) names.push(name);
+    });
+    return names;
+  }
   // 'LRC BBall Practice- BES Gym, Tue,Wed, 5:00 PM-8:30 PM'
   function scheduleText(s) {
     return [s.name, whenText(s), periodsText(s), s.priority !== 'Normal' ? s.priority : ''].filter(Boolean).join(', ');
@@ -697,6 +710,8 @@
     scheduleAppliesOn: scheduleAppliesOn,
     scheduleBlocksOn: scheduleBlocksOn,
     effectiveBlocksOn: effectiveBlocksOn,
+    unoccupiedByOn: unoccupiedByOn,
+    priorityRank: priorityRank,
     periodsText: periodsText,
     whenText: whenText,
     scheduleText: scheduleText,

@@ -2503,6 +2503,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.26.517', date: '2026-12-26', title: 'Calendar: events in a holiday need the Override priority',
+    items: [
+      { type: 'fix', text: 'Calendar to-dos: when a Holiday schedule keeps a space unoccupied during an event, the line says to add the schedule "with Override priority" and names the Holiday schedule. Before, the line gave only the times, and a Normal schedule does not change a Holiday.' },
+      { type: 'fix', text: 'Calendar to-dos: a saved Normal schedule is not suggested in a holiday. A Normal schedule edit in the audit log does not count as covered in a holiday.' },
+      { type: 'fix', text: 'Calendar: date range schedules in the WebCTRL audit log are read now, for example a winter break. A holiday on the whole district counts for every building.' },
+    ] },
   { v: 'v2026.12.25.516', date: '2026-12-25', title: 'Building models come back when the model is complete',
     items: [
       { type: 'improvement', text: 'Equipment Matrix: the "Building models" button is not shown until the building energy model is complete and tested. The saved model stays in the shared data.' },

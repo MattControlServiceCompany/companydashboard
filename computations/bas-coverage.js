@@ -460,6 +460,13 @@
     });
     return out;
   }
+  // The schedules of a program: those of its scheduling groups and those on its location path.
+  function schedulesOf(groups, locations, key) {
+    var out = [];
+    groupsFor(groups, key).forEach(function (g) { out = out.concat(g.schedules || []); });
+    locationsFor(locations, key).forEach(function (i) { out.push(locations[i].schedule); });
+    return out;
+  }
   // What the schedules of a program's scheduling groups and locations do on one date: { occ:[[from,to,'occ']], forced:[[from,to]] }.
   // The BAS copy is the effective schedule as exported on its day; a group schedule for another weekday (Mon-Thu copies
   // are borrowed for Mon, Tue, Wed) or a date, date-range or yearly schedule is invisible in it, so the group schedules are read here as well.
@@ -472,10 +479,7 @@
     var li = locationsFor(locations, key);
     var ck = gs.length || li.length ? gs.map(function (g) { return g.building + '|' + g.group; }).concat(li.map(function (i) { return '#' + i; })).join(',') + '|' + ymd : '';
     if (ck && cache && cache[ck]) return cache[ck];
-    var schedules = [];
-    gs.forEach(function (g) { schedules = schedules.concat(g.schedules || []); });
-    li.forEach(function (i) { schedules.push(locations[i].schedule); });
-    var e = BD.effectiveBlocksOn(schedules, ymd);
+    var e = BD.effectiveBlocksOn(schedulesOf(groups, locations, key), ymd);
     var out = {
       occ: e.occ.map(function (r) { return [r[0], r[1], 'occ']; }),
       forced: e.forcedUnocc,
@@ -483,23 +487,26 @@
     if (ck && cache) cache[ck] = out;
     return out;
   }
-  // The main schedule of a building on one date: the schedules on the building's own location path (the district and the building
-  // name, nothing below), read by BD.effectiveBlocksOn, the one reader. -> { has, occ:[[from,to,'occ']] }. has = false when the building
+  // The main schedule of a building on one date: the schedules on the building's own location path (the district, or the district and the
+  // building name, nothing below), read by BD.effectiveBlocksOn, the one reader. -> { has, occ:[[from,to,'occ']] }. has = false when the building
   // has no such schedule. A Holiday or Override unoccupied period is already left out of occ.
   function mainScheduleOn(locations, building, ymd) {
     var nb = norm(building);
     var schedules = [];
+    var district = []; // a district-wide schedule (a holiday) works on every building
     (locations || []).forEach(function (l) {
       var lp = String(l.location || '').split('/').map(norm).filter(Boolean);
       if (lp.length === 2 && lp[1] === nb) schedules.push(l.schedule);
+      else if (lp.length === 1) district.push(l.schedule);
     });
     if (!schedules.length) return { has: false, occ: [] };
-    var e = BD.effectiveBlocksOn(schedules, ymd);
+    var e = BD.effectiveBlocksOn(schedules.concat(district), ymd);
     return { has: true, occ: e.occ.map(function (r) { return [r[0], r[1], 'occ']; }) };
   }
   // A group whose members are not saved (an empty members list) in the event's building with schedules that together span [from,to] on
   // the date: the event is probably covered by it, but the program may not be in the group. -> { group, text } or null. Group name order.
-  function probableGroup(groups, building, ymd, from, to) {
+  // overrideOnly = a Holiday keeps the program unoccupied, so only the Override schedules of such a group can cover the event.
+  function probableGroup(groups, building, ymd, from, to, overrideOnly) {
     var nb = norm(building);
     var list = Object.keys(groups || {})
       .map(function (k) { return groups[k]; })
@@ -507,9 +514,10 @@
       .sort(function (a, b) { return a.group < b.group ? -1 : a.group > b.group ? 1 : 0; });
     for (var i = 0; i < list.length; i++) {
       var g = list[i];
-      var eff = BD.effectiveBlocksOn(g.schedules || [], ymd);
+      var usable = (g.schedules || []).filter(function (sc) { return !overrideOnly || BD.priorityRank(sc) === 3; });
+      var eff = BD.effectiveBlocksOn(usable, ymd);
       if (!eff.occ.length || minutesShort(eff.occ.map(function (r) { return [r[0], r[1], 'occ']; }), from, to)) continue;
-      var texts = (g.schedules || [])
+      var texts = usable
         .filter(function (sc) {
           return BD.scheduleBlocksOn(sc, ymd).some(function (b) { return b[0] < to && b[1] > from; });
         })
@@ -758,9 +766,12 @@
       var sg2 = unmatched.length ? checkUnmatched() : null;
       return sg2 ? done('suggest', sg2) : done('covered', 'Covered');
     }
+    // A Holiday (or Override) schedule makes an uncovered stretch unoccupied: only a schedule with the Override priority covers the event.
+    res.unoccupiedBy = BD.unoccupiedByOn(schedulesOf(ctx.groups, ctx.locations, res.program), date, res.gaps);
+    res.needsOverride = res.unoccupiedBy.length > 0;
     // No saved member list to say which group holds the program: a group with no saved members whose schedule spans the event is named
     // as the probable cover. It is not a to-do (no change is known to be needed) until the members are imported.
-    var maybe = probableGroup(ctx.groups, BD.keyBuilding(res.program), date, from, to);
+    var maybe = probableGroup(ctx.groups, BD.keyBuilding(res.program), date, from, to, res.needsOverride);
     if (maybe) {
       res.probable = maybe;
       return done('unknown', 'Not confirmed: group ' + maybe.group + ' may cover this (' + maybe.text + '). Its rooms are not saved.');
@@ -860,6 +871,7 @@
   // used (c.from) on the event's weekday, at the event's program location or one of its parent areas (a path prefix; a building-level edit
   // counts for every program of the building, a room-level edit only for programs in that room), with hours that overlap an uncovered
   // stretch. The edits together must span every uncovered stretch. The log names the location, not the group.
+  // Under a Holiday (c.needsOverride) only an edit with the Override priority counts.
   // Returns the newest such edit { ymd, operator } or null.
   function webctrlEditFor(edits, c, date) {
     var weekday = dayName(date).split(' ')[0];
@@ -875,7 +887,7 @@
       });
     };
     var hits = (edits || []).filter(function (e) {
-      return e.block && e.ymd > c.from && norm(e.building) === building && e.block.days.indexOf(weekday) !== -1 && atLocation(e) && overlaps(e);
+      return e.block && (!c.needsOverride || BD.priorityRank(e.block) === 3) && e.ymd > c.from && norm(e.building) === building && e.block.days.indexOf(weekday) !== -1 && atLocation(e) && overlaps(e);
     });
     if (!hits.length || !c.gaps.length) return null;
     var occupied = [];
@@ -975,12 +987,11 @@
     var space = c.space || 'This place';
     if (c.state === 'covered' && c.keys.length) {
       var key = c.keys[0];
-      var hit = null;
-      groupsFor(ctx.groups, key).some(function (g) {
-        return (g.schedules || []).some(function (s) {
+      var hit = null; // the schedule that spans the event; the highest priority one is the one that runs
+      groupsFor(ctx.groups, key).forEach(function (g) {
+        (g.schedules || []).forEach(function (s) {
           var b = holding(BD.scheduleBlocksOn(s, c.date), c.fromMin, c.toMin);
-          if (b) hit = { name: s.name, group: g.group, b: b };
-          return !!b;
+          if (b && (!hit || BD.priorityRank(s) > hit.rank)) hit = { name: s.name, group: g.group, b: b, rank: BD.priorityRank(s) };
         });
       });
       if (hit) c.hover = 'Covered by ' + hit.name + ' in group ' + hit.group + ', ' + timeRange(hit.b[0], hit.b[1]) + '.';
@@ -1002,6 +1013,7 @@
       var extra = [rl.count, groups.length ? (groups.length === 1 ? 'group ' : 'groups ') + groups.join(', ') : ''].filter(Boolean).join(', ');
       c.runBy = space + ' is run by ' + rl.text + (extra ? ' (' + extra + ')' : '');
       c.endsText = endsText(c);
+      c.blockedText = c.needsOverride ? (c.unoccupiedBy.length > 1 ? ' The schedules ' : ' The schedule ') + c.unoccupiedBy.join(' and ') + (c.unoccupiedBy.length > 1 ? ' keep' : ' keeps') + ' this space unoccupied. A Normal schedule does not change that.' : '';
       c.named = '';
       var m = webctrlMatch(ctx.groups, ctx.locations, c.title || '', c.date, BD.keyBuilding(c.program));
       var in_ = m ? (/^Group /.test(m.where) ? 'group ' + m.where.slice(6) : m.where) : '';
@@ -1010,15 +1022,17 @@
         groupsFor(ctx.groups, k).forEach(function (g) { running['Group ' + g.group] = 1; });
         locationsFor(ctx.locations, k).forEach(function (i) { running[ctx.locations[i].location] = 1; });
       });
-      if (m && m.applies && running[m.where]) {
+      if (m && m.applies && running[m.where] && c.needsOverride) {
+        c.named = "A schedule with this event's name is in " + in_ + ' (' + m.hours + '), but its priority is too low.';
+      } else if (m && m.applies && running[m.where]) {
         c.named = "A schedule with this event's name is in " + in_ + ' (' + m.hours + '), but it does not cover the whole event.';
       } else if (m && m.applies) {
         c.named = "A schedule with this event's name is in " + in_ + ', which does not run ' + (rl.rooms ? (c.keys.length > 1 ? 'these rooms' : 'this room') : 'this space') + '.';
       } else if (m && !m.applies) {
         c.named = "A schedule with this event's name is in " + in_ + ', but it does not run on ' + dayName(c.date) + '.';
       }
-      c.why = c.runBy + '. ' + c.endsText + '.' + (c.named ? ' ' + c.named : '');
-      c.hover = 'Not covered. ' + c.runBy + '. ' + c.endsText + '. Change: in WebCTRL, ' + (c.doGroup ? 'group ' + c.doGroup : 'the schedule of ' + programLabel(c.program)) + ', add ' + dayName(c.date) + ', ' + spansRange(c.gaps) + '.';
+      c.why = c.runBy + '. ' + c.endsText + '.' + c.blockedText + (c.named ? ' ' + c.named : '');
+      c.hover = 'Not covered. ' + c.runBy + '. ' + c.endsText + '.' + c.blockedText + ' Change: in WebCTRL, ' + (c.doGroup ? 'group ' + c.doGroup : 'the schedule of ' + programLabel(c.program)) + ', add ' + dayName(c.date) + ', ' + spansRange(c.gaps) + (c.needsOverride ? ', with Override priority' : '') + '.';
     } else if (c.state === 'unknown') {
       c.hover = 'Not confirmed. Group ' + c.probable.group + ' has a schedule (' + c.probable.text + ') that would cover it, but the rooms of that group are not saved. Import the group members to confirm.';
     } else if (c.state === 'suggest') c.hover = c.label;
