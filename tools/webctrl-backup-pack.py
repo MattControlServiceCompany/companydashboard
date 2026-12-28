@@ -216,6 +216,8 @@ def unesc(b):
         return None
     if b'\\' not in b:
         return b.decode('utf-8', 'replace')
+    if b[:3] == b'\\\\x' and b'\\' not in b[2:]:  # a binary value in hex: nothing more to decode
+        return b[1:].decode('utf-8', 'replace')
     out = bytearray()
     i = 0
     n = len(b)
@@ -411,6 +413,21 @@ REQUIRED = ['dbbackup.properties', 'info.txt', 'dbbackup/core.dmp']
 MONTHS = {m: i + 1 for i, m in enumerate(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])}
 
 
+def system_name(z, info):
+    """Name of the WebCTRL system in the zip. info.txt keeps the name of the FIRST system: two servers copied from one
+    system show the same name there, and one server would replace the other in the site. So the system folder comes first."""
+    for member in z.namelist():
+        if re.search(r'trendexport/.*RUNPARAMETERS\.json$', member):
+            folder = re.search(r'systems[\\/]+([^\\/"]+)[\\/]', z.read(member).decode('utf-8', 'replace'))
+            if folder:
+                return folder.group(1)
+    file_name = re.match(r'(.+)_\d{8}_\d{4}_(?:full|partial)\.zip$', os.path.basename(z.filename or ''))
+    if file_name:
+        return file_name.group(1)
+    first = re.search(r'New system "([^"]+)" created', info)
+    return first.group(1) if first else ''
+
+
 def read_stamp(z):
     names = set(z.namelist())
     miss = [m for m in REQUIRED if m not in names]
@@ -425,10 +442,9 @@ def read_stamp(z):
     local = '%s-%02d-%s %s:%s:%s %s' % (m.group(7), mon, m.group(2), m.group(3), m.group(4), m.group(5), m.group(6))
     iso = '%s-%02d-%s' % (m.group(7), mon, m.group(2))
     info = z.read('info.txt').decode('utf-8', 'replace')
-    sm = re.search(r'New system "([^"]+)" created', info)
     ver = re.search(r'Version:\s*(.+)', info)
     build = re.search(r'backup\.software\.build=(.+)', props)
-    return {'server': sm.group(1) if sm else '', 'backupDate': iso, 'backupLocal': local,
+    return {'server': system_name(z, info), 'backupDate': iso, 'backupLocal': local,
             'software': (ver.group(1).strip() if ver else ''), 'build': (build.group(1).strip() if build else '')}
 
 
