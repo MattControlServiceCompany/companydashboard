@@ -705,13 +705,14 @@
   /* ── the record ─────────────────────────────────────────────────────────────────────────────────────────── */
 
   /**
-   * The record with this backup added (the record of another server is kept as it is). args = { header (pack-info _header), file, now (ISO), by, buildingMap,
+   * The record with this backup added (the record of another server is kept as it is; an earlier backup of the same server is replaced). args = { header (pack-info _header), file, now (ISO), by, buildingMap,
    * review (plan result), unitNames: { ref: name }, pictureCounts: { ref: { graphic, program } }, trendCounts: { ref: n } (trendCountsOf; absent when the pack has no trend-points.csv),
    * share: the pointer to the list of the stored files (absent when the files are not in the shared store) }.
    */
   function withBackup(record, args) {
     var servers = {};
-    Object.keys((record && record.servers) || {}).forEach(function (name) { servers[name] = record.servers[name]; });
+    var earlier = heldServerOf(record, args.header.server, args.file);
+    Object.keys((record && record.servers) || {}).forEach(function (name) { if (name !== earlier) servers[name] = record.servers[name]; });
     var programs = [];
     var controllers = [];
     var indexIn = function (list, value) {
@@ -794,6 +795,33 @@
       logic: Number(unit.logic) || 0,
       trendPoints: unit.trendPoints === undefined ? null : Number(unit.trendPoints) || 0, // null: the record was imported before the counts existed
     };
+  }
+
+  /** The server in the name of a full backup file ("<server>_YYYYMMDD_HHMM_full.zip"), or '' when the file has another name. */
+  function serverOfFileName(fileName) {
+    var match = /^(.+)_\d{8}_\d{4}_full\.zip$/i.exec(String(fileName || ''));
+    return match ? match[1] : '';
+  }
+
+  /** The name under which a record holds this server, or ''. A server that was copied from another one can have been saved under the name of that other one: the file name tells it. */
+  function heldServerOf(record, server, fileName) {
+    var servers = (record && record.servers) || {};
+    if (servers[server]) return server;
+    var ofFile = serverOfFileName(fileName);
+    return (ofFile && Object.keys(servers).filter(function (name) { return serverOfFileName(servers[name].file) === ofFile; })[0]) || '';
+  }
+
+  /**
+   * The backup file of the reader that waits for its import in this project, or null. A project with no record yet: the newest file. A project with a record:
+   * the newest file of a server that the record holds, when it is newer than the backup of the record. A file of another server is never named here: the user picks it in the review.
+   */
+  function waitingFile(files, record) {
+    var servers = (record && record.servers) || {};
+    if (!Object.keys(servers).length) return newestOf(files);
+    return newestOf((files || []).filter(function (file) {
+      var held = heldServerOf(record, serverOfFileName(file.name), file.name);
+      return !!held && !isImported(record, file.name) && dateOfFile(file) > (servers[held].backupDate || '');
+    }));
   }
 
   /** The server of a record with the newest backup date, or '' when the record holds none. */
@@ -1221,7 +1249,8 @@
         return;
       }
       var line = '';
-      if (newest && !isImported(record, newest.name)) line = 'WebCTRL backup of ' + dateText(dateOfFile(newest)) + ' found, not imported yet';
+      var waiting = waitingFile(list.files, record);
+      if (waiting) line = 'WebCTRL backup of ' + dateText(dateOfFile(waiting)) + ' found, not imported yet';
       else if (newest && held && !record.servers[held].share) line = 'WebCTRL backup of ' + dateText(record.servers[held].backupDate) + ': import it again to share its data with every user';
       slot.innerHTML =
         '<button id="em-backup-btn" class="btn btn-ghost btn-sm" type="button" data-bk-open="' + _escHtml(pid) + '" title="The data of the WebCTRL backup of this server: settings, operator changes, trend points, pictures, schedules and alarms." style="height:28px;font-size:11px">WebCTRL backup</button>' +
@@ -1251,22 +1280,30 @@
     if (!readerAvailable()) return openShared(pid);
     var record = sget(KEY_PREFIX + pid, null);
     var held = newestServerOf(record);
-    return openReview(pid, function (newest) {
-      return !!held && (!newest || (isImported(record, newest.name) && !!record.servers[held].share));
+    return openReview(pid, function (files) {
+      return !!held && (!files.length || (!waitingFile(files, record) && !!record.servers[held].share));
     });
   }
 
-  /** Opens the review of the newest backup file of this computer. sharedFirst(newest) true = show the data of the shared store, not the review. When the file has no pack yet the reader builds it first (about two minutes); the page stays usable. */
-  function openReview(pid, sharedFirst) {
+  /** Opens the review of a backup file of this computer: the picked one (fileName), else the one that waits for its import, else the newest. sharedFirst(files) true = show the data of the shared store, not the review. When the file has no pack yet the reader builds it first (about two minutes); the page stays usable. */
+  function openReview(pid, sharedFirst, fileName) {
     dialog('WebCTRL backup', '<p style="' + NOTE_STYLE + '">Looking for the WebCTRL backup...</p>', CLOSE_BUTTON);
     _bk.session = { pid: pid, stage: 'list' };
     return listBackups().then(function (list) {
       if (!document.getElementById(DIALOG_ID)) return;
-      var newest = newestOf(list.files);
-      if (sharedFirst && sharedFirst(newest)) return openShared(pid);
-      if (!newest) return dialog('WebCTRL backup', '<p style="' + NOTE_STYLE + '">The reader does not list a WebCTRL backup. Start the reader on this PC and put the full backup file in its backup folder.</p>', CLOSE_BUTTON);
-      return step(pid, newest);
+      if (sharedFirst && sharedFirst(list.files)) return openShared(pid);
+      var picked = list.files.filter(function (file) { return file.name === fileName; })[0];
+      var file = picked || waitingFile(list.files, sget(KEY_PREFIX + pid, null)) || newestOf(list.files);
+      if (!file) return dialog('WebCTRL backup', '<p style="' + NOTE_STYLE + '">The reader does not list a WebCTRL backup. Start the reader on this PC and put the full backup file in its backup folder.</p>', CLOSE_BUTTON);
+      return step(pid, file);
     });
+  }
+
+  /** The choice of the backup file in the review, when the reader lists more than one (a project can hold the backups of several servers). */
+  function filePickHtml(selected) {
+    var files = ((_bk.list && _bk.list.files) || []).slice().sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+    if (files.length < 2) return '';
+    return '<label style="display:block;margin:0 0 8px;color:var(--text)">Backup file <select data-bk-file-pick aria-label="Backup file" style="' + SELECT_STYLE + '">' + files.map(function (file) { return '<option value="' + _escHtml(file.name) + '"' + (file.name === selected ? ' selected' : '') + '>' + _escHtml(file.name) + '</option>'; }).join('') + '</select></label>';
   }
 
   /* -- the window for every user: the data of the backup in the shared file store -- */
@@ -1545,7 +1582,7 @@
   function step(pid, file) {
     if (!document.getElementById(DIALOG_ID)) return;
     var pack = file.pack || { state: 'none' };
-    var where = '<p style="' + NOTE_STYLE + '">Backup file <b>' + _escHtml(file.name) + '</b>.</p>';
+    var where = filePickHtml(file.name) || '<p style="' + NOTE_STYLE + '">Backup file <b>' + _escHtml(file.name) + '</b>.</p>';
     if (pack.state === 'ready') return loadReview(pid, file);
     if (pack.state === 'failed') {
       return dialog('WebCTRL backup', where + '<p style="' + WARN_STYLE + '">The backup could not be read: ' + _escHtml(pack.message || 'no message') + '</p>', CLOSE_BUTTON + '<button type="button" class="btn btn-ghost btn-sm" data-bk-build="' + _escHtml(file.name) + '" style="font-weight:700">Try again</button>');
@@ -1613,7 +1650,8 @@
         if (!document.getElementById(DIALOG_ID)) return;
         var header = pack.info._header;
         var record = sget(KEY_PREFIX + pid, null);
-        var saved = (record && record.servers && record.servers[header.server] && record.servers[header.server].buildingMap) || null;
+        var earlier = heldServerOf(record, header.server, file.name);
+        var saved = (earlier && record.servers[earlier].buildingMap) || null;
         var proposal = proposeBuildingMap(pack.units, data.rows, { matchName: btMatchBuildingName });
         var matrixNames = matrixBuildingNames(data.rows);
         var map = {};
@@ -1708,6 +1746,7 @@
       return group.name + ': ' + plural(group.units.length, 'unit', 'units') + ' in the backup (' + group.units.map(function (unit) { return unitArea(unit) || 'building level'; }).join(', ') + '), ' + plural(group.rows.length, 'row', 'rows') + ' in the matrix';
     });
     var body =
+      filePickHtml(session.pack.file.name) +
       (session.message || stop ? '<p data-bk-message style="' + WARN_STYLE + '">' + _escHtml(session.message || stop) + '</p>' : '') +
       para('<b>Server ' + _escHtml(header.server) + '.</b> State of the server on ' + _escHtml(dateText(header.backupDate)) + ' (' + _escHtml(header.backupLocal) + '). Nothing is saved until you press Import. A unit of the backup is never added to the Equipment Matrix, and no value of the matrix is replaced.') +
       heading('Buildings') +
@@ -2190,13 +2229,12 @@
   /** The line of the Checklist "What we have" block for the backup of this project. { loaded, text }. */
   function summaryLine(pid, rows) {
     var record = sget(KEY_PREFIX + pid, null);
-    var newest = newestServerOf(record);
-    if (!newest) return { loaded: false, text: '' };
-    var server = record.servers[newest];
+    var names = Object.keys((record && record.servers) || {}).sort();
+    if (!names.length) return { loaded: false, text: '' };
     var held = rows.filter(function (row) { return factsOf(record, row.id); }).length;
     return {
       loaded: true,
-      text: held.toLocaleString() + ' of ' + rows.length.toLocaleString() + ' units. Backup of ' + dateText(server.backupDate) + ', server ' + newest + (server.share ? '' : '. ' + TEXT_NOT_SHARED),
+      text: held.toLocaleString() + ' of ' + rows.length.toLocaleString() + ' units. ' + names.map(function (name) { return 'Backup of ' + dateText(record.servers[name].backupDate) + ', server ' + name; }).join('. ') + (names.every(function (name) { return record.servers[name].share; }) ? '' : '. ' + TEXT_NOT_SHARED),
     };
   }
 
@@ -2295,6 +2333,7 @@
         return renderCompare();
       }
       if (!_bk.session) return;
+      if (target.hasAttribute('data-bk-file-pick')) return openReview(_bk.session.pid, null, target.value);
       if (target.hasAttribute('data-bk-server-pick')) return openShared(_bk.session.pid, target.value);
       if (target.hasAttribute('data-bk-pick-building')) return pickBuilding(target.value);
       if (target.hasAttribute('data-bk-pick-unit')) return pickUnit(target.value);
@@ -2357,6 +2396,8 @@
     airHandlerListHtml: airHandlerListHtml,
     shareIndex: shareIndex,
     newestServerOf: newestServerOf,
+    serverOfFileName: serverOfFileName,
+    waitingFile: waitingFile,
     compareSettings: compareSettings,
     airflowRelationCounts: airflowRelationCounts,
     compareWorkbook: compareWorkbook,

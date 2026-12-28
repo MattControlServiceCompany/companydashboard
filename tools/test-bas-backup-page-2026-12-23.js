@@ -24,6 +24,7 @@ const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
 const PLANT = process.env.PLANT === '1';
 const { st, check } = c.makeChecker();
 const ZIP = 'test_site_20261201_0500_full.zip';
+const ZIP2 = 'test_other_20261215_0500_full.zip'; // another server
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const BUILDING = 'Test Building 1';
 const BACKUP_BUILDING = 'TST Test Building 1';
@@ -102,6 +103,17 @@ const trendRows = [
   ['6', '#vav_9', 'airflow/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '2'],
   ['7', '#router_1', 'use_trend', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '2'], // a device, not a unit
 ].filter((cells, i) => !(PLANT && i === 2));
+/** A second backup in the folder of the reader: the same pack from another server. -> a function that removes it. */
+function addSecondBackup(work) {
+  const zip = path.join(work, 'backups', ZIP2);
+  fs.writeFileSync(zip, 'synthetic zip of another server');
+  const packs = path.join(work, 'packs');
+  const packOf = (name) => { const stat = fs.statSync(path.join(work, 'backups', name)); return path.join(packs, createBackupService({}).packName({ name: name, size: stat.size, mtime: Math.round(stat.mtimeMs) })); };
+  fs.cpSync(packOf(ZIP), packOf(ZIP2), { recursive: true });
+  const info = path.join(packOf(ZIP2), 'pack-info.json');
+  fs.writeFileSync(info, fs.readFileSync(info, 'utf8').replace('test_server_one', 'test_server_two').replace('2026-12-01"', '2026-12-15"'));
+  return () => fs.rmSync(zip);
+}
 // The shared file store: { <key>: base64 }. A key that is there already is not written again (the server never changes a key).
 const store = { files: new Map(), puts: [], failAfter: Infinity };
 const installStore = (S) => c.installFileStore(S, store);
@@ -320,6 +332,24 @@ async function main(srv, readerPort, work) {
   check(secondInfo.off && /Nothing to import/.test(secondInfo.button) && secondInfo.counts.fill === 0 && secondInfo.counts.equal === 5 && secondInfo.counts.airChanged === 1, '4: the second review has nothing to import (' + JSON.stringify(secondInfo) + ')');
   check(second.writes.length === 0, '4: the second review writes nothing');
   await S.page.click('[data-bk-cancel]');
+
+  console.log('[4a a second server]');
+  const removeSecond = addSecondBackup(work);
+  await gotoMatrix(S, PID);
+  await sleep(1200);
+  check((await S.page.evaluate(() => (document.getElementById('em-backup-line') || {}).textContent || '')) === '', '4a: the backup of another server is not named as "not imported yet" in this project');
+  const pickWrites = await actDump(S, async () => {
+    await openReview(S);
+    const choice = await S.page.evaluate(() => { const pick = document.querySelector('[data-bk-file-pick]'); return pick && { files: [...pick.options].map((o) => o.value), value: pick.value }; });
+    eq(choice, { files: [ZIP2, ZIP], value: ZIP2 }, '4a: the review names every backup file of the reader, the newest is picked');
+    await S.page.selectOption('[data-bk-file-pick]', ZIP);
+    await S.page.waitForFunction((name) => { const session = BasBackup._state.session; return session && session.stage === 'review' && session.pack.file.name === name; }, ZIP, { timeout: 30000 });
+    check(await S.page.evaluate((name) => /Server test_server_one/.test(document.querySelector('#bk-dialog').innerText) && document.querySelector('[data-bk-file-pick]').value === name, ZIP), '4a: another file in the choice opens the review of that file');
+    if (SHOTS) await S.page.screenshot({ path: path.join(SHOTS, 'file-pick.png') });
+  });
+  check(pickWrites.writes.length === 0, '4a: the choice writes nothing');
+  await S.page.click('[data-bk-cancel]');
+  removeSecond();
 
   console.log('[4b a record imported before the counts]');
   const counted = await S.page.evaluate((pid) => { const rec = sget('en_bas_backup_' + pid, null); return Object.keys(rec.servers.test_server_one.units).map((id) => rec.servers.test_server_one.units[id].trendPoints); }, PID);

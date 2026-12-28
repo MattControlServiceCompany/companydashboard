@@ -212,6 +212,19 @@ eq(BasBackup.factsOf(both, 'no such row'), null, 'a row that no backup holds has
 eq(BasBackup.dateOfFileName('test_x_20261201_0500_full.zip'), '2026-12-01', 'the date of a backup file name');
 check(BasBackup.isImported(both, 'test_site_20261201_0500_full.zip') && !BasBackup.isImported(both, 'test_site_20270101_0500_full.zip'), 'a backup file is "imported" only when the record holds it');
 
+console.log('[H2. several servers]');
+const NE1 = 'test_site_20261201_0500_full.zip';
+eq([BasBackup.serverOfFileName('test_site_20261201_0500_full.zip'), BasBackup.serverOfFileName('copy of a file.zip'), BasBackup.serverOfFileName(null)], ['test_site', '', ''], 'the server in the name of a backup file');
+const named = BasBackup.withBackup(both, Object.assign({}, args, { header: Object.assign({}, header, { server: 'test_site', backupDate: '2026-12-28' }), file: 'test_site_20261228_1029_full.zip' }));
+eq(Object.keys(named.servers).sort(), Object.keys(both.servers).filter((name) => name !== 'test_server_one').concat('test_site').sort(), 'a server that was saved under another name is replaced by its newer backup; the other server stays');
+const fileOf = (name) => ({ name: name, mtime: 1 });
+const waits = (names, rec) => { const file = BasBackup.waitingFile(names.map(fileOf), rec); return file && file.name; };
+const oneServer = BasBackup.withBackup(null, args);
+eq(waits([NE1, 'test_other_20261228_1205_full.zip'], null), 'test_other_20261228_1205_full.zip', 'a project with no record: the newest file waits');
+eq(waits([NE1, 'test_other_20261228_1205_full.zip'], oneServer), null, 'a newer file of ANOTHER server does not wait in a project that holds this server');
+eq(waits([NE1, 'test_site_20261228_1029_full.zip', 'test_other_20261229_1205_full.zip'], oneServer), 'test_site_20261228_1029_full.zip', 'a newer file of the same server waits');
+eq(waits(['test_site_20261101_0500_full.zip'], oneServer), null, 'an older file of the same server does not wait');
+
 console.log('[I. the trend points of WebCTRL]');
 // trend-points.csv as the reader serves it, split into a table (the site reads it with csvParseText). SYNTHETIC points.
 const trendTable = [
