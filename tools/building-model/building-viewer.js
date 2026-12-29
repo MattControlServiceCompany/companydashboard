@@ -222,7 +222,7 @@ function makeBuildingViewer(stage, scene, options) {
     const r = architecture.roof, owner = item('Main roof', [Math.round(Math.abs(area(r.deck_polygon))).toLocaleString('en-US') + ' ft²', r.edge_finish && 'Edge: ' + r.edge_finish]), holes = holesIn(r.deck_polygon), edgeKey = finishKey(r.edge_finish, r.edge_color || '#6a6d6f', 'metal');
     slab('roof', 'concrete|#cfccc4', 'concrete|#d6d3cb', owner, r.deck_polygon, r.underside_ft, r.surface_ft, holes);
     const pad = r.deck_polygon, wide = .35; pad.forEach((p, i) => { const q = pad[(i + 1) % pad.length], length = Math.hypot(q[0] - p[0], q[1] - p[1]), f = { origin: p, u: [(q[0] - p[0]) / length, (q[1] - p[1]) / length] }, inward = area(pad) > 0 ? 1 : -1; box('roof', edgeKey, owner, f, -.05, length + .05, Math.min(-.05 * inward, wide * inward), Math.max(-.05 * inward, wide * inward), r.underside_ft - .05, r.edge_top_ft); });
-    list(r, 'areas').forEach((a, k) => { const kind = /plant|green|sedum/.test(a.surface) ? 'planted' : /gravel|stone|ballast/.test(a.surface) ? 'gravel' : /paver|concrete/.test(a.surface) ? 'tile' : /metal/.test(a.surface) ? 'metal' : 'paint', o = item(kind === 'planted' ? 'Planted roof' : 'Roof: ' + a.surface, [Math.round(Math.abs(area(a.polygon))).toLocaleString('en-US') + ' ft²']); flat('roof', kind + '|' + (a.color || { planted: '#9aa56a', gravel: '#c9c5bb', tile: '#b9b6ae', metal: '#8d9194', paint: '#d8d8d4' }[kind]), o, a.polygon, (a.z_ft || r.surface_ft) + .03 + k * .01, true, holesIn(a.polygon)); });
+    list(r, 'areas').forEach(a => { const kind = /plant|green|sedum/.test(a.surface) ? 'planted' : /gravel|stone|ballast/.test(a.surface) ? 'gravel' : /paver|concrete/.test(a.surface) ? 'tile' : /metal/.test(a.surface) ? 'metal' : 'paint', o = item(kind === 'planted' ? 'Planted roof' : 'Roof: ' + a.surface, [Math.round(a.area_ft2 || Math.abs(area(a.polygon))).toLocaleString('en-US') + ' ft²']), z = (a.z_ft || r.surface_ft) + .03, holes = [...holesIn(a.polygon), ...(a.holes || [])]; flat('roof', kind + '|' + (a.color || { planted: '#9aa56a', gravel: '#c9c5bb', tile: '#b9b6ae', metal: '#8d9194', paint: '#d8d8d4' }[kind]), o, a.polygon, z, true, holes); if (z > r.surface_ft + .1) [a.polygon, ...(a.holes || [])].forEach(p => skirt('roof', 'steel|#8b8f92', o, p, r.surface_ft, z)); });
     list(r, 'drains').forEach(d => round('roof', 'steel|#55585b', item('Roof drain'), frame(d.at), 0, 0, r.surface_ft, r.surface_ft + .35, .5, .35, 12));
   }
   list(architecture, 'monitors').forEach(m => {
@@ -289,7 +289,7 @@ function makeBuildingViewer(stage, scene, options) {
 
   // ---------- HVAC
   const zoneByUnit = {}; zones.forEach((z, i) => { zoneByUnit[z.unit] = i; });
-  const inches = size => (size || []).map(v => Math.round(v * 10) / 10 + ' in.').join(' x ');
+  const inches = size => [].concat(size || []).map(v => Math.round(v * 10) / 10 + ' in.').join(' x ');
   list(services, 'equipment').forEach(e => {
     const kind = e.kind.toLowerCase(), size = e.size_ft || [3, 2, 1], [a, b, h] = [size[0] / 2, size[1] / 2, size[2]], z = e.base_ft, f = frame(e.at, e.rotation_deg), owner = item(e.tag || e.kind, [e.kind[0].toUpperCase() + e.kind.slice(1), [e.maker, e.model].filter(Boolean).join(' '), ...(e.facts || []), e.where && 'Location: ' + e.where, size.length === 3 && `Size: ${size.map(feet).join(' x ')}`], { unit: e.tag, zone: zoneByUnit[e.tag], at: [e.at[0], e.at[1], z + h / 2] }), put = (key, ...p) => box('equipment', key, owner, f, ...p);
     if (/outdoor air unit|rooftop/.test(kind)) {
@@ -310,6 +310,11 @@ function makeBuildingViewer(stage, scene, options) {
     } else if (/heater/.test(kind) && !/water/.test(kind)) {
       put('paint|#eceae3', -a, a, -b, b, z, z + h); put('louver|#8e9194', -a + .15, a - .15, -b + .15, b - .15, z - .02, z);
     } else if (/water heater/.test(kind)) { round('equipment', 'paint|#cfd2d4', owner, f, 0, 0, z, z + h, a, a, 20);
+    } else if (/tank/.test(kind)) { round('equipment', 'paint|#4b87b8', owner, f, 0, 0, z, z + h, a, a, 18);
+    } else if (/condensate pump/.test(kind)) { put('plastic|#d9dcdd', -a, a, -b, b, z, z + h);
+    } else if (/pump/.test(kind)) { round('equipment', 'paint|#8d2f2a', owner, f, 0, 0, z, z + h, a * .7, a * .7, 14); put('steel|#6f7377', -a, a, -.08, .08, z + h * .3, z + h * .3 + .16);
+    } else if (/drain/.test(kind)) { put('paint|#e9e9e4', -a, a, -b, b, z, z + h);
+    } else if (/meter|backflow|valve/.test(kind)) { put('steel|#b08d4a', -a, a, -b * .5, b * .5, z + h * .2, z + h * .8); round('equipment', 'steel|#7e858a', owner, f, 0, 0, z, z + h, Math.min(a, b) * .5, Math.min(a, b) * .5, 12);
     } else if (/selector|branch/.test(kind)) { put('duct|#d3d7da', -a, a, -b, b, z, z + h); const ports = Math.max(2, Math.round(2 * a / .45)); for (let i = 0; i < ports; i++) round('equipment', 'steel|#b87333', owner, frame(e.at, e.rotation_deg), -a + .2 + i * (2 * a - .4) / Math.max(1, ports - 1), b * .7, z + h, z + h + .12, .06, .06, 8);
     } else {                                                                     // ducted indoor unit: cabinet, filter side, supply opening, control box
       put('duct|#cfd5d8', -a, a, -b, b, z, z + h); put('steel|#7e858a', -a, a, b - .02, b + .12, z + .06, z + h - .06); put('coil|#6d7377', -a + .1, a - .1, -b - .06, -b + .02, z + .08, z + h - .08); put('paint|#b9c0c4', a, a + .28, -b * .55, b * .55, z + .1, z + h - .1); put('plastic|#1f6fb5', -a * .32, a * .32, -b * .2, b * .2, z - .012, z);
@@ -319,11 +324,11 @@ function makeBuildingViewer(stage, scene, options) {
   const ductLayer = system => /return|relief/.test(system) ? 'return' : /outdoor|outside/.test(system) ? 'outdoorair' : /exhaust/.test(system) ? 'exhaust' : 'supply';
   const ductTitle = { supply: 'Supply duct', return: 'Return duct', outdoorair: 'Outdoor air duct', exhaust: 'Exhaust duct' };
   list(services, 'ducts').forEach(d => {
-    const name = ductLayer(d.system.toLowerCase()), size = d.size_in || [8], owner = item(ductTitle[name], [d.unit && 'Unit: ' + d.unit, (/flex/.test(d.shape) ? 'Flexible, ' : /round/.test(d.shape) ? 'Round, ' : 'Rectangular, ') + inches(size)], { unit: d.unit }), isRound = /round|flex/.test(d.shape);
+    const name = ductLayer(d.system.toLowerCase()), size = [].concat(d.size_in || 8), owner = item(ductTitle[name], [d.unit && 'Unit: ' + d.unit, (/flex/.test(d.shape) ? 'Flexible, ' : /round/.test(d.shape) ? 'Round, ' : 'Rectangular, ') + inches(size)], { unit: d.unit }), isRound = /round|flex/.test(d.shape);
     sweep(name, /flex/.test(d.shape) ? 'metal|#b9bfc3' : 'duct|#d2d8dc', owner, d.path, size[0] / 12, (size[1] || size[0]) / 12, isRound, /flex/.test(d.shape) ? 0 : isRound ? 6 : 4.5);
   });
   list(services, 'air_devices').forEach(x => {
-    const kind = x.kind.toLowerCase(), size = x.size_in || [24, 24], a = size[0] / 24, b = (size[1] || size[0]) / 24, f = frame(x.at, x.rotation_deg), z = x.z_ft, owner = item(x.kind[0].toUpperCase() + x.kind.slice(1) + (x.tag ? ' ' + x.tag : ''), [x.cfm && x.cfm + ' cfm', x.unit && 'Unit: ' + x.unit, 'Size: ' + inches(size)], { unit: x.unit }), put = (key, ...p) => box('outlets', key, owner, f, ...p);
+    const kind = x.kind.toLowerCase(), size = [].concat(x.size_in || 24), a = size[0] / 24, b = (size[1] || size[0]) / 24, f = frame(x.at, x.rotation_deg), z = x.z_ft, owner = item(x.kind[0].toUpperCase() + x.kind.slice(1) + (x.tag ? ' ' + x.tag : ''), [x.cfm && x.cfm + ' cfm', x.unit && 'Unit: ' + x.unit, 'Size: ' + inches(size)], { unit: x.unit }), put = (key, ...p) => box('outlets', key, owner, f, ...p);
     if (/slot|linear/.test(kind)) { put('paint|#f2f1ec', -a, a, -b, b, z - .03, z + .05); const slots = Math.max(1, Math.round(b * 24 / 2)); for (let i = 0; i < slots; i++) { const t = -b + (i + .5) * 2 * b / slots; put('plastic|#26282a', -a + .05, a - .05, t - .03, t + .03, z - .04, z - .025); } return; }
     if (/louver/.test(kind)) { put('louver|#aab0b4', -a, a, -b, b, z - .1, z + .6); return; }
     if (/return|exhaust|transfer/.test(kind)) { put('paint|#f2f1ec', -a, a, -b, b, z - .04, z + .05); const bars = Math.max(4, Math.round(b * 2 * 9)); for (let i = 0; i < bars; i++) { const t = -b + .1 + (i + .5) * (2 * b - .2) / bars; put('plastic|#5e6265', -a + .1, a - .1, t - .025, t + .025, z - .055, z - .04); } return; }
@@ -337,7 +342,7 @@ function makeBuildingViewer(stage, scene, options) {
     if (/exit/.test(kind)) { put('paint|#f4f4f0', -.5, .5, -.06, .06, z - .35, z + .35); put('plastic|#c02a20', -.36, .36, -.075, .075, z - .16, z + .16); return; }
     if (/downlight|recessed round|can/.test(kind)) { round('lights', 'paint|#e8e7e2', owner, f, 0, 0, z - .03, z + .02, Math.max(a, .28), Math.max(a, .28), 18); round('lights', 'lamp|', owner, f, 0, 0, z - .05, z - .03, Math.max(a, .28) * .78, Math.max(a, .28) * .78, 18); return; }
     if (/pole/.test(kind)) { round('lights', 'steel|#3d4042', owner, f, 0, 0, -.7, z, .22, .16, 10); put('steel|#3d4042', -.2, 2, -.45, .45, z, z + .25); put('lamp|', .3, 1.9, -.35, .35, z - .03, z); return; }
-    if (/bollard/.test(kind)) { round('lights', 'steel|#3d4042', owner, f, 0, 0, -.6, 3, .28, .28, 14); round('lights', 'lamp|', owner, f, 0, 0, 2.5, 2.85, .3, .3, 14); return; }
+    if (/bollard/.test(kind)) { const post = l.size_ft && l.size_ft[2] < 2 ? l.size_ft[2] : 0; if (post) { round('lights', 'steel|#3d4042', owner, f, 0, 0, -.7, post, .08, .08, 8); put('steel|#3d4042', -a, a, -b, b, post - .1, post + .25); put('lamp|', -a + .05, a - .05, b, b + .02, post - .05, post + .2); return; } round('lights', 'steel|#3d4042', owner, f, 0, 0, -.6, 3, .28, .28, 14); round('lights', 'lamp|', owner, f, 0, 0, 2.5, 2.85, .3, .3, 14); return; }
     if (/wall/.test(kind)) { put('steel|#8a8e91', -a, a, -b, b, z, z + h); put('lamp|', -a + .05, a - .05, -b + .02, b - .02, z - .04, z); return; }
     if (/pendant|linear|track|uplight/.test(kind)) { const top = l.hang_from_ft; put('paint|' + (/track/.test(kind) ? '#2f3234' : '#e9e8e3'), -a, a, -b, b, z, z + h); put('lamp|', -a + .04, a - .04, -b + .04, b - .04, z - .03, z); if (top > z) for (const x of a > .8 ? [-a + .3, a - .3] : [0]) round('lights', 'steel|#9a9ea1', owner, f, x, 0, z + h, top, .02, .02, 5); return; }
     put('paint|#f2f1ec', -a, a, -b, b, z - .02, z + h); put('lamp|', -a + .1, a - .1, -b + .1, b - .1, z - .045, z - .02);
@@ -423,7 +428,7 @@ function makeBuildingViewer(stage, scene, options) {
 
   // ---------- camera: orbit and walk
   const orbit = { target: new T.Vector3(0, 6, 0), turn: -.65, tilt: .5, distance: buildingSize * 1.35 }, walk = { at: new T.Vector3(0, 5.4, 0), turn: 0, tilt: 0 };
-  const lens = 24;                                                              // degrees; a long lens keeps the walls straight
+  const lens = 30;                                                              // degrees; a long lens keeps the walls straight
   let animation = 0, waiting = false;
   const redraw = () => { if (!waiting) { waiting = true; requestAnimationFrame(render); } };
   let width = 0, height = 0;
@@ -440,23 +445,24 @@ function makeBuildingViewer(stage, scene, options) {
     if ('turn' in goal) { const full = 2 * Math.PI; goal.turn = start.turn + ((goal.turn - start.turn + Math.PI) % full + full) % full - Math.PI; }
     const step = now => { const k = reducedMotion ? 1 : Math.min(1, (now - begin) / (milliseconds || 700)), e = k * k * (3 - 2 * k); Object.keys(goal).forEach(n => { if (goal[n].isVector3) object[n].copy(start[n]).lerp(goal[n], e); else object[n] = start[n] + (goal[n] - start[n]) * e; }); render(); if (k < 1) animation = requestAnimationFrame(step); }; animation = requestAnimationFrame(step);
   }
-  const shots = { outside: { turn: phone ? -.3 : -.65, tilt: phone ? .5 : .3, distance: buildingSize * 1.35, target: new T.Vector3(0, 6, 0) }, open: { turn: -.35, tilt: .95, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) }, hvac: { turn: -.45, tilt: .72, distance: buildingSize * 1.35, target: new T.Vector3(0, 8, 0) }, lights: { turn: -.35, tilt: .85, distance: buildingSize * 1.4, target: new T.Vector3(0, 4, 0) }, temperatures: { turn: -.35, tilt: 1, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) } };
+  const shots = { outside: { turn: phone ? -.3 : -.65, tilt: .2, distance: buildingSize * 1.35, target: new T.Vector3(0, 6, 0) }, open: { turn: -.35, tilt: .95, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) }, hvac: { turn: -.45, tilt: .72, distance: buildingSize * 1.35, target: new T.Vector3(0, 8, 0) }, lights: { turn: -.35, tilt: .85, distance: buildingSize * 1.4, target: new T.Vector3(0, 4, 0) }, temperatures: { turn: -.35, tilt: 1, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) } };
   // the distance and the middle of the view so that the building fills the picture, from any side and on any screen
   const roofHeight = (architecture.roof && architecture.roof.edge_top_ft) || 12;
   const framePoints = [...((architecture.roof && architecture.roof.deck_polygon) || scene.outside_line).flatMap(p => [world([p[0], p[1], 0]), world([p[0], p[1], roofHeight])]), ...list(architecture, 'monitors').flatMap(m => list(m, 'roof_vertices').map(world))];
-  function fillView(shot) {
+  const insidePoints = scene.outside_line.flatMap(p => [world([p[0], p[1], 0]), world([p[0], p[1], roofHeight * .8])]);
+  function fillView(shot, points) {
     const goal = Object.assign({}, shot, { target: shot.target.clone() }), w = stage.clientWidth || 1, h = stage.clientHeight || 1, aspect = w / h, tall = Math.tan(lens * Math.PI / 360) * .92, wide = tall * aspect;
     const back = new T.Vector3(Math.sin(goal.turn) * Math.cos(goal.tilt), Math.sin(goal.tilt), Math.cos(goal.turn) * Math.cos(goal.tilt)), right = new T.Vector3(Math.cos(goal.turn), 0, -Math.sin(goal.turn)), up = new T.Vector3().crossVectors(back, right);
-    const seen = () => framePoints.map(p => { const d = p.clone().sub(goal.target); return [d.dot(right), d.dot(up), d.dot(back)]; }), needed = points => Math.max(...points.map(s => s[2] + Math.max(Math.abs(s[0]) / wide, Math.abs(s[1]) / tall)));
+    const seen = () => points.map(p => { const d = p.clone().sub(goal.target); return [d.dot(right), d.dot(up), d.dot(back)]; }), needed = spots => Math.max(...spots.map(s => s[2] + Math.max(Math.abs(s[0]) / wide, Math.abs(s[1]) / tall)));
     for (let n = 0; n < 14; n++) {
-      const points = seen(), distance = needed(points), middleOf = k => { const x = points.map(s => s[k] / (distance - s[2])); return (Math.max(...x) + Math.min(...x)) / 2 * distance * .6; }; goal.target.addScaledVector(right, middleOf(0)).addScaledVector(up, middleOf(1));
+      const spots = seen(), distance = needed(spots), middleOf = k => { const x = spots.map(s => s[k] / (distance - s[2])); return (Math.max(...x) + Math.min(...x)) / 2 * distance * .6; }; goal.target.addScaledVector(right, middleOf(0)).addScaledVector(up, middleOf(1));
     }
     const distance = needed(seen());
     goal.distance = distance / (aspect < 1.25 ? 1.25 / aspect : 1); return goal;
   }
   function setView(name, keepCamera) {
     currentView = name; Object.keys(layers).forEach(k => { layers[k].visible = views[name].show.includes(k); }); applyLayers(); applyLight();
-    if (!keepCamera) { if (name === 'walk') { if (scene.walk_start) { walk.at.copy(world([...scene.walk_start.at, 5.4])); walk.turn = scene.walk_start.turn_deg * Math.PI / 180; } walk.tilt = 0; } else { const goal = Object.assign({}, shots[name]); if (scene.first_turn_deg != null) goal.turn += scene.first_turn_deg * Math.PI / 180; moveTo(orbit, fillView(goal)); } }
+    if (!keepCamera) { if (name === 'walk') { if (scene.walk_start) { walk.at.copy(world([...scene.walk_start.at, 5.4])); walk.turn = scene.walk_start.turn_deg * Math.PI / 180; } walk.tilt = 0; } else { const goal = Object.assign({}, shots[name]); if (scene.first_turn_deg != null) goal.turn += scene.first_turn_deg * Math.PI / 180; moveTo(orbit, fillView(goal, name === 'outside' ? framePoints : insidePoints)); } }
     if (options.onView) options.onView(name); redraw();
   }
 
