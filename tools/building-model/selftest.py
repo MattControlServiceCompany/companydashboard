@@ -9,6 +9,7 @@ import twin_data
 import tune_zones
 import build_model
 import extract_floorplans
+import build_from_description as described
 
 failed = []
 
@@ -124,6 +125,24 @@ check('a room with its own glass share is corrected again for a small gap', 0.3 
 check('more inside mass for a room that stores more heat', mass({}, fit(store=250.0), fit(store=100.0)) > 5.0)
 check('no own inside mass: small ratio or poor fit', mass({}, fit(store=140.0), fit(store=100.0)) is None and mass({}, fit(store=250.0, r2=0.6), fit(store=100.0)) is None)
 check('the inside mass has a limit', mass({}, fit(store=9000.0), fit(store=100.0)) == tune_zones.MASS_MAX_FACTOR and mass({'inside_mass_factor': 6.0}, fit(store=10.0), fit(store=900.0)) == 5.0)
+
+# ---- building description file
+square, left, right = [(0, 0), (40, 0), (40, 20), (0, 20)], [(0, 0), (20, 0), (20, 20), (0, 20)], [(20, 0), (40, 0), (40, 20), (20, 20)]
+check('a zone edge on the outside line is an outside wall, an edge between two zones is not', len(described.outside_walls(left, square)) == 3 and ((20, 0), (20, 20)) not in described.outside_walls(left, square))
+check('two zones share the length of their common edge', abs(described.shared_length(left, right) - 20.0) < 0.01)
+check('a polygon of any direction becomes counterclockwise', described.polygon_area(described.counterclockwise(left[::-1])) == 400.0)
+curve = described.part_load_curve(3.39, 17.3, 0.02)
+check('the part load curve is 1 at full load and is the standby share at no load', abs(sum(curve) - 1.0) < 1e-9 and curve[0] == 0.02)
+check('a higher printed part load efficiency gives less power at half load', sum(c * 0.5 ** i for i, c in enumerate(described.part_load_curve(3.39, 18.0, 0.02))) < sum(c * 0.5 ** i for i, c in enumerate(curve)) < 0.5)
+check('a part load efficiency that no curve can give stops the program', stops(lambda: described.part_load_curve(3.39, 60.0, 0.02)))
+heat = described.heating_outdoor_curve(3.2, 2.1)
+check('the heating curve gives the two printed efficiencies', abs(described.biquadratic(heat, 21.1, 6.1) - 1.0) < 1e-6 and abs(described.biquadratic(heat, 21.1, -9.4) - 3.2 / 2.1) < 1e-6)
+at = described.datetime.datetime
+check('daylight saving time starts and ends on the correct Sundays', [described.dst(at(2026, 3, 8, 1)), described.dst(at(2026, 3, 8, 2)), described.dst(at(2026, 11, 1, 0)), described.dst(at(2026, 11, 1, 1))] == [False, True, True, False])
+loads = {'staff_hours_before_after': [1, 1], 'business_hours': {'mon': [9, 17]}, 'light_hours': {'value': [6, 22]}}
+is_open, staff, lit = described.business_hours(loads, [at(2026, 1, 5, h) for h in range(24)] + [at(2026, 1, 6, h) for h in range(24)])
+check('open, staff and light hours of an open day and a closed day', [is_open[:24].sum(), staff[:24].sum(), lit[:24].sum(), is_open[24:].sum(), staff[24:].sum(), lit[24:].sum()] == [8, 10, 16, 0, 0, 16])
+check('it is dark at midnight and light at noon, in June and in December', [described.is_dark(at(2026, m, 21, h), 39.0, -94.7, -6) for m, h in ((6, 0), (6, 12), (12, 0), (12, 12))] == [True, False, True, False])
 
 print('RESULT  %d failed' % len(failed))
 sys.exit(1 if failed else 0)

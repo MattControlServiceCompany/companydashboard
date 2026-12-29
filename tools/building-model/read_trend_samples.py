@@ -252,6 +252,8 @@ def main():
         return 2
     points = {}
     with open(os.path.join(a.pack, 'trend-points.csv'), encoding='utf-8', newline='') as f:
+        if not next(f).startswith('#'):          # a pack can have one stamp line above the column names
+            f.seek(0)
         for r in csv.DictReader(f):
             if r['unit_ref'] in refs:
                 points[r['tid']] = r
