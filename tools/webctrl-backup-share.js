@@ -10,7 +10,7 @@
 //     settings-full/<id>  the lines of settings.jsonl (every saved value)  changes/<id>       { <ref>: the answer of unitChanges } (pack reader)
 //     links/<id>          the lines of links.jsonl with an end in the group  trend-points/<id>  the rows of trend-points.csv
 //   Whole files: programs/<n> (one line of program-defaults.jsonl), program-values (the answer of programValues), unit-names ({ labels: { <ref>: "Building > Area > Name" }, ids: { <unit id>: <ref> } }),
-//   schedules, alarms, air-handlers, picture-list, pack-info, changes-other/<n> (the log rows that are at no single unit, the newest
+//   schedules, alarms, air-handlers, program-points, unit-changes, picture-list, pack-info, changes-other/<n> (the log rows that are at no single unit, the newest
 //   first), trend-points-other (the rows of trend-points.csv of a device or an area: they belong to no unit).
 // Every file but a picture is gzip with a fixed head, so the same pack gives the same bytes and the same sha256: the same import again sends nothing.
 'use strict';
@@ -157,6 +157,10 @@ function buildShare(packFolder, packReader, options) {
   put('schedules', schedules);
   put('alarms', alarms);
   put('air-handlers', fs.readFileSync(file('air-handlers.csv'), 'utf8'));
+  // The points of each program and the log lines that tell what happened to a unit (the refresh of the Equipment Matrix reads them). A pack made before 2026-12-29 has neither file.
+  ['program-points', 'unit-changes'].forEach((name) => {
+    if (fs.existsSync(file(name + '.jsonl'))) put(name, fs.readFileSync(file(name + '.jsonl'), 'utf8'));
+  });
   put('picture-list', fs.readFileSync(file('picture-list.csv'), 'utf8'));
   put('pack-info', JSON.stringify(info));
 

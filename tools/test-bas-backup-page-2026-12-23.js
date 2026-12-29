@@ -51,7 +51,7 @@ const pictureRows = [
   ['graphic-page-two.png', BACKUP_BUILDING, 'Room 101 - VAV-1', 'graphic', '', '', '/Test Site/' + BACKUP_BUILDING + '/First Floor', '#vav_1'],
 ].filter((rowCells, i) => !(PLANT && i === 3));
 const row = (name, extra) => Object.assign({ id: BUILDING + '||' + name, building: BUILDING, equipName: name, name, category: /AHU/.test(name) ? 'ahu' : 'vav', bacnetLocation: '', floor: '', type: '', checks: {}, points: {}, notes: '', schema: 2, pointsRaw: { 'Zone Temp': '70', 'Air Flow': '300' } }, extra || {});
-const matrixRows = () => [row('Room 101 - VAV-1'), row('Room 102 - VAV-2'), row('Room 103 - VAV-3'), row('AHU-1'), row('AHU-2'), row('Lighting 1'), row('Room 300 - VAV-30'), Object.assign(row('Room 200 - VAV-20', { building: 'Test Building 2', id: 'Test Building 2||Room 200 - VAV-20' }))];
+const matrixRows = () => [row('Room 101 - VAV-1', { pointsRaw: { 'Zone Temp': '70', 'Air Flow': '300', 'Old Setpoint': '72' } }), row('Room 102 - VAV-2'), row('Room 103 - VAV-3'), row('AHU-1'), row('AHU-2'), row('Lighting 1'), row('Room 300 - VAV-30'), Object.assign(row('Room 200 - VAV-20', { building: 'Test Building 2', id: 'Test Building 2||Room 200 - VAV-20' }))];
 const matrixOf = (rows) => ({ rows, buildings: [...new Set(rows.map((r) => r.building))], importedAt: '2026-11-05T12:00:00.000Z', totalBASPoints: 0 });
 const ID101 = BUILDING + '||Room 101 - VAV-1';
 const ID102 = BUILDING + '||Room 102 - VAV-2';
@@ -72,6 +72,10 @@ function makeReader(work) {
   // settings-small.jsonl, program-defaults.jsonl and audit-log.csv (SYNTHETIC): Room 101 changed 4 settings, the others nothing; the program prog_a has the defaults.
   fs.writeFileSync(path.join(pack, 'settings-small.jsonl'), [JSON.stringify({ _header: header })].concat(units.map((u) => JSON.stringify({ ref: u.ref, program: u.program, saved: u.ref === '#vav_1' ? { 'airflow/flow_tab/max_cool': '1600', 'airflow/flow_tab/max_heat': '1700', 'setpoint/setpoints/occupied_cooling': PLANT ? '74' : '72', 'zz/other': '5' } : {} }))).join('\n') + '\n');
   fs.writeFileSync(path.join(pack, 'program-defaults.jsonl'), [JSON.stringify({ _header: header }), JSON.stringify({ program: 'prog_a', units: 6, default: { 'airflow/flow_tab/max_cool': '1500', 'airflow/flow_tab/max_heat': '900', 'airflow/flow_tab/occ_min': '300', 'setpoint/setpoints/occupied_cooling': '74', 'zz/other': '4' } }), JSON.stringify({ program: 'prog_b', units: 1, default: {} })].join('\n') + '\n');
+  // program-points.jsonl (SYNTHETIC, backlog b1ef7486): the points of the two programs. The programs are newer than the matrix (2026-11-05), so a stored point that the program lacks is marked.
+  const programPoint = (ref, name) => [ref, 'm$baix1', name, name, '', ''];
+  fs.writeFileSync(path.join(pack, 'program-points.jsonl'), [JSON.stringify({ _header: header })].concat(['prog_a', 'prog_b'].map((program) => JSON.stringify({ program, modified: '2026-12-01', points: [programPoint('zt', 'Zone Temp'), programPoint('af', 'Air Flow'), programPoint('dp', 'Damper Position')], others: [] }))).join('\n') + '\n');
+  fs.writeFileSync(path.join(pack, 'unit-changes.jsonl'), JSON.stringify({ _header: header }) + '\n');
   const csvLine = (cells) => cells.map((cell) => '"' + String(cell).replace(/"/g, '""') + '"').join(',');
   const logLocation = (name) => '/Test Site/' + BACKUP_BUILDING + '/First Floor/' + name;
   fs.writeFileSync(path.join(pack, 'audit-log.csv'), [['Date', 'Description', 'Details', 'Location', 'Operator'], ['12/22/2025 6:54:04 AM', 'Edited Graphics', 'setpoint/setpoints/occupied_cooling changed from "74" to "72"\nzz/other changed to "5"', logLocation('Room 101 - VAV-1'), 'Test Operator (top)'], ['1/5/2026 8:00:00 AM', 'Download Request', '', logLocation('Room 101 - VAV-1'), 'Test Operator (top)'], ['1/6/2026 8:00:00 AM', 'Download Request', '', logLocation('Room 102 - VAV-2'), 'Test Operator (top)'], ['1/7/2026 8:00:00 AM', 'Edited Schedule', 'holiday added', '/Test Site/' + BACKUP_BUILDING, 'Second Operator'], ['1/8/2026 8:00:00 AM', 'Logged in', '', '-', 'Third Operator']].map(csvLine).join('\n') + '\n');
@@ -248,13 +252,23 @@ async function main(srv, readerPort, work) {
   check(open.writes.length === 0 && open.changed.length === 0, '1: opening the review writes nothing (' + open.writes.length + ' writes)');
 
   console.log('[2 the review]');
+  if (SHOTS) {
+    // The look of the review with the refresh (backlog b1ef7486): a tall window, so that every part of the window is in the picture.
+    for (const [w, h] of [[1920, 1500], [1366, 1700]]) {
+      await S.page.setViewportSize({ width: w, height: h });
+      await sleep(400);
+      await S.page.screenshot({ path: path.join(SHOTS, '2026-12-29-refresh-review-' + w + '.png') });
+    }
+    await S.page.setViewportSize({ width: 1920, height: 1080 });
+  }
   const text = await S.page.evaluate(() => document.querySelector('#bk-dialog').innerText);
   check(/test_server_one/.test(text) && /December 1, 2026/.test(text) && /2026-12-01 05:15:17 CST/.test(text), '2: the review names the server and the backup date');
   const review = await S.page.evaluate(() => ({ counts: BasBackup.reviewCounts(BasBackup._state.session.review), buildings: BasBackup._state.session.review.buildings, map: BasBackup._state.session.map }));
   check(review.map[BACKUP_BUILDING] === BUILDING && review.map['TST Test Building 9'] === '', '2: the building map is proposed from equal unit names (' + JSON.stringify(review.map) + ')');
-  const expectCounts = { matched: 5, severalUnits: 0, notInMatrix: 1, notInBackup: 2, notInProject: 1, fill: 5, equal: 0, different: 0, airAdded: 1, airChanged: 1, airSame: 0, airTwo: 1, airNotInBuilding: 0 };
+  // The refresh (backlog b1ef7486) gives a unit with no row a new row: it is matched, and the unit is not in the list "not in the matrix" any more.
+  const expectCounts = { matched: 6, severalUnits: 0, notInMatrix: 0, notInBackup: 2, notInProject: 1, fill: 5, equal: 1, different: 0, airAdded: 1, airChanged: 1, airSame: 0, airTwo: 1, airNotInBuilding: 0, refreshPaired: 5, refreshRenamed: 0, refreshSplit: 0, refreshAdded: 1, refreshDeleted: 0, refreshPointsAdded: 5, refreshPointsMarked: 1, refreshPointsOpen: 0 };
   check(JSON.stringify(review.counts) === JSON.stringify(expectCounts), '2: the counts (' + JSON.stringify(review.counts) + ')');
-  check(await S.page.evaluate(() => /Room 109 - VAV-9/.test(document.querySelector('[data-bk-notinmatrix]').textContent) && /First Floor > Room 109 - VAV-9/.test(document.querySelector('[data-bk-notinmatrix]').textContent)), '2: a unit that is not in the matrix is listed with its area and room, not added');
+  check(await S.page.evaluate(() => /Room 109 - VAV-9/.test(document.querySelector('[data-bk-added]').textContent)), '2: a unit that has no row is listed as a new row of the refresh, with its area and room')
   check(await S.page.evaluate(() => /Room 103 - VAV-3/.test(document.querySelector('[data-bk-air-two]').textContent) && /AHU-1 or AHU-2/.test(document.querySelector('[data-bk-air-two]').textContent)), '2: two candidate air handlers are listed, not set');
   check(await S.page.evaluate(() => { const tick = document.querySelector('[data-bk-tick]'); return !!tick && !tick.checked; }), '2: a changed air handler is unticked by default');
   const mapChange = await actDump(S, async () => {
@@ -295,6 +309,30 @@ async function main(srv, readerPort, work) {
   check(/^The import stopped after 5 files: the shared file store answered network-error\. Nothing is saved/.test(stopText), '3a: an upload that fails three times stops the import and the window says why (' + stopText + ')');
   check(stopped.writes.length === 0 && stopped.changed.length === 0, '3a: nothing is saved by an import that stopped (' + stopped.writes.length + ' writes)');
   store.failAfter = Infinity;
+  // A newer backup of this server is saved by another user while the files are sent: the save stops and writes nothing (backlog b1ef7486).
+  await S.page.evaluate((pid) => {
+    window.__origCommit = window._pdfUploadCommit;
+    window.__raceDone = false;
+    window._pdfUploadCommit = async (key, base64) => {
+      if (!window.__raceDone) {
+        window.__raceDone = true;
+        await sset('en_bas_backup_' + pid, { servers: { test_server_one: { backupDate: '2026-12-15', units: {}, buildingMap: {} } } });
+      }
+      return window.__origCommit(key, base64);
+    };
+  }, PID);
+  await S.takeWrites();
+  await S.page.click('[data-bk-import]');
+  await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review' && /follows the backup of/.test(BasBackup._state.session.message || ''), null, { timeout: 60000 });
+  const raced = (await S.takeWrites()).data.map((w) => String(w.k).replace(/^.*::/, ''));
+  check(raced.indexOf('en_eqmatrix_' + PID) === -1 && raced.indexOf('en_bas_airsource_' + PID) === -1, '3a2: a newer backup saved by another user during the import: the matrix and the air links are not written (' + raced.join(', ') + ')');
+  check(JSON.stringify(await S.page.evaluate((pid) => JSON.parse(JSON.stringify(emLoadMatrix(pid).rows)), PID)) === JSON.stringify(rowsBefore), '3a2: the matrix has the same rows as before')
+  check(/follows the backup of December 15, 2026/.test(await S.page.evaluate(() => document.querySelector('#bk-dialog [data-bk-message]').textContent)), '3a2: the window says which backup is held');
+  await S.page.evaluate((pid) => { window._pdfUploadCommit = window.__origCommit; return sset('en_bas_backup_' + pid, null); }, PID); // the other user's record goes away again, so the test goes on
+  await sleep(300);
+  await S.page.selectOption('select[data-bk-building="' + BACKUP_BUILDING + '"]', ''); // the review is drawn again, with the record as it is now
+  await S.page.selectOption('select[data-bk-building="' + BACKUP_BUILDING + '"]', BUILDING);
+  await sleep(300);
   // The second try: minutes pass while the files are sent (the clock of the page jumps 5 minutes). The saves must still go to all users.
   await S.page.evaluate(() => { const put = window._pdfUploadCommit; const real = Date.now.bind(Date); window._pdfUploadCommit = (key, base64) => { Date.now = () => real() + 300000; return put(key, base64); }; });
   await S.takeWrites();
@@ -307,29 +345,75 @@ async function main(srv, readerPort, work) {
   const written = writes.map((w) => String(w.k).replace(/^.*::/, '')).sort();
   check(JSON.stringify(written) === JSON.stringify(['en_bas_airsource_' + PID, 'en_bas_backup_' + PID, 'en_eqmatrix_' + PID].sort()), '3: Import saves the matrix, the air handler links and the record, once each (' + written.join(', ') + ')');
   const rowsAfter = await S.page.evaluate((pid) => JSON.parse(JSON.stringify(emLoadMatrix(pid).rows)), PID);
-  check(rowsAfter.length === rowsBefore.length && rowsAfter.map((r) => r.id).join('|') === rowsBefore.map((r) => r.id).join('|'), '3: no row was added, removed or renamed');
+  // The refresh (backlog b1ef7486): the unit "Room 109 - VAV-9" had no row and gets one; no row is removed or renamed, every earlier id is there once, in the same order.
+  check(rowsAfter.length === rowsBefore.length + 1 && rowsAfter.slice(0, rowsBefore.length).map((r) => r.id).join('|') === rowsBefore.map((r) => r.id).join('|'), '3: one row was added (the unit with no row); no row was removed or renamed');
+  check(rowsAfter[rowsAfter.length - 1].equipName === 'Room 109 - VAV-9' && rowsAfter[rowsAfter.length - 1].unitRef === '#vav_9', '3: the new row is the unit with no row, with its reference name');
   const changedFields = [];
-  rowsAfter.forEach((after, i) => Object.keys(after).forEach((k) => { if (JSON.stringify(after[k]) !== JSON.stringify(rowsBefore[i][k])) changedFields.push(k + ':' + after.equipName); }));
-  check(changedFields.every((f) => /^bacnetLocation:/.test(f)) && changedFields.length === 5, '3: only bacnetLocation changed, on the 5 matched rows (' + changedFields.join(', ') + ')');
+  rowsBefore.forEach((before, i) => Object.keys(rowsAfter[i]).forEach((k) => { if (JSON.stringify(rowsAfter[i][k]) !== JSON.stringify(before[k])) changedFields.push(k + ':' + before.equipName); }));
+  const allowedFields = /^(bacnetLocation|unitRef|serverName|program|refresh|pointsRaw|pointsGone|pointsAdded|pointRefs):/;
+  check(changedFields.every((f) => allowedFields.test(f)) && changedFields.filter((f) => /^bacnetLocation:/.test(f)).length === 5, '3: only the path, the points and the refresh marks changed, on the 5 matched rows (' + changedFields.length + ' fields)');
+  const oldPointsKept = rowsBefore.every((before, i) => Object.keys(before.pointsRaw).every((name) => name in rowsAfter[i].pointsRaw || (rowsAfter[i].pointsGone && name in rowsAfter[i].pointsGone)));
+  check(oldPointsKept && rowsAfter[0].pointsGone['Old Setpoint'].value === '72' && rowsAfter[0].pointsRaw['Damper Position'] === '' && rowsAfter[0].pointsAdded['Damper Position'] === '2026-12-01', '3: a stored point is never lost (a point that the program lacks moves to "not in the present program" with its value); a point of the program is added with no value');
+  const newRow = rowsAfter[rowsAfter.length - 1];
+  check(Object.keys(newRow.pointsRaw).sort().join('|') === 'Air Flow|Damper Position|Zone Temp' && Object.values(newRow.pointsRaw).every((value) => value === ''), '3: the new row has all the points of its program and no value');
   check(rowsAfter.find((r) => r.id === ID101).bacnetLocation === '/Test Site/' + BACKUP_BUILDING + '/First Floor', '3: the path has the form "/Site/Building/Area" that the CSV import writes');
   check(rowsAfter.filter((r) => r.building === 'Test Building 2' || r.equipName === 'Room 300 - VAV-30').every((r) => !r.bacnetLocation), '3: rows that the backup does not hold keep an empty path');
   const saved = await S.page.evaluate((pid) => ({ links: sget('en_bas_airsource_' + pid, null), record: sget('en_bas_backup_' + pid, null) }), PID);
   check(saved.links.links[ID101] && saved.links.links[ID101].source === 'AHU-1' && /WebCTRL backup of December 1, 2026/.test(saved.links.links[ID101].from), '3: the new air handler link says where it came from: ' + JSON.stringify(saved.links.links[ID101] && saved.links.links[ID101].from));
   check(saved.links.links[ID102].source === 'AHU-2', '3: the changed air handler link was not replaced (unticked)');
   const server = saved.record && saved.record.servers.test_server_one;
-  check(!!server && server.backupDate === '2026-12-01' && Object.keys(server.units).length === 5 && server.units[ID101].graphics === (PLANT ? 1 : 2) && server.units[ID101].logic === 1, '3: the record holds 5 units with the picture counts, the date and the file (' + (server ? JSON.stringify(server.units[ID101]) : 'no record') + ')');
+  check(!!server && server.backupDate === '2026-12-01' && Object.keys(server.units).length === 6 && server.units[ID101].graphics === (PLANT ? 1 : 2) && server.units[ID101].logic === 1, '3: the record holds 6 units (5 rows and the new row) with the picture counts, the date and the file (' + (server ? JSON.stringify(server.units[ID101]) : 'no record') + ')');
   check(server && server.units[BUILDING + '||AHU-1'].occupancy[0] === 'Lighting 1' && server.units[ID102].notes === 'Test note', '3: occupancy sensor units and notes are in the record');
   check(JSON.stringify(saved.record).length < 300000, '3: the record is small (' + JSON.stringify(saved.record).length + ' bytes for 5 units)');
   check(server && server.share && server.share.files === shareFiles.length && server.share.key === 'backup/test_5Fserver_5Fone/' + server.share.sha256 && store.files.has(server.share.key), '3: the record holds the pointer to the stored files (' + JSON.stringify(server && server.share) + ')');
   check((await S.page.evaluate(() => (document.getElementById('em-backup-line') || {}).textContent || '')) === '', '3: after Import the "not imported yet" line is gone');
   check(!!(await S.page.evaluate((pid) => sget('en_audit_' + pid, null) === null || !(sget('en_audit_' + pid, null).pictureMap || []).length, PID)), '3: no picture was written into the picture list');
 
+  {
+    // A refreshed row on the page (backlog b1ef7486): the drawer "All Points" of a row with a point that left the program, and of the new row; the look when SHOTS is set.
+    await S.page.locator('#em-proj-wrap button').filter({ hasText: 'Raw View' }).filter({ visible: true }).first().click();
+    await sleep(800);
+    const drawerOf = async (id) => {
+      await S.page.evaluate((rowId) => emTogglePointDrawer(rowId), id); // the function that the point-count cell calls
+      await sleep(600);
+      return S.page.evaluate(() => {
+        const cell = [...document.querySelectorAll('td[colspan]')].find((td) => td.querySelector('table'));
+        if (!cell) return null;
+        cell.scrollIntoView({ block: 'start' });
+        const rowOf = (name) => { const tr = [...cell.querySelectorAll('tr')].find((one) => one.children[0] && one.children[0].textContent.trim() === name); return tr ? [...tr.children].map((td) => td.textContent.trim()).join(' | ') : null; };
+        const gone = cell.querySelector('details[data-em-points-gone]');
+        return { damper: rowOf('Damper Position'), zone: rowOf('Zone Temp'), goneSummary: gone ? gone.querySelector('summary').textContent : '', goneText: gone ? gone.textContent : '', allText: cell.textContent };
+      });
+    };
+    const shown = {};
+    for (const [w, h] of [[1920, 1080], [1366, 768]]) {
+      await S.page.setViewportSize({ width: w, height: h });
+      for (const id of [ID101, BUILDING + '||Room 109 - VAV-9']) {
+        shown[id] = await drawerOf(id);
+        await sleep(300);
+        if (SHOTS && shown[id]) await S.page.screenshot({ path: path.join(SHOTS, '2026-12-29-refresh-row-' + (id === ID101 ? 'point-left' : 'new-row') + '-' + w + '.png') });
+        await S.page.evaluate((rowId) => emTogglePointDrawer(rowId), id);
+        await sleep(300);
+      }
+    }
+    const old = shown[ID101];
+    const fresh = shown[BUILDING + '||Room 109 - VAV-9'];
+    check(!!old && /\u2014/.test(old.damper || '') && !/empty/.test(old.damper || ''), '3b: a point that the refresh added shows a dash, never "empty", never 0 (' + (old && old.damper) + ')');
+    check(!!old && /70/.test(old.zone || ''), '3b: a stored value stays (' + (old && old.zone) + ')');
+    check(!!old && /Not in the present program \(1\)/.test(old.goneSummary) && /Old Setpoint/.test(old.goneText) && /72/.test(old.goneText), '3b: one click shows the point that left the program, with its value (' + (old && old.goneSummary) + ')');
+    check(!!old && !/Old Setpoint/.test(old.allText.replace(old.goneText, '')), '3b: that point is not in the default list');
+    check(!!fresh && /\u2014/.test(fresh.damper || '') && !fresh.goneSummary, '3b: the new row shows a dash for each point and has no "not in the present program" line (' + (fresh && fresh.damper) + ')');
+    await S.page.setViewportSize({ width: 1920, height: 1080 });
+    await S.page.locator('#em-proj-wrap button').filter({ hasText: 'Audit View' }).filter({ visible: true }).first().click();
+    await sleep(500);
+  }
+
   console.log('[4 the second review]');
   let firstStage = '';
   const second = await actDump(S, async () => { firstStage = await openReview(S); });
   check(firstStage === 'shared', '4: with the data in the shared store the window opens on that data; "Import from this computer" opens the review (' + firstStage + ')');
   const secondInfo = await S.page.evaluate(() => ({ button: document.querySelector('[data-bk-import]').textContent, off: document.querySelector('[data-bk-import]').disabled, counts: BasBackup.reviewCounts(BasBackup._state.session.review) }));
-  check(secondInfo.off && /Nothing to import/.test(secondInfo.button) && secondInfo.counts.fill === 0 && secondInfo.counts.equal === 5 && secondInfo.counts.airChanged === 1, '4: the second review has nothing to import (' + JSON.stringify(secondInfo) + ')');
+  check(secondInfo.off && /Nothing to import/.test(secondInfo.button) && secondInfo.counts.fill === 0 && secondInfo.counts.equal === 6 && secondInfo.counts.airChanged === 1, '4: the second review has nothing to import (' + JSON.stringify(secondInfo) + ')');
   check(second.writes.length === 0, '4: the second review writes nothing');
   await S.page.click('[data-bk-cancel]');
 
@@ -353,7 +437,7 @@ async function main(srv, readerPort, work) {
 
   console.log('[4b a record imported before the counts]');
   const counted = await S.page.evaluate((pid) => { const rec = sget('en_bas_backup_' + pid, null); return Object.keys(rec.servers.test_server_one.units).map((id) => rec.servers.test_server_one.units[id].trendPoints); }, PID);
-  check(JSON.stringify(counted.slice().sort()) === JSON.stringify([0, 0, 0, 1, 3]), '4b: the counts are 3, 1 and three units with none (' + counted.join(', ') + ')');
+  check(JSON.stringify(counted.slice().sort()) === JSON.stringify([0, 0, 0, 1, 2, 3]), '4b: the counts are 3, 2, 1 and three units with none (' + counted.join(', ') + ')');
   await S.page.evaluate(async (pid) => { const rec = JSON.parse(JSON.stringify(sget('en_bas_backup_' + pid, null))); Object.values(rec.servers.test_server_one.units).forEach((one) => { delete one.trendPoints; }); await sset('en_bas_backup_' + pid, rec); }, PID);
   await openReview(S);
   const old = await S.page.evaluate(() => ({ button: document.querySelector('[data-bk-import]').textContent, off: document.querySelector('[data-bk-import]').disabled, counts: BasBackup.reviewCounts(BasBackup._state.session.review) }));
@@ -362,7 +446,7 @@ async function main(srv, readerPort, work) {
   await importAgain(S);
   check(store.puts.length === sentBefore, '4b: the files are in the store already: none is sent again (' + (store.puts.length - sentBefore) + ' sent)');
   const again = await S.page.evaluate((pid) => { const rec = sget('en_bas_backup_' + pid, null); return Object.keys(rec.servers.test_server_one.units).map((id) => rec.servers.test_server_one.units[id].trendPoints).sort(); }, PID);
-  check(JSON.stringify(again) === JSON.stringify([0, 0, 0, 1, 3]), '4b: after Import the counts are in the record (' + again.join(', ') + ')');
+  check(JSON.stringify(again) === JSON.stringify([0, 0, 0, 1, 2, 3]), '4b: after Import the counts are in the record (' + again.join(', ') + ')');
 
   console.log('[4c a record imported before the shared store]');
   await S.page.evaluate(async (pid) => { const rec = JSON.parse(JSON.stringify(sget('en_bas_backup_' + pid, null))); delete rec.servers.test_server_one.share; await sset('en_bas_backup_' + pid, rec); await BasBackup.mountButton(pid); }, PID);
@@ -396,14 +480,14 @@ async function main(srv, readerPort, work) {
   const u101air = u101 && u101[12];
   check(u101air === 'Fed by AHU-1', '5: the air handler cell shows the link of the backup (' + u101air + ')');
   const summary = await S.page.evaluate(() => [...document.querySelectorAll('#ec-summary [data-ec-line]')].map((e) => e.innerText.trim()));
-  check(summary.some((l) => /^WebCTRL backup: 5 of 8 units\. Backup of December 1, 2026, server test_server_one/.test(l)), '5: the block "What we have" says the backup date and server (' + summary.filter((l) => /backup/i.test(l)).join(' | ') + ')');
+  check(summary.some((l) => /^WebCTRL backup: 6 of 9 units\. Backup of December 1, 2026, server test_server_one/.test(l)), '5: the block "What we have" says the backup date and server (' + summary.filter((l) => /backup/i.test(l)).join(' | ') + ')');
   check(u101 && u101[9] === 'None. 3 in WebCTRL', '5: the Trends cell adds the count of WebCTRL (' + (u101 && u101[9]) + ')');
   const noPoints = await cells(S, 'AHU-1');
   check(noPoints && noPoints[9] === 'None. 0 in WebCTRL', '5: a unit with no trend point in the backup says 0 (' + (noPoints && noPoints[9]) + ')');
   const noBackup = await cells(S, 'Room 300 - VAV-30');
   check(noBackup && noBackup[9] === 'None', '5: a unit with no backup record keeps the present text (' + (noBackup && noBackup[9]) + ')');
-  check(summary.some((l) => /^Trends: .*\. WebCTRL has trend points on 2 of 8 units \(backup of December 1, 2026\)$/.test(l)), '5: the Trends line says how many units have trend points in WebCTRL (' + summary.filter((l) => /^Trends/.test(l)).join(' | ') + ')');
-  check(summary.some((l) => /^WebCTRL areas: 5 of 8 units/.test(l)), '5: "WebCTRL areas" counts the 5 filled paths');
+  check(summary.some((l) => /^Trends: .*\. WebCTRL has trend points on 3 of 9 units \(backup of December 1, 2026\)$/.test(l)), '5: the Trends line says how many units have trend points in WebCTRL (' + summary.filter((l) => /^Trends/.test(l)).join(' | ') + ')');
+  check(summary.some((l) => /^WebCTRL areas: 6 of 9 units/.test(l)), '5: "WebCTRL areas" counts the 6 filled paths');
 
   console.log('[6 the viewer]');
   const viewerWrites = await actDump(S, async () => {

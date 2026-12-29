@@ -136,8 +136,10 @@ function _ecMatchPictures(rows, pictureMap) {
           return !picture.location;
         })
       : [];
-    var found = proof.length ? _a36DetPickPictures(proof, [row.building], [row.equipName], null, { limit: proof.length }) : [];
-    var foundUnsure = notProof.length ? _a36DetPickPictures(notProof, [row.building], [row.equipName], null, { limit: notProof.length }) : [];
+    // A unit that WebCTRL renamed keeps its earlier names (row.formerNames, set by the backup import): a picture saved under the old name still finds the row.
+    var unitNames = [row.equipName].concat(row.formerNames || [], row.webctrlName ? [row.webctrlName] : []);
+    var found = proof.length ? _a36DetPickPictures(proof, [row.building], unitNames, null, { limit: proof.length }) : [];
+    var foundUnsure = notProof.length ? _a36DetPickPictures(notProof, [row.building], unitNames, null, { limit: notProof.length }) : [];
     if (found.length) byRow.set(row, found);
     if (foundUnsure.length) unsureByRow.set(row, foundUnsure);
     found.concat(foundUnsure).forEach(function (picture) {

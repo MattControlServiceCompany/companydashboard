@@ -2,8 +2,10 @@
 // The backup file is read by the local reader (tools/trend-zip-reader.js, tools/webctrl-backup-pack.py). The import reads the PACK that the reader serves;
 // every view reads the data from the shared file store of the site.
 // Rules that decide everything below (Matt, 2026-12-23 and 2026-12-24):
-//   1. A backup unit never makes a matrix row. The Equipment Matrix stays the one list of units.
-//   2. A backup value never replaces a matrix value. The only matrix field that the import fills is an EMPTY bacnetLocation (the WebCTRL path of the unit).
+//   1. The import keeps the list of units right (Matt, 2026-12-29: the backup is the source of truth for what is in WebCTRL now). A unit with no row gets a row, a renamed unit gets its
+//      present name, a row for several units is split, a unit that WebCTRL deleted is marked. app/matrix-refresh.js holds these rules; the review shows each change before Import.
+//   2. A backup value never replaces a matrix value. The matrix fields that the import fills are an EMPTY bacnetLocation (the WebCTRL path of the unit) and the fields of the refresh
+//      (unitRef, serverName, program, the present name with the earlier names in formerNames, the points that the row lacks). A row id is never changed. A point is never deleted.
 //   3. Nothing is written before the user presses Import in the review. Import first sends the data of the backup to the shared file store (only the
 //      files that are not there yet), then writes: the empty paths (en_eqmatrix_<pid>), the air handler links (en_bas_airsource_<pid>, through
 //      AirSource.withLinks, the one owner) and the record en_bas_backup_<pid>. Each is one save. The import runs in DB.userWork (IMPORT_CAUSE): the
@@ -29,6 +31,7 @@
   var AirSource = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./air-source.js') : root.AirSource;
   var BasDiff = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./bas-diff.js') : root.BasDiff;
   var AuditLog = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./bas-audit-log.js') : root.BasAuditLog;
+  var MatrixRefresh = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./matrix-refresh.js') : root.MatrixRefresh;
   var KEY_PREFIX = 'en_bas_backup_';
   var NO_BUILDING = '(directly under the site)';
 
@@ -712,6 +715,7 @@
   function withBackup(record, args) {
     var servers = {};
     var earlier = heldServerOf(record, args.header.server, args.file);
+    if (earlier && record.servers[earlier].backupDate > args.header.backupDate) return record; // a newer backup of this server is held: an older one never replaces it
     Object.keys((record && record.servers) || {}).forEach(function (name) { if (name !== earlier) servers[name] = record.servers[name]; });
     var programs = [];
     var controllers = [];
@@ -1244,8 +1248,11 @@
       var record = sget(KEY_PREFIX + pid, null);
       var newest = newestOf(list.files);
       var held = newestServerOf(record);
+      var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(pid) : null;
+      var deletedCount = matrix && matrix.deletedRows ? matrix.deletedRows.length : 0;
+      var deletedButton = deletedCount ? '<button class="btn btn-ghost btn-sm" type="button" data-bk-deleted="' + _escHtml(pid) + '" title="Rows of units that WebCTRL deleted. They are not counted as equipment." style="height:28px;font-size:11px;margin-left:6px">Deleted in WebCTRL (' + deletedCount + ')</button>' : '';
       if (!newest && !held) {
-        slot.innerHTML = '';
+        slot.innerHTML = deletedButton;
         return;
       }
       var line = '';
@@ -1254,8 +1261,26 @@
       else if (newest && held && !record.servers[held].share) line = 'WebCTRL backup of ' + dateText(record.servers[held].backupDate) + ': import it again to share its data with every user';
       slot.innerHTML =
         '<button id="em-backup-btn" class="btn btn-ghost btn-sm" type="button" data-bk-open="' + _escHtml(pid) + '" title="The data of the WebCTRL backup of this server: settings, operator changes, trend points, pictures, schedules and alarms." style="height:28px;font-size:11px">WebCTRL backup</button>' +
-        (line ? '<span id="em-backup-line" style="font-size:11px;color:var(--amber);font-weight:600;margin-left:6px">' + _escHtml(line) + '</span>' : '');
+        (line ? '<span id="em-backup-line" style="font-size:11px;color:var(--amber);font-weight:600;margin-left:6px">' + _escHtml(line) + '</span>' : '') +
+        deletedButton;
     });
+  }
+
+  /** The rows that WebCTRL deleted (data.deletedRows of the matrix): who, when, and the line of the log. They are kept, never counted as equipment. */
+  function openDeleted(pid) {
+    var data = emLoadMatrix(pid);
+    var rows = (data && data.deletedRows) || [];
+    var lines = rows
+      .map(function (row) {
+        var mark = row.webctrlDeleted || {};
+        return '<tr><td style="padding:2px 8px 2px 0">' + _escHtml(row.building || '') + '</td><td style="padding:2px 8px">' + _escHtml(row.equipName || '') + '</td><td style="padding:2px 0 2px 8px">Deleted in WebCTRL on ' + _escHtml(dateText(mark.date)) + ', seen in the backup of ' + _escHtml(dateText(mark.seenInBackup)) + '</td></tr>';
+      })
+      .join('');
+    dialog(
+      'Deleted in WebCTRL',
+      para('These rows are of units that WebCTRL deleted. Their data is kept. They are not counted as equipment.') + (lines ? '<table data-bk-deleted-table style="border-collapse:collapse;color:var(--text);width:100%"><thead><tr><th style="text-align:left;padding:2px 8px 2px 0">Building</th><th style="text-align:left;padding:2px 8px">Equipment</th><th style="text-align:left;padding:2px 0 2px 8px">What the backup says</th></tr></thead><tbody>' + lines + '</tbody></table>' : para('No row is marked.')),
+      CLOSE_BUTTON
+    );
   }
 
   function dialog(title, body, foot, width) {
@@ -1608,7 +1633,7 @@
     }, 2000);
   }
 
-  /** The pack of a backup: { file, info, units, unitNames, pictures, trendCounts, share } (read once, kept while the page is open). share = the list of the files for the shared store { manifest: { sha256, size }, files: [{ sha256, size }] }, or null when the reader cannot give it (an older reader). */
+  /** The pack of a backup: { file, info, units, unitNames, pictures, trendCounts, share, programs ({ program: { modified, points } } or null), changes (unit-changes.jsonl or null) } (read once, kept while the page is open). share = the list of the files for the shared store { manifest: { sha256, size }, files: [{ sha256, size }] }, or null when the reader cannot give it (an older reader). */
   function loadPack(file) {
     var key = file.name + '|' + file.size + '|' + file.mtime;
     if (_bk.packs[key]) return Promise.resolve(_bk.packs[key]);
@@ -1620,11 +1645,19 @@
     var shareList = readerFetch('/backup/share?name=' + encodeURIComponent(file.name))
       .then(function (response) { return response.json(); })
       .then(function (list) { return list && list.manifest && Array.isArray(list.files) ? list : null; }, function () { return null; });
-    return Promise.all([text('pack-info.json'), text('units.jsonl'), text('picture-list.csv'), trendText, shareList]).then(function (texts) {
+    // A pack made before 2026-12-29 has no point lists and no log lines: the refresh then does the units only, and the review says so.
+    var programText = text('program-points.jsonl').catch(function () { return null; });
+    var changeText = text('unit-changes.jsonl').catch(function () { return null; });
+    return Promise.all([text('pack-info.json'), text('units.jsonl'), text('picture-list.csv'), trendText, shareList, programText, changeText]).then(function (texts) {
       var units = parseJsonl(texts[1]).records;
       var unitNames = {};
       units.forEach(function (unit) { unitNames[unit.ref] = unit.name; });
-      var pack = { file: file, info: JSON.parse(texts[0]), units: units, unitNames: unitNames, pictures: picturesOfText(texts[2]), trendCounts: texts[3] === null ? null : trendCountsOf(parseTrendPoints(csvParseText(texts[3]))), share: texts[4] };
+      var programs = null;
+      if (texts[5] !== null) {
+        programs = {};
+        parseJsonl(texts[5]).records.forEach(function (one) { programs[one.program] = one; });
+      }
+      var pack = { file: file, info: JSON.parse(texts[0]), units: units, unitNames: unitNames, pictures: picturesOfText(texts[2]), trendCounts: texts[3] === null ? null : trendCountsOf(parseTrendPoints(csvParseText(texts[3]))), share: texts[4], programs: programs, changes: texts[6] === null ? null : parseJsonl(texts[6]).records };
       if (pack.share) _bk.packs[key] = pack; // with no list the next open asks the reader again
       return pack;
     });
@@ -1667,10 +1700,44 @@
     );
   }
 
+  /**
+   * The refresh of the Equipment Matrix by this backup (app/matrix-refresh.js holds the rules). The name rule is plan() (the one owner); a new row is made by the point list import of the matrix,
+   * so that its type comes from the type functions of the matrix. Nothing is written.
+   */
+  function refreshOf(session, data) {
+    var header = session.pack.info._header;
+    var record = sget(KEY_PREFIX + session.pid, null);
+    var held = heldServerOf(record, header.server, session.pack.file.name);
+    var priorUnits = (held && record.servers[held].units) || {};
+    var priorRefs = {};
+    Object.keys(priorUnits).forEach(function (rowId) { priorRefs[rowId] = priorUnits[rowId].ref; });
+    var knownRowIds = {}; // the rows that any server of the record holds
+    Object.keys((record && record.servers) || {}).forEach(function (name) { Object.keys(record.servers[name].units || {}).forEach(function (rowId) { knownRowIds[rowId] = true; }); });
+    var map = session.map;
+    var matrixFunctions = { detectColMap: emDetectColMap, extractGroups: emExtractEquipmentGroups, groupToRow: emGroupToMatrixRow };
+    return MatrixRefresh.compute(
+      { knownRowIds: knownRowIds, server: header.server, backupDate: header.backupDate, matrixImportedAt: data.importedAt || '', rows: data.rows, deletedRows: data.deletedRows || [], units: session.pack.units, buildingMap: map, priorRefs: priorRefs, programs: session.pack.programs || {}, changes: session.pack.changes || [] },
+      {
+        matchByName: function (units, rows) { return plan({ units: units, rows: rows, buildingMap: map, airStore: null, fromText: '' }); },
+        buildRow: function (unit, names, building, id) { return MatrixRefresh.buildRowThroughImport(matrixFunctions, unit, names, building, id); },
+        repeatedName: emRepeatedPointStoredName,
+      }
+    );
+  }
+
+  /** How many rows the refresh changes, adds, moves or brings back. */
+  function refreshChangeCount(refresh) {
+    return Object.keys(refresh.patches).length + refresh.newRows.length + refresh.deletedIds.length + refresh.revivedIds.length;
+  }
+
   function currentReview() {
     var session = _bk.session;
     var data = emLoadMatrix(session.pid);
-    return plan({ units: session.pack.units, rows: data.rows, buildingMap: session.map, airStore: sget(EC_AIR_KEY + session.pid, null), fromText: fromTextOf(session.pack) });
+    var refresh = refreshOf(session, data);
+    var after = MatrixRefresh.previewRows(data.rows, data.deletedRows, refresh); // the rows as they will be: the units are joined to these
+    var review = plan({ units: session.pack.units, rows: after.rows, buildingMap: session.map, airStore: sget(EC_AIR_KEY + session.pid, null), fromText: fromTextOf(session.pack) });
+    review.refresh = refresh;
+    return review;
   }
 
   function listHtml(attribute, items) {
@@ -1708,7 +1775,46 @@
       airSame: review.air.same,
       airTwo: review.air.two.length,
       airNotInBuilding: review.air.notInBuilding.length,
+      refreshPaired: review.refresh ? Object.keys(review.refresh.patches).filter(function (id) { return review.refresh.patches[id].unitRef; }).length : 0,
+      refreshRenamed: review.refresh ? review.refresh.lists.renamed.length : 0,
+      refreshSplit: review.refresh ? review.refresh.lists.split.length : 0,
+      refreshAdded: review.refresh ? review.refresh.lists.added.length : 0,
+      refreshDeleted: review.refresh ? review.refresh.lists.deleted.length : 0,
+      refreshPointsAdded: review.refresh ? review.refresh.lists.pointsAdded.length : 0,
+      refreshPointsMarked: review.refresh ? review.refresh.lists.gone.length : 0,
+      refreshPointsOpen: review.refresh ? review.refresh.lists.open.length : 0,
     };
+  }
+
+  /** The part of the review that tells what the refresh of the matrix changes (each list says who, from what, to what). */
+  function refreshHtml(refresh, pack) {
+    var lists = refresh.lists;
+    var paired = Object.keys(refresh.patches).filter(function (id) { return refresh.patches[id].unitRef; }).length;
+    var html = heading('Refresh of the matrix');
+    if (!pack.programs) html += '<p data-bk-no-programs style="' + WARN_STYLE + '">This pack has no point lists of the programs. Only the units are refreshed. Open the backup again with the present reader to refresh the points too.</p>';
+    html +=
+      para('<b>Rows joined to their unit: ' + paired.toLocaleString() + ' new, the others were joined before.</b> The row keeps its id and gets the WebCTRL reference name of the unit.') +
+      para('<b>Renamed: ' + lists.renamed.length.toLocaleString() + '.</b> The row gets the present WebCTRL name. The earlier name stays in the row, so pictures and search by the old name still work.') +
+      listHtml('data-bk-renamed', lists.renamed.map(function (x) { return x.building + ': ' + x.from + ' -> ' + x.to + ' (' + x.why + ')'; })) +
+      (lists.spelled.length ? para('<b>Joined by spelling: ' + lists.spelled.length.toLocaleString() + '.</b> WebCTRL spells the name a little different. The row keeps its name and stores the WebCTRL spelling.') + listHtml('data-bk-spelled', lists.spelled.map(function (x) { return [x.building, [x.name, x.webctrlName].join(' = WebCTRL ')].join(': '); })) : '') +
+      para('<b>Split: ' + lists.split.length.toLocaleString() + ' new rows.</b> One row stood for several units. The first unit keeps the row, its id and its history. Each other unit gets its own row.') +
+      listHtml('data-bk-split', lists.split.map(function (x) { return x.building + ': ' + x.name + ' keeps ' + x.kept + '; new row for ' + x.added; })) +
+      para('<b>Rows added for units that have no row: ' + lists.added.length.toLocaleString() + '.</b> Each row has all the points of its program, with a dash where no value is known.') +
+      listHtml('data-bk-added', lists.added.map(function (x) { return x.building + ': ' + x.name + ' (' + x.points + ' points)'; })) +
+      para('<b>Deleted in WebCTRL: ' + lists.deleted.length.toLocaleString() + '.</b> The log of WebCTRL names the deletion. The row moves to "Deleted in WebCTRL" with the date. It is not counted as equipment. Nothing is erased.') +
+      listHtml('data-bk-deleted-list', lists.deleted.map(function (x) { return x.building + ': ' + x.name + ' (deleted ' + x.date + ')'; })) +
+      heading('Points') +
+      para('<b>Points added: ' + lists.pointsAdded.length.toLocaleString() + '.</b> The present program of the unit has these points and the row lacks them. They show a dash until a value is known.') +
+      para('<b>Marked "not in the present program": ' + lists.gone.length.toLocaleString() + '.</b> The program of the unit changed after the matrix was made and no longer has the point. The point leaves the default list and the counts, with its value. One click in the point list shows it.') +
+      listHtml('data-bk-gone', lists.gone.map(function (x) { return x.row + ': ' + x.name + ' (' + x.why + ')'; })) +
+      para('<b>Open: ' + lists.open.length.toLocaleString() + '.</b> The row has these points, the program of the unit has no point by this name, and nothing shows that the program changed. They stay as they are.') +
+      listHtml('data-bk-open-points', lists.open.map(function (x) { return x.row + ': ' + x.name; }));
+    if (lists.duplicateIds.length) html += para('<b>Deleted rows with the id of a live row: ' + lists.duplicateIds.length.toLocaleString() + '.</b> The live row wins. The deleted entry stays because it holds a value that the live row does not.') + listHtml('data-bk-duplicate-ids', lists.duplicateIds.map(function (x) { return x.building + ': ' + x.name; }));
+    if (lists.programMissing.length) html += para('<b>No point list for the program: ' + lists.programMissing.length.toLocaleString() + ' units.</b> Their points are not changed.') + listHtml('data-bk-program-missing', lists.programMissing.map(function (x) { return x.row + ': ' + x.program + ' (' + x.why + ')'; }));
+    if (lists.skipped.length) html += para('<b>Not changed: ' + lists.skipped.length.toLocaleString() + ' rows.</b> They follow a newer backup.') + listHtml('data-bk-skipped', lists.skipped.map(function (x) { return x.row + ': ' + x.why; }));
+    if (lists.unmappedUnits.length) html += para('<b>Units with no building in this project: ' + lists.unmappedUnits.length.toLocaleString() + '.</b> They are listed, never skipped silently.') + listHtml('data-bk-unmapped', lists.unmappedUnits.map(function (x) { return [x.building || 'no building', x.name, x.reason].join(': '); }));
+    if (lists.unmappedMatrixBuildings.length) html += para('<b>Matrix buildings with no backup building: ' + lists.unmappedMatrixBuildings.length + '.</b>') + listHtml('data-bk-unmapped-matrix', lists.unmappedMatrixBuildings.map(function (x) { return x.building + '. ' + x.reason; }));
+    return html;
   }
 
   function renderReview() {
@@ -1748,18 +1854,19 @@
     var body =
       filePickHtml(session.pack.file.name) +
       (session.message || stop ? '<p data-bk-message style="' + WARN_STYLE + '">' + _escHtml(session.message || stop) + '</p>' : '') +
-      para('<b>Server ' + _escHtml(header.server) + '.</b> State of the server on ' + _escHtml(dateText(header.backupDate)) + ' (' + _escHtml(header.backupLocal) + '). Nothing is saved until you press Import. A unit of the backup is never added to the Equipment Matrix, and no value of the matrix is replaced.') +
+      para('<b>Server ' + _escHtml(header.server) + '.</b> State of the server on ' + _escHtml(dateText(header.backupDate)) + ' (' + _escHtml(header.backupLocal) + '). Nothing is saved until you press Import. Import brings the Equipment Matrix up to this backup: each unit gets one row with its present name and the points of its present program. No row id changes, no value is replaced, and nothing is erased.') +
       heading('Buildings') +
       '<table style="border-collapse:collapse;color:var(--text);width:100%"><thead><tr><th style="text-align:left;padding:2px 6px 2px 0">Building in the backup</th><th style="padding:2px 6px">Units</th><th style="text-align:left;padding:2px 0">Building in this project</th></tr></thead><tbody>' + buildingRows + '</tbody></table>' +
       heading('Units') +
       para('<b>Matched to one row: ' + counts.matched.toLocaleString() + '.</b>') +
       para('<b>Matched to several rows: ' + plural(counts.severalUnits, 'unit', 'units') + '.</b> A name that is on more than one unit, and nothing else that is equal settles it. These are listed, not set.') +
       listHtml('data-bk-several', severalText) +
-      para('<b>In the backup, not in the matrix: ' + counts.notInMatrix.toLocaleString() + '.</b> These are listed, not added.') +
+      para('<b>In the backup, with no row after the refresh: ' + counts.notInMatrix.toLocaleString() + '.</b> These are listed, not set.') +
       listHtml('data-bk-notinmatrix', review.notInMatrix.map(unitLabel)) +
-      para('<b>In the matrix, not in the backup: ' + counts.notInBackup.toLocaleString() + '.</b> These rows stay as they are.') +
+      para('<b>In the matrix, not in the backup: ' + counts.notInBackup.toLocaleString() + '.</b> There is no proof that WebCTRL deleted these. They stay as they are.') +
       listHtml('data-bk-notinbackup', review.notInBackup.map(function (row) { return row.building + ' / ' + rowLabel(row); })) +
       (counts.notInProject ? para('Units of backup buildings that are not in this project: ' + counts.notInProject.toLocaleString() + '.') : '') +
+      refreshHtml(review.refresh, session.pack) +
       heading('Areas') +
       para('<b>Get an area: ' + counts.fill.toLocaleString() + '.</b> The row has no WebCTRL path. It gets the path of the backup. <b>Equal already: ' + counts.equal.toLocaleString() + '.</b> <b>Another area: ' + counts.different.toLocaleString() + '.</b> These rows keep their path.') +
       listHtml('data-bk-different', review.areas.different.map(function (item) { return item.row.equipName + ': matrix ' + item.row.bacnetLocation + ', backup ' + item.location; })) +
@@ -1772,7 +1879,7 @@
       (counts.airNotInBuilding ? para('<b>Air handler not in the matrix building: ' + counts.airNotInBuilding.toLocaleString() + '.</b> The backup names an air handler that is not an air handler row of the building. These are listed, not set.') + listHtml('data-bk-air-notin', review.air.notInBuilding.map(function (item) { return unitLabel(item.unit) + ': ' + item.source; })) : '') +
       (review.air.oneWay ? para(review.air.oneWay.toLocaleString() + ' of the units with one air handler are linked in one direction only in the backup.') : '') +
       (pointer ? heading('Data for every user') + para('Import sends the data of the backup to the shared file store of the site: <b data-bk-share-size>' + plural(pointer.files, 'file', 'files') + ', ' + megabytes(pointer.bytes) + '</b>. A file that is there already is not sent again.') : '');
-    var changeCount = review.areas.fill.length + Object.keys(airChangesToSave(review, session.ticked)).length;
+    var changeCount = review.areas.fill.length + Object.keys(airChangesToSave(review, session.ticked)).length + refreshChangeCount(review.refresh);
     var record = sget(KEY_PREFIX + session.pid, null);
     var nothing = !review.matched.length || (!changeCount && !!record && sameFacts(record, buildRecord(review)));
     dialog(
@@ -1822,6 +1929,10 @@
 
   /** Why the import cannot share the data with every user now, or ''. An import that cannot share does not start: the data of a backup is for every user (rule 5). */
   function importStop(session) {
+    var record = sget(KEY_PREFIX + session.pid, null);
+    var header = session.pack.info._header;
+    var held = heldServerOf(record, header.server, session.pack.file.name);
+    if (held && record.servers[held].backupDate > header.backupDate) return 'This project follows the backup of ' + dateText(record.servers[held].backupDate) + ' of this server. A backup of an earlier day cannot replace it.';
     if (!shareStoreAvailable()) return 'Sign in first. Import sends the data of the backup to the shared file store of the site, so that every user can open it.';
     if (!session.pack.share) return 'The reader on this computer does not give the files for the shared file store. Start the reader again, then open this window again.';
     return '';
@@ -1949,11 +2060,23 @@
     var pid = session.pid;
     var data = emLoadMatrix(pid);
     session.stage = 'review'; // a save that fails shows the review again, with its reason and the button "Import"
+    // The files took minutes: another user can have imported a newer backup of this server meanwhile. The same stop as before the files, now on the current record. Nothing is written.
+    var stop = importStop(session);
+    if (stop) {
+      session.message = stop;
+      return renderReview();
+    }
     if (!data) {
       session.message = 'The Equipment Matrix is not loaded. Press Import again in a moment.';
       return renderReview();
     }
     var review = currentReview();
+    var refreshed = refreshChangeCount(review.refresh);
+    if (refreshed) {
+      data.deletedRows = (data.deletedRows || []).map(function (row) { return Object.assign({}, row); }); // the stored rows are not changed before the save
+      MatrixRefresh.applyInPlace(data, review.refresh);
+      if (data.deletedRows) data.deletedRows = data.deletedRows.map(emStoredRowForSave);
+    }
     var filled = fillLocations(data.rows, review);
     var changes = airChangesToSave(review, session.ticked);
     var linkCount = Object.keys(changes).length;
@@ -1962,7 +2085,7 @@
     var recordChanged = !(oldRecord && sameFacts(oldRecord, record));
     var date = dateText(session.pack.info._header.backupDate);
     var chain = Promise.resolve();
-    if (filled) chain = chain.then(function () { return emSaveMatrix(pid, data); });
+    if (filled || refreshed) chain = chain.then(function () { return emSaveMatrix(pid, data); });
     if (linkCount) chain = chain.then(function () { return sset(EC_AIR_KEY + pid, AirSource.withLinks(sget(EC_AIR_KEY + pid, null), changes, _faWho(), new Date().toISOString())); });
     if (recordChanged) chain = chain.then(function () { return sset(KEY_PREFIX + pid, record); });
     return chain.then(
@@ -1970,7 +2093,7 @@
         _bk.lastRecordBytes = JSON.stringify(record).length;
         btGraphDel(SENT_PREFIX + session.pack.share.manifest.sha256);
         closeDialog();
-        showToast('WebCTRL backup of ' + date + ': ' + filled.toLocaleString() + ' areas set, ' + linkCount.toLocaleString() + ' air handler links saved, ' + review.matched.length.toLocaleString() + ' units matched. Every user can open its data now.', 'success');
+        showToast('WebCTRL backup of ' + date + ': ' + refreshed.toLocaleString() + ' rows refreshed, ' + filled.toLocaleString() + ' areas set, ' + linkCount.toLocaleString() + ' air handler links saved, ' + review.matched.length.toLocaleString() + ' units matched. Every user can open its data now.', 'success');
         var fresh = emLoadMatrix(pid);
         if (fresh && typeof emRenderTable === 'function') emRenderTable(fresh, _emFilters);
         mountButton(pid);
@@ -2296,6 +2419,7 @@
     // [the attribute of the link or button, what a click does]. The first one that holds the clicked place runs.
     var CLICKS = [
       ['data-bk-open', function (button) { return open(button.getAttribute('data-bk-open')); }],
+      ['data-bk-deleted', function (button) { return openDeleted(button.getAttribute('data-bk-deleted')); }],
       ['data-bk-review', function () { return openReview(_bk.session.pid); }],
       ['data-bk-cancel', closeDialog],
       ['data-bk-build', function (button) { return _bk.session && step(_bk.session.pid, { name: button.getAttribute('data-bk-build'), pack: { state: 'none' } }); }],
@@ -2405,6 +2529,8 @@
     unitLabel: unitLabel,
     proposeBuildingMap: proposeBuildingMap,
     plan: plan,
+    refreshChangeCount: refreshChangeCount,
+    refreshHtml: refreshHtml,
     airChangesToSave: airChangesToSave,
     fillLocations: fillLocations,
     withBackup: withBackup,
