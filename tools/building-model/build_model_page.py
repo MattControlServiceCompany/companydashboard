@@ -2,7 +2,7 @@
 """
 One HTML page of a building model for a phone or a PC: 3D view of the real building, zone temperatures, model against the electric meter, uses, what-if runs.
 
-Usage : python build_model_page.py <data folder> <run> <out html>
+Usage : python build_model_page.py <data folder> <run> <out html> [plan notes json] [WebCTRL floor page json]
 Reads : <data>/building.json, the newest <data>/scene/*scene-architecture.json and *scene-services.json, <data>/model/page.json (title, notes, what-if runs, cost of one kWh), <data>/trends,
         <data>/model/runs/<run>/hourly.npz, meter-calibration.json, meter-by-month.csv
 The page shows only values from these files. It holds no user data and no BAS address.
@@ -14,6 +14,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import twin_data
+import floorplan_data
 from description_tools import polygon_area
 
 J_PER_KWH = 3.6e6
@@ -111,6 +112,9 @@ def read_surroundings(data, page):
 
 def main():
     data, run, out = sys.argv[1:4]
+    plan_notes = json.load(open(sys.argv[4], encoding='utf-8')) if len(sys.argv) > 4 else {}
+    graphic = {'maps': json.load(open(sys.argv[5], encoding='utf-8'))['maps']} if len(sys.argv) > 5 else None          # the WebCTRL floor page, made by webctrl_view.py (all maps: the floor and the symbols of units)
+    pages = json.load(open(sys.argv[6], encoding='utf-8')) if len(sys.argv) > 6 else None                              # the unit pages, made by webctrl_view.py --units
     rd = os.path.join(data, 'model', 'runs', run)
     load = lambda *p: json.load(open(os.path.join(data, *p), encoding='utf-8'))
     B, page, meter = load('building.json'), load('model', 'page.json'), load('model', 'runs', run, 'meter-calibration.json')
@@ -146,10 +150,15 @@ def main():
          'zones': zones, 'scene': read_scene(load, data, B, page), 'months': [[int(r['measured kWh']), int(r['model kWh'])] for r in rows], 'uses': [{'t': k, 'v': round(v)} for k, v in sorted(uses.items(), key=lambda x: -x[1]) if v >= 1], 'year': year, 'whats': whats}
     html = open(os.path.join(HERE, 'model-page-template.html'), encoding='utf-8').read()
     html = html.replace('<title>Building model</title>', '<title>%s</title>' % escape(page['title'])).replace('SEARCH_TEXT', escape(page['search'], quote=True))
-    html = html.replace('/*VIEWER*/', ''.join(open(os.path.join(HERE, f), encoding='utf-8').read() for f in ('building-light.js', 'building-outdoors.js', 'building-viewer.js')))
+    html = html.replace('/*VIEWER*/', ''.join(open(os.path.join(HERE, f), encoding='utf-8').read() for f in ('building-light.js', 'building-outdoors.js', 'building-viewer.js', 'building-floorplan.js', 'building-floor-layer.js')))
     folder = os.path.join(HERE, 'textures')
     files = {os.path.splitext(f)[0]: data_address(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if not f.endswith('.json')}
     D['scene']['surroundings'] = read_surroundings(data, page)
+    D['plan'] = floorplan_data.build(B, H, B['building'], plan_notes, pages)
+    D['graphic'] = graphic
+    D['graphic_fit'] = floorplan_data.fit_graphic(graphic['maps'][0], B) if graphic else None
+    D['pages'] = {'pages': pages['pages']} if pages else None
+    D['plan_notes'] = {k: v['text'] for k, v in plan_notes.items()}
     html = html.replace('/*PICTURES*/null', json.dumps({'facts': json.load(open(os.path.join(folder, 'textures.json'), encoding='utf-8')), 'files': files}, separators=(',', ':')))
     html = html.replace('/*DATA*/null', json.dumps(D, separators=(',', ':'), ensure_ascii=False).replace('</', '<\\/'))
     open(out, 'w', encoding='utf-8', newline='\n').write(html)

@@ -1,5 +1,5 @@
 /*
- * The near surroundings of the building, in a simple stylized look made only of solid shapes: an even lawn that ends in a soft edge (outline of the building plus margin_ft), trees and the buildings next to it.
+ * The near surroundings of the building, in a simple stylized look made only of solid shapes: an even lawn that ends in a clean edge with a short fade (outline of the building plus margin_ft), trees and the buildings next to it.
  * Needs three.js r128 as the global THREE.
  *
  * const outdoors = makeBuildingOutdoors({ group, world, light, outline, margin_ft, near, trees, neighbors, phone });
@@ -19,8 +19,8 @@ function makeBuildingOutdoors(o) {
   const xs = o.outline.map(p => p[0]), ys = o.outline.map(p => p[1]), x0 = Math.min(...xs) - reach, x1 = Math.max(...xs) + reach, y0 = Math.min(...ys) - reach, y1 = Math.max(...ys) + reach, pixel = .8;
   const mask = document.createElement('canvas'); mask.width = Math.ceil((x1 - x0) / pixel); mask.height = Math.ceil((y1 - y0) / pixel);
   { const pen = mask.getContext('2d'), soft = document.createElement('canvas'); soft.width = mask.width; soft.height = mask.height; const sp = soft.getContext('2d'), at = p => [(p[0] - x0) / pixel, (y1 - p[1]) / pixel];
-    sp.fillStyle = '#000'; sp.fillRect(0, 0, soft.width, soft.height); sp.fillStyle = sp.strokeStyle = '#fff'; sp.lineJoin = 'round'; sp.lineWidth = 2 * (margin + 8) / pixel; sp.beginPath(); o.outline.forEach((p, i) => sp[i ? 'lineTo' : 'moveTo'](...at(p))); sp.closePath(); sp.fill(); sp.stroke();
-    pen.filter = `blur(${(9 / pixel).toFixed(1)}px)`; pen.drawImage(soft, 0, 0); }
+    sp.fillStyle = '#000'; sp.fillRect(0, 0, soft.width, soft.height); sp.fillStyle = sp.strokeStyle = '#fff'; sp.lineJoin = 'round'; sp.lineWidth = 2 * (margin + 1) / pixel; sp.beginPath(); o.outline.forEach((p, i) => sp[i ? 'lineTo' : 'moveTo'](...at(p))); sp.closePath(); sp.fill(); sp.stroke();
+    pen.filter = `blur(${(1 / pixel).toFixed(1)}px)`; pen.drawImage(soft, 0, 0); }
   const groundMaterial = light.prepare(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, envMapIntensity: 0, transparent: true, alphaMap: new T.CanvasTexture(mask), depthWrite: false }), { name: 'ground', uniforms: { season, lawnColor: { value: lawnColor } }, declare: 'uniform vec3 season, lawnColor;',
     color: 'float wide = cloudy( placeAt.xz * .008 ), middle = cloudy( placeAt.xz * .04 + 7. ); diffuseColor.rgb = lawnColor * season * ( .88 + .18 * wide + .08 * middle );' });
   const ground = new T.Mesh(new T.PlaneGeometry(x1 - x0, y1 - y0), groundMaterial), spot0 = world([(x0 + x1) / 2, (y0 + y1) / 2, -.95]); ground.rotation.x = -Math.PI / 2; ground.position.copy(spot0); ground.receiveShadow = true; ground.renderOrder = -1.5; ground.userData.ground = true; group.add(ground);
@@ -36,8 +36,9 @@ function makeBuildingOutdoors(o) {
   const greens = ['#78a04e', '#6b9448', '#84a95a', '#5f8c45', '#8aae60'], pines = ['#3f6e48', '#4a7650', '#386440'];
   const sets = {};
   const setOf = (name, geometry, material, shadow) => sets[name] || (sets[name] = { geometry, material, shadow, places: [], colors: [] });
+  const maskPixels = mask.getContext('2d').getImageData(0, 0, mask.width, mask.height), onLawn = p => { const i = Math.floor((p[0] - x0) / pixel), j = Math.floor((y1 - p[1]) / pixel); return i >= 0 && j >= 0 && i < mask.width && j < mask.height && maskPixels.data[(j * mask.width + i) * 4] > 160; };          // a tree stands only where the ground plate is solid (not on its fading edge, not outside)
   const kept = [];                                                                                    // trees that stand closer than 90 % of a crown to a taller one are left out: one trunk for each crown
-  [...o.trees].sort((a, b) => (b.height_ft || 18) - (a.height_ft || 18)).forEach(t => { const w = Math.max(7, (t.height_ft || 18) * .45, (t.size_ft && (t.size_ft[0] || t.size_ft)) || 14); if (!kept.some(k => Math.hypot(k.at[0] - t.at[0], k.at[1] - t.at[1]) < .9 * Math.min(k.w, w))) kept.push({ at: t.at, w, t }); });
+  o.trees.filter(t => onLawn(t.at)).sort((a, b) => (b.height_ft || 18) - (a.height_ft || 18)).forEach(t => { const w = Math.max(7, (t.height_ft || 18) * .45, (t.size_ft && (t.size_ft[0] || t.size_ft)) || 14); if (!kept.some(k => Math.hypot(k.at[0] - t.at[0], k.at[1] - t.at[1]) < .9 * Math.min(k.w, w))) kept.push({ at: t.at, w, t }); });
   kept.forEach(({ t }) => {
     const at = world([t.at[0], t.at[1], -.9]), evergreen = /evergreen|pine|spruce|cedar|juniper/.test(t.type || ''), tall = Math.max(8, Math.min(t.height_ft || 18, 60)), wide = Math.max(7, evergreen ? tall * .3 : tall * .5, Math.min((t.size_ft && (t.size_ft[0] || t.size_ft)) || 14, evergreen ? tall * .45 : tall * .8)), near = Math.hypot(at.x, at.z) <= o.near;
     const turn = random() * 6.283, quarter = spin.setFromAxisAngle(upright, turn).clone(), one = { at, wide, tall, parts: [] }, colour = paint((evergreen ? pines : greens)[Math.floor(random() * (evergreen ? 3 : 5))]).multiplyScalar(.9 + .2 * random());
@@ -95,8 +96,10 @@ function makeBuildingOutdoors(o) {
   }
   const spot = new T.Vector3(), gone = new T.Matrix4().makeScale(0, 0, 0);
   function clearView(from, targets) {
-    houses.forEach(h => { const [x0, z0, x1, z1] = h.box, blocks = target => { for (let i = 0; i <= 24; i++) { spot.copy(from); if (target) spot.lerp(target, i / 24); if (spot.y < h.top + 3 && spot.x > x0 && spot.x < x1 && spot.z > z0 && spot.z < z1 && inside([spot.x, spot.z], h.polygon)) return true; } return false; }; h.mesh.visible = !blocks(null) && !targets.some(blocks); });
-    crowns.forEach(t => { const hide = Math.hypot(from.x - t.at.x, from.z - t.at.z) < t.wide * .75 && from.y < t.tall * 1.1; if (hide === !!t.hidden) return; t.hidden = hide; t.parts.forEach(p => { p.set.mesh.setMatrixAt(p.index, hide ? gone : p.matrix); p.set.mesh.instanceMatrix.needsUpdate = true; }); });
+    let changed = false;
+    houses.forEach(h => { const [x0, z0, x1, z1] = h.box, blocks = target => { for (let i = 0; i <= 24; i++) { spot.copy(from); if (target) spot.lerp(target, i / 24); if (spot.y < h.top + 3 && spot.x > x0 && spot.x < x1 && spot.z > z0 && spot.z < z1 && inside([spot.x, spot.z], h.polygon)) return true; } return false; }; const show = !blocks(null) && !targets.some(blocks); if (show !== h.mesh.visible) changed = true; h.mesh.visible = show; });
+    crowns.forEach(t => { const hide = Math.hypot(from.x - t.at.x, from.z - t.at.z) < t.wide * .75 && from.y < t.tall * 1.1; if (hide === !!t.hidden) return; t.hidden = hide; changed = true; t.parts.forEach(p => { p.set.mesh.setMatrixAt(p.index, hide ? gone : p.matrix); p.set.mesh.instanceMatrix.needsUpdate = true; }); });
+    return changed;
   }
   return { setMonth, clearView };
 }

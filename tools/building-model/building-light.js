@@ -12,7 +12,7 @@ function makeBuildingLight(o) {
   const T = THREE, { renderer, view, camera, phone } = o, gl = renderer.getContext(), facts = o.textures.facts;
   renderer.setPixelRatio(1); renderer.outputEncoding = T.LinearEncoding; renderer.toneMapping = T.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
   const wholeFloat = !!gl.getExtension('EXT_color_buffer_float'), numbers = wholeFloat || gl.getExtension('EXT_color_buffer_half_float') ? T.HalfFloatType : T.UnsignedByteType;
-  const many = phone ? 32 : 64, black = () => new T.Color(0, 0, 0), rgb = (r, g, b) => new T.Color(r, g, b);
+  const many = phone ? 20 : 32, black = () => new T.Color(0, 0, 0), rgb = (r, g, b) => new T.Color(r, g, b);
 
   // ---------- light of a place
   const place = { placeMap: { value: null }, placeBox: { value: new T.Vector4(0, 0, 1, 1) }, outUp: { value: black() }, outDown: { value: black() }, inUp: { value: black() }, inDown: { value: black() }, inGloss: { value: .12 }, lampPlace: { value: 0 }, haze: { value: new T.Vector4(.7, .8, .9, 0) }, cut: { value: .3 }, hazeFrom: { value: 700 } };
@@ -67,7 +67,7 @@ float cloudy(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mi
 
   // ---------- pictures that are added up
   const target = (samples, type) => { const options = { type, minFilter: T.NearestFilter, magFilter: T.NearestFilter, format: T.RGBAFormat, stencilBuffer: true, generateMipmaps: false }, r = samples ? new T.WebGLMultisampleRenderTarget(2, 2, options) : new T.WebGLRenderTarget(2, 2, options); if (samples) r.samples = samples; return r; };
-  const quick = target(4, numbers), one = target(0, numbers), sums = [0, 1].map(() => target(0, wholeFloat ? T.FloatType : numbers));
+  const quick = target(2, numbers), one = target(0, numbers), sums = [0, 1].map(() => target(0, wholeFloat ? T.FloatType : numbers));
   const flat = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), page = new T.Mesh(new T.PlaneGeometry(2, 2)), pageView = new T.Scene(); page.frustumCulled = false; pageView.add(page);
   const step = (uniforms, code) => new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms, vertexShader: 'varying vec2 q;void main(){q=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'varying vec2 q;' + code });
   const addStep = step({ before: { value: null }, now: { value: null }, share: { value: 1 } }, 'uniform sampler2D before,now;uniform float share;void main(){vec3 c=min(texture2D(now,q).rgb,vec3(12.));gl_FragColor=vec4(mix(texture2D(before,q).rgb,c,share),1.);}');
@@ -77,8 +77,8 @@ void main(){ vec3 c=mix(texture2D(first,q).rgb,texture2D(sum,q).rgb,share)*expos
   const runStep = (material, to) => { page.material = material; renderer.setRenderTarget(to); renderer.render(pageView, flat); };
 
   // ---------- one time of the day
-  const now = { sun: new T.Vector3(0, 1, 0), sunColor: black(), skyColor: black(), bounce: black(), lamps: black(), film: 1 };
-  let placePixels = null, count = 0, timer = 0, width = 0, height = 0;
+  const now = { sun: new T.Vector3(0, 1, 0), sunColor: black(), skyColor: black(), bounce: black(), lamps: black(), film: 1, insideGain: 1 };
+  const why = {}; let shadowDraws = 0, lastScene = null, placePixels = null, count = 0, timer = 0, width = 0, height = 0;
   const isInside = (x, z) => { if (!placePixels) return false; const b = place.placeBox.value, i = Math.floor((x - b.x) / b.z * placePixels.width), j = Math.floor((z - b.y) / b.w * placePixels.height); return i >= 0 && j >= 0 && i < placePixels.width && j < placePixels.height && placePixels.data[(j * placePixels.width + i) * 4 + 1] > 127; };
   function setTime(t) {
     const plain = t.view !== 'outside' && t.view !== 'walk', lampView = t.view === 'lights', day = plain ? 1 : t.day, up = t.sun.y, low = 1 - Math.min(1, Math.max(0, up / .4)), warm = low * low;
@@ -86,7 +86,10 @@ void main(){ vec3 c=mix(texture2D(first,q).rgb,texture2D(sum,q).rgb,share)*expos
     now.sunColor.setRGB(1, .93 - .22 * warm * (plain ? 0 : 1), .82 - .45 * warm * (plain ? 0 : 1)).multiplyScalar(lampView ? 0 : plain ? 1.5 : 2.5 * Math.max(0, Math.min(1, (up + .01) / .22)));
     now.skyColor.setRGB(.52, .6, .7).multiplyScalar(lampView ? .22 : .075 + .92 * day * (plain ? 1.05 : 1));
     now.bounce.copy(now.sunColor).multiplyScalar(.16 * Math.max(.1, now.sun.y)).add(now.skyColor.clone().multiplyScalar(.22)); now.bounce.b *= .85;
-    now.lamps.setRGB(1, .955, .88).multiplyScalar(t.lamps || lampView ? .82 : .03); place.lampPlace.value = plain && !lampView ? 0 : 1; now.film = t.view === 'temperatures' ? 0 : 1; now.plain = plain; now.night = plain ? 0 : 1 - day; now.skyColor.r *= 1 - .45 * now.night; now.skyColor.g *= 1 - .25 * now.night;
+    now.lamps.setRGB(1, .955, .88).multiplyScalar(t.lamps || lampView ? .82 : .03); place.lampPlace.value = plain && !lampView ? 0 : 1; now.film = t.view === 'temperatures' ? 0 : 1; now.plain = plain; now.night = plain ? 0 : 1 - day;
+    // one exposure for the whole view (the camera never changes it); rooms get their extra light from the lamps and the inside fill, not from the exposure
+    lastStep.uniforms.exposure.value = plain ? .8 : .64 + .5 * now.night; now.insideGain = place.lampPlace.value ? 1.02 / lastStep.uniforms.exposure.value : 1; now.skyColor.r *= 1 - .45 * now.night; now.skyColor.g *= 1 - .25 * now.night;
+    dirty = true; why.time = (why.time || 0) + 1;
     const horizon = Math.atan2(now.sun.x, -now.sun.z) / (2 * Math.PI); skyUse.shift.value = facts.sky.sun_at - horizon;
     skyUse.tint.value.setRGB(1.5 * day + .035, 1.47 * day + .05, 1.45 * day + .085); skyUse.low.value.setRGB(1.05, .56, .3).multiplyScalar(day * .9 + .02); skyUse.lowShare.value = plain ? 0 : Math.max(0, warm - .25) * Math.min(1, day * 2);
     skyUse.below.value.setRGB(...(plain ? [.62, .65, .68] : [.24, .27, .22])).multiplyScalar(day + .02); place.haze.value.set(.62 * day + .012, .7 * day + .02, .78 * day + .035, plain ? 0 : .95); skyUse.horizon.value.setRGB(.62 * day + .012, .7 * day + .02, .78 * day + .035); if (!plain) skyUse.below.value.copy(skyUse.horizon.value);
@@ -95,35 +98,58 @@ void main(){ vec3 c=mix(texture2D(first,q).rgb,texture2D(sum,q).rgb,share)*expos
 
   // ---------- pictures
   const between = new T.Vector3(), side = new T.Vector3(), over = new T.Vector3();
-  const quickLight = () => {                                                      // no shadow of sky and lamps: a softer estimate of the same light
-    from(sun, now.sun); sun.color.copy(now.sunColor); sun.intensity = 1; sky.intensity = lamp.intensity = 0; sun.shadow.needsUpdate = true; sky.shadow.needsUpdate = !sky.shadow.map; if (!lamp.shadow.map) castLamp();
-    place.outUp.value.copy(now.skyColor).multiplyScalar(.95); place.outDown.value.copy(now.bounce); place.cut.value = .3; place.inUp.value.copy(now.lamps).multiplyScalar(.68).add(now.skyColor.clone().multiplyScalar(.08)); place.inDown.value.copy(now.lamps).multiplyScalar(.44).add(now.skyColor.clone().multiplyScalar(.05));
+  // one light for the moving picture and for the standing picture: the same sun, the same sky light, the same lamp, the same colors and the same exposure.
+  // The standing picture adds only small turns of each direction (a cone of about 16 degrees for the sky and the lamp, a hair for the sun): the edges of the shadows get soft. Nothing else changes.
+  const skyBase = new T.Vector3(), lampBase = new T.Vector3(), up = new T.Vector3(0, 1, 0);
+  // The shadow pictures are drawn only when the light changes (hour, month, view, layers: invalidate()) and in the added pictures after the camera stops. A moving frame keeps the shadow pictures
+  // and the directions of the middle light that the last settle ended with: no shadow drawing while the camera moves.
+  let dirty = true;
+  const coneOf = (base, i, radius) => {
+    const a = i * 2.399963, r = Math.sqrt((i + .5) / many) * radius; side.crossVectors(base, up).normalize(); over.crossVectors(base, side);
+    return between.copy(base).addScaledVector(side, Math.cos(a) * r).addScaledVector(over, Math.sin(a) * r).normalize();
   };
-  const sampleLight = i => {
-    place.cut.value = .06 + .86 * ((i * .618034 + .5) % 1);
-    const a = i * 2.399963, y = ((i * 27 + 13) % many + .5) / many, r = Math.sqrt(1 - y * y), d = Math.sqrt((i + .5) / many) * .009, b = i * 2.399963 + 1;
-    side.set(now.sun.z, 0, -now.sun.x).normalize(); over.crossVectors(now.sun, side); between.copy(now.sun).addScaledVector(side, Math.cos(b) * d).addScaledVector(over, Math.sin(b) * d).normalize(); from(sun, between); sun.shadow.needsUpdate = i % 2 === 0 || phone;
-    from(sky, between.set(Math.cos(a) * r, y, Math.sin(a) * r)); sky.color.copy(now.skyColor); sky.intensity = 2; sky.shadow.needsUpdate = true;
-    const e = .12 + .88 * y, s = Math.sqrt(1 - e * e); from(lamp, between.set(Math.cos(a + 2) * s, e, Math.sin(a + 2) * s)); lamp.color.copy(now.lamps); lamp.intensity = place.lampPlace.value ? 1.15 : 0; if (lamp.intensity) castLamp();
-    place.outUp.value.copy(now.skyColor).multiplyScalar(.05); place.outDown.value.copy(now.bounce); place.inUp.value.copy(now.lamps).multiplyScalar(.2); place.inDown.value.copy(now.lamps).multiplyScalar(.4);
+  const lightFor = i => {                                                          // i = null: the base light of the moving picture; i = 0, 1, 2 ...: the same light, turned a little
+    const turned = i != null;
+    if (!turned && !dirty) { place.cut.value = .5; return; }                       // a moving frame: the same light and the same shadow pictures as before
+    if (!turned) shadowDraws++;
+    skyBase.set(-now.sun.x * .9, 1, -now.sun.z * .9).normalize(); lampBase.set(.25, 1, .15).normalize();
+    from(sun, turned ? coneOf(now.sun, i, .009) : now.sun); sun.color.copy(now.sunColor); sun.intensity = 1; sun.shadow.needsUpdate = !turned || i % 2 === 0 || phone; renderer.shadowMap.needsUpdate = true;
+    from(sky, turned ? coneOf(skyBase, i, .05) : skyBase); sky.color.copy(now.skyColor); sky.intensity = 1; sky.shadow.needsUpdate = true;
+    from(lamp, turned ? coneOf(lampBase, i, .04) : lampBase); lamp.color.copy(now.lamps); lamp.intensity = place.lampPlace.value ? 1.15 * now.insideGain : 0;
+    if (lamp.intensity) castLamp();
+    dirty = false;
+    place.outUp.value.copy(now.skyColor).multiplyScalar(.5); place.outDown.value.copy(now.bounce); place.cut.value = turned ? .06 + .86 * ((i * .618034 + .5) % 1) : .5;
+    place.inUp.value.copy(now.lamps).multiplyScalar(.4).add(now.skyColor.clone().multiplyScalar(.08)).multiplyScalar(now.insideGain); place.inDown.value.copy(now.lamps).multiplyScalar(.42).add(now.skyColor.clone().multiplyScalar(.05)).multiplyScalar(now.insideGain);
   };
   const show = () => { const u = lastStep.uniforms; u.first.value = quick.texture; u.sum.value = sums[count % 2].texture; u.share.value = count < 3 ? 0 : Math.min(1, (count - 2) / 14); u.film.value = now.film; runStep(lastStep, null); };
-  const camSpot = () => { dome.position.copy(camera.position); place.hazeFrom.value = 500 + camera.position.length(); lastStep.uniforms.exposure.value += (goalExposure() - lastStep.uniforms.exposure.value) * (count ? 1 : .15); };
-  const goalExposure = () => camera.position.y < 40 && isInside(camera.position.x, camera.position.z) && place.lampPlace.value ? 1.02 : now.plain ? .8 : .64 + .5 * now.night;
+  const camSpot = () => { dome.position.copy(camera.position); place.hazeFrom.value = 500 + camera.position.length(); };
+  // While the camera moves, the quick picture has a size that keeps the frame time near 60 pictures a second (a share of the full size, the screen shows it enlarged); the standing picture has the full size.
+  let fullWidth = 0, fullHeight = 0, moveShare = phone ? .75 : 1, shareNow = 0, lastDraw = 0, fastFrames = 0;
+  quick.texture.minFilter = quick.texture.magFilter = T.LinearFilter;
+  const sizeQuick = () => { if (shareNow !== moveShare) { shareNow = moveShare; quick.setSize(Math.max(2, Math.round(fullWidth * shareNow)), Math.max(2, Math.round(fullHeight * shareNow))); } };
+  let watching = false, lastTick = 0, slowest = 0;
+  const watch = tick => {                                                         // the time between two screen frames while the camera moves: too long = a smaller quick picture
+    const gap = tick - lastTick; if (lastTick) { slowest = Math.max(gap, slowest * .9); if (gap > 24) { moveShare = Math.max(.45, moveShare - .1); fastFrames = 0; } else if (gap < 18 && ++fastFrames > 12 && moveShare < 1) { moveShare = Math.min(1, moveShare + .05); fastFrames = 0; } }
+    lastTick = tick; if (performance.now() - lastDraw < 160) requestAnimationFrame(watch); else watching = false;
+  };
   function draw(w, h) {
-    if (w !== width || h !== height) { width = w; height = h; const k = Math.min(devicePixelRatio, phone ? 2 : 1.5), pw = Math.round(w * k), ph = Math.round(h * k); renderer.setSize(pw, ph, false); [quick, one, ...sums].forEach(t => t.setSize(pw, ph)); }
-    cancelAnimationFrame(timer); clearTimeout(timer); count = 0; quickLight(); renderer.shadowMap.needsUpdate = true; camSpot(); renderer.setRenderTarget(quick); renderer.render(view, camera); show(); timer = setTimeout(settle, 90);
+    if (w !== width || h !== height) { width = w; height = h; const k = Math.min(devicePixelRatio, phone ? 1.5 : 1.5); fullWidth = Math.round(w * k); fullHeight = Math.round(h * k); renderer.setSize(fullWidth, fullHeight, false); [one, ...sums].forEach(t => t.setSize(fullWidth, fullHeight)); shareNow = 0; }
+    const clock = performance.now(); if (clock - lastDraw > 1500) moveShare = Math.max(moveShare, .75);                  // after a rest the first picture has the full size: it looks like the standing picture
+    lastDraw = clock; if (!watching) { watching = true; lastTick = 0; requestAnimationFrame(watch); }
+    sizeQuick();
+    cancelAnimationFrame(timer); clearTimeout(timer); count = 0; lightFor(null); camSpot(); renderer.setRenderTarget(quick); renderer.render(view, camera); lastScene = { shadowDraws, why: Object.assign({}, why), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, share: shareNow }; show(); timer = setTimeout(settle, Math.max(130, 3 * slowest));          // the added pictures start only when no new picture came for a while (a slow screen waits longer)
   }
   function settle() {                                                             // the camera stands still: add one more picture
     if (document.hidden) { timer = setTimeout(settle, 500); return; }
-    camSpot(); lastStep.uniforms.exposure.value = goalExposure(); sampleLight(count); renderer.shadowMap.needsUpdate = true;
+    camSpot(); lightFor(count);
     const jitter = [(count * .754877 + .5) % 1 - .5, (count * .569840 + .5) % 1 - .5]; camera.setViewOffset(one.width, one.height, jitter[0] * 1.2, jitter[1] * 1.2, one.width, one.height);
     renderer.setRenderTarget(one); renderer.render(view, camera); camera.clearViewOffset();
     addStep.uniforms.before.value = sums[count % 2].texture; addStep.uniforms.now.value = one.texture; addStep.uniforms.share.value = 1 / (count + 1); runStep(addStep, sums[(count + 1) % 2]); count++; show();
     if (count < many) timer = requestAnimationFrame(settle);
+    else { dirty = true; lightFor(null); renderer.setRenderTarget(one); renderer.render(view, camera); }          // all pictures are added: the shadow pictures go back to the middle direction (the light of the next moving picture), drawn once while nothing moves
   }
   const setPlaces = (canvas, box) => { placePixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); const t = new T.CanvasTexture(canvas); t.flipY = false; t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; place.placeMap.value = t; place.placeBox.value.set(...box); };
-  return { prepare, setPlaces, setTime, draw, isInside, progress: () => count / many, bounce: now.bounce };
+  return { scene: () => lastScene, prepare, setPlaces, setTime, draw, invalidate: reason => { dirty = true; why[reason || 'other'] = (why[reason || 'other'] || 0) + 1; }, isInside, progress: () => count / many, bounce: now.bounce };
 }
 
 /* loadBuildingImages({ facts, files: { name: data address } }) gives { facts, images: { name: picture } } */

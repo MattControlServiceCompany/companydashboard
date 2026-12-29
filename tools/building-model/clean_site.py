@@ -1,12 +1,12 @@
 #!/usr/bin/env python
 """
 Cuts the traced site of a building model down to the building and its near surroundings (the outline of the building plus AREA_MARGIN_FT) and redraws the shapes clean:
-streets and drives that reach the area, sidewalks, the trees inside it and the one neighbor building that stands next to it. Edges are straight or rounded, pieces are joined.
+streets and drives that reach the area, sidewalks, the trees inside it and the neighbor building that stands directly next to it (if there is one). Edges are straight or rounded, pieces are joined.
 The places and sizes stay the ones of <data>/site/*-site.json; only the outline is redrawn (raster smoothing, straight segments, corners snapped to the street grid).
 
-Usage : python clean_site.py <data folder>
+Usage : python clean_site.py <data folder> [output folder; default <data folder>/site]
 Reads : the newest <data>/site/*-site.json that is not a clean file, and the outline of the building (the newest <data>/scene/*scene-architecture.json outside_line, else <data>/building.json)
-Writes: <data>/site/2026-12-29-clean-site.json (new file; the traced file stays as it is)
+Writes: <output folder>/2026-12-29-clean-site.json (the traced file stays as it is)
 Output: site (street, street edge, sidewalk, pavement), trees, neighbors, area_margin_ft
 """
 import sys, os, glob, json, math
@@ -18,6 +18,7 @@ import contourpy
 
 RES = 1.0                                                   # feet per raster cell
 OUT_NAME = '2026-12-29-clean-site.json'
+NEIGHBOR_MAX_GAP_FT = 25.0                                # a neighbor building is kept only when it stands directly next to the building (gap to the outline at most this many feet); farther ones are not part of the model
 AREA_MARGIN_FT = 60.0                                      # the only place of this number: the area is the outline of the building plus this many feet
 
 
@@ -255,7 +256,7 @@ def clean(data):
     def gap(n):
         raster = grid.raster([n['polygon']])
         return float(near[raster].min()) if raster.any() else 1e9
-    beside = [n for n in neighbors if gap(n) <= AREA_MARGIN_FT]
+    beside = [n for n in neighbors if gap(n) <= NEIGHBOR_MAX_GAP_FT]
     for n in sorted(beside, key=gap)[:1]:
         p = np.asarray(n['polygon'])
         cx, cy, w, h, deg = min_rect(p)
@@ -275,6 +276,6 @@ def clean(data):
 if __name__ == '__main__':
     data = sys.argv[1]
     result = clean(data)
-    path = os.path.join(data, 'site', OUT_NAME)
+    path = os.path.join(sys.argv[2] if len(sys.argv) > 2 else os.path.join(data, 'site'), OUT_NAME)
     json.dump(result, open(path, 'w', encoding='utf-8'), separators=(',', ':'))
     print('written', path, '%.0f KB' % (os.path.getsize(path) / 1e3), {k: sum(1 for s in result['site'] if s['kind'] == k) for k in sorted({s['kind'] for s in result['site']})}, 'trees', len(result['trees']), 'neighbors', len(result['neighbors']))

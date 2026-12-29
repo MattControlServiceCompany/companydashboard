@@ -7,12 +7,14 @@ const { chromium } = require('playwright'), path = require('path');
   const [html, out, size = '1280x800'] = process.argv.slice(2), [w, h] = size.split('x').map(Number);
   const browser = await chromium.launch({ headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] }), page = await browser.newPage({ viewport: { width: w, height: h } });
   page.on('pageerror', e => console.log('ERROR', e.message.slice(0, 300)));
-  await page.goto('file:///' + html); await page.waitForFunction(() => self.buildingViewer, null, { timeout: 60000 }); await page.waitForTimeout(4000);
+  await page.goto('file:///' + html); await page.waitForFunction(() => self.buildingViewer || self.floorPlan, null, { timeout: 60000 });
+  if (await page.evaluate(() => !self.buildingViewer)) { await page.click('#views button[value=outside]'); await page.waitForFunction(() => self.buildingViewer, null, { timeout: 90000 }); }          // the page opens on the floor plan: the 3D viewer loads with the first 3D view
+  await page.waitForTimeout(4000);
   const views = { above: 'v.orbit.tilt=1.1;v.orbit.distance=v.orbit.distance*1.0;v.orbit.turn=-.65', side: 'v.orbit.tilt=.3;v.orbit.distance=500;v.orbit.turn=-.65', street: 'v.orbit.tilt=.06;v.orbit.distance=220;v.orbit.turn=2.2', first: '' };
   let failed = 0;
   const shot = async name => { await page.evaluate(() => { document.getElementById('hint') && document.getElementById('hint').classList.add('off'); }); await page.waitForTimeout(2500); await page.waitForFunction(() => buildingViewer.finished(), null, { timeout: 90000 }).catch(() => {}); return (await page.screenshot({ path: path.join(out, name + '.png') })).toString('base64'); };
   for (const [name, code] of Object.entries(views)) {
-    await page.evaluate(() => { buildingViewer.setView('outside'); buildingViewer.setTime(5, 14); }); await page.waitForTimeout(9000);          // the camera flies to the first view and the roofs fade in
+    await page.evaluate(() => { const v = buildingViewer, show = ['site', 'floor', 'walls', 'glazing', 'furniture', 'plumbing', 'ceiling', 'roof', 'monitors', 'equipment', 'supply', 'return', 'outdoorair', 'exhaust', 'outlets', 'pipes', 'lights', 'electrical', 'controls']; v.setView('outside'); v.setTime(5, 14); Object.keys(v.layers).forEach(k => v.setLayer(k, show.includes(k))); const known = new Set(Object.values(v.layers).map(l => l.group)); v.layers.site.group.parent.children.forEach(c => { if (!known.has(c)) c.visible = false; }); });          // groups of other page parts (floor plan) are not part of this check await page.waitForTimeout(9000);          // the camera flies to the first view and the roofs fade in
     await page.evaluate(code => { const v = buildingViewer; if (code) new Function('v', code)(v); v.redraw(); }, views[name]);
     const A = await shot('ground-' + name + '-A');
     await page.evaluate(() => { buildingViewer.layers.site.group.traverse(m => { if (m.userData && m.userData.ground) m.visible = false; }); buildingViewer.redraw(); });

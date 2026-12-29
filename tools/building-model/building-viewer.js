@@ -223,16 +223,39 @@ function makeBuildingViewer(stage, scene, options) {
   slab('floor', 'concrete|#c9c6bf', 'concrete|#bdbab3', item('Floor slab'), scene.outside_line, -.6, 0);
   list(architecture, 'ceilings').forEach(c => { const owner = item(c.name || 'Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (/open/.test(c.type)) return; if (!c.name) skirt('ceiling', 'paint|#e6e3dc', owner, c.polygon, c.height_ft, c.height_ft + .8); flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft, false, c.holes || holesIn(c.polygon)); });
   list(architecture, 'columns').forEach(c => { const key = finishKey(c.finish, c.color || '#8c9094', c.finish ? 'paint' : 'steel'), size = [].concat(c.size_ft || .67), owner = item('Column', [c.shape && c.shape[0].toUpperCase() + c.shape.slice(1), size.map(v => (v * 12).toFixed(0) + ' in.').join(' x ')]), f = frame(c.at, c.rotation_deg), a = size[0] / 2, b = (size[1] || size[0]) / 2; c.shape === 'round' ? round('walls', key, owner, f, 0, 0, c.base_ft || 0, c.top_ft, a, a, 16) : box('walls', key, owner, f, -a, a, -b, b, c.base_ft || 0, c.top_ft); });
+  // Where an outside wall stands beyond the edge of the roof deck (folded walls, saw-tooth walls), a flat strip joins the deck to the wall top: no gap between roof and walls.
+  // The strip lies .06 ft under the deck and under the wall top, stretches 6 ft from the wall towards the deck, and a small triangle fills each corner between two strips. (The shape is an assumption: the drawings give the wall line and the deck edge, not the bay.)
+  function capBays(r, owner) {
+    const deck = r.deck_polygon, reach = 6, z = r.surface_ft - .06, key = 'concrete|#cfccc4', b = bucket('roof', key), strips = [];
+    list(architecture, 'walls').filter(w => w.kind === 'outside' && (w.top_ft || 0) >= r.surface_ft - .3 && (w.base_ft || 0) <= 1).forEach(w => {
+      const a = w.from, c = w.to, length = Math.hypot(c[0] - a[0], c[1] - a[1]); if (length < .2) return;
+      const mid = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2], covered = [a, mid, c].every(p => inside(p, deck)); if (covered) return;
+      let n = [-(c[1] - a[1]) / length, (c[0] - a[0]) / length]; if (!inside([mid[0] + n[0] * reach, mid[1] + n[1] * reach], deck)) { n = [-n[0], -n[1]]; if (!inside([mid[0] + n[0] * reach, mid[1] + n[1] * reach], deck)) return; }
+      strips.push({ a, c, n });
+      const P = (p, k) => world([p[0] + n[0] * k, p[1] + n[1] * k, z]); quad(b, owner, P(a, 0), P(c, 0), P(c, reach), P(a, reach));
+    });
+    strips.forEach((s1, i) => strips.forEach((s2, j) => { if (j <= i) return; [s1.a, s1.c].forEach(p => [s2.a, s2.c].forEach(q => { if (Math.hypot(p[0] - q[0], p[1] - q[1]) < .4) triangle(b, owner, world([p[0], p[1], z]), world([p[0] + s1.n[0] * reach, p[1] + s1.n[1] * reach, z]), world([q[0] + s2.n[0] * reach, q[1] + s2.n[1] * reach, z])); })); }));
+  }
+  // the planted areas come from a raster: the edge is a staircase; the same outline with straight edges (Douglas-Peucker, 1.5 ft)
+  function straighten(polygon, tolerance = 1.5) {
+    const far = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1e-9; return Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / l; };
+    const keep = (list, from, to, out) => { let worst = 0, at = -1; for (let i = from + 1; i < to; i++) { const d = far(list[i], list[from], list[to]); if (d > worst) { worst = d; at = i; } } if (worst > tolerance) { keep(list, from, at, out); out.push(list[at]); keep(list, at, to, out); } };
+    let far0 = 0; polygon.forEach((p, i) => { if (Math.hypot(p[0] - polygon[0][0], p[1] - polygon[0][1]) > Math.hypot(polygon[far0][0] - polygon[0][0], polygon[far0][1] - polygon[0][1])) far0 = i; });
+    const turned = [...polygon.slice(far0), ...polygon.slice(0, far0)], half = turned.length >> 1, out = [turned[0]];
+    const first = turned.slice(0, half + 1), second = [...turned.slice(half), turned[0]]; keep(first, 0, first.length - 1, out); out.push(turned[half]); keep(second, 0, second.length - 1, out);
+    return out.length >= 3 ? out : polygon;
+  }
   roofs.forEach(r => {
     const owner = item(r.name || 'Main roof', [Math.round(Math.abs(area(r.deck_polygon))).toLocaleString('en-US') + ' ft²', r.edge_finish && 'Edge: ' + r.edge_finish]), holes = holesIn(r.deck_polygon), edgeKey = finishKey(r.edge_finish, r.edge_color || '#6a6d6f', 'metal');
     slab('roof', 'concrete|#cfccc4', 'concrete|#d6d3cb', owner, r.deck_polygon, r.underside_ft, r.surface_ft, holes);
+    capBays(r, owner);
     const pad = r.deck_polygon, wide = .35, others = roofs.filter(o => o !== r && o.surface_ft > r.surface_ft - .3);
     pad.forEach((p, i) => {                                                      // no raised edge where a roof of the same height or a higher one follows
       const q = pad[(i + 1) % pad.length], length = Math.hypot(q[0] - p[0], q[1] - p[1]), f = { origin: p, u: [(q[0] - p[0]) / length, (q[1] - p[1]) / length] }, inward = area(pad) > 0 ? 1 : -1, steps = Math.max(1, Math.round(length / 1.5));
       const free = k => { const s = (k + .5) * length / steps, outer = [p[0] + f.u[0] * s + f.u[1] * inward * 1.2, p[1] + f.u[1] * s - f.u[0] * inward * 1.2]; return !others.some(o => inside(outer, o.deck_polygon)); };
       for (let from = 0, k = 0; k <= steps; k++) if (k === steps || !free(k)) { if (k > from) box('roof', edgeKey, owner, f, from * length / steps - .05, k * length / steps + .05, Math.min(-.05 * inward, wide * inward), Math.max(-.05 * inward, wide * inward), r.edge_base_ft || r.underside_ft - .05, r.edge_top_ft); from = k + 1; }
     });
-    list(r, 'areas').forEach(a => { const kind = /plant|green|sedum/.test(a.surface) ? 'planted' : /gravel|stone|ballast/.test(a.surface) ? 'gravel' : /paver|concrete/.test(a.surface) ? 'tile' : /metal/.test(a.surface) ? 'metal' : 'paint', o = item(kind === 'planted' ? 'Planted roof' : 'Roof: ' + a.surface, [Math.round(a.area_ft2 || Math.abs(area(a.polygon))).toLocaleString('en-US') + ' ft²']), z = (a.z_ft || r.surface_ft) + .03, holes = [...holesIn(a.polygon), ...(a.holes || [])]; flat('roof', kind + '|' + (a.color || { planted: '#9aa56a', gravel: '#c9c5bb', tile: '#b9b6ae', metal: '#8d9194', paint: '#d8d8d4' }[kind]), o, a.polygon, z, true, holes); if (z > r.surface_ft + .1) [a.polygon, ...(a.holes || [])].forEach(p => skirt('roof', 'steel|#8b8f92', o, p, r.surface_ft, z)); });
+    list(r, 'areas').forEach(a => { const kind = /plant|green|sedum/.test(a.surface) ? 'planted' : /gravel|stone|ballast/.test(a.surface) ? 'gravel' : /paver|concrete/.test(a.surface) ? 'tile' : /metal/.test(a.surface) ? 'metal' : 'paint', o = item(kind === 'planted' ? 'Planted roof' : 'Roof: ' + a.surface, [Math.round(a.area_ft2 || Math.abs(area(a.polygon))).toLocaleString('en-US') + ' ft²']), z = (a.z_ft || r.surface_ft) + .03, outline = kind === 'planted' ? straighten(a.polygon) : a.polygon, bedHoles = (a.holes || []).map(h => kind === 'planted' ? straighten(h) : h), holes = [...holesIn(a.polygon), ...bedHoles]; flat('roof', kind + '|' + (kind === 'planted' ? '#8aa56b' : a.color || { planted: '#9aa56a', gravel: '#c9c5bb', tile: '#b9b6ae', metal: '#8d9194', paint: '#d8d8d4' }[kind]), o, outline, z, true, holes); if (z > r.surface_ft + .1) [outline, ...bedHoles].forEach(p => skirt('roof', 'steel|#8b8f92', o, p, r.surface_ft, z)); });
     list(r, 'drains').forEach(d => round('roof', 'steel|#55585b', item('Roof drain'), frame(d.at), 0, 0, r.surface_ft, r.surface_ft + .35, .5, .35, 12));
   });
   list(architecture, 'monitors').forEach(m => {
@@ -264,15 +287,17 @@ function makeBuildingViewer(stage, scene, options) {
 
   // ---------- outside
   const siteLift = { pavement: -.83, lawn: -.75, 'planting bed': -.5, 'street edge': -.76, street: -.72, 'street line': -.68, drive: -.72, parking: -.72, sidewalk: -.6, patio: -.58, curb: -.55, 'parking stripe': -.66, 'field line': -.66, 'sports field': -.74, track: -.73, playground: -.71 };
-  const around = scene.surroundings || {}, trees = [], siteOwner = {};
+  const around = scene.surroundings || {}, trees = [], siteOwner = {}, siteAreas = [];
+  const outlineDistance = p => { const line = scene.outside_line; let best = Infinity; line.forEach((a, i) => { const b = line[(i + 1) % line.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)); }); return inside(p, line) ? 0 : best; };      // feet from the building outline       // siteAreas: outline and level of each flat shape on the ground
   const flatKey = { 'street edge': 'paint|#b9b6ac', street: 'paint|#5b5f63', 'street line': 'paint|#e3c552', sidewalk: 'paint|#c8c4ba', pavement: 'paint|#b4b0a6', 'sports field': 'paint|#6fa04c', track: 'paint|#b8624d', playground: 'paint|#b39a72', 'field line': 'paint|#f1f1ea' };
-  const reach = (around.area_margin_ft || 60) + 25, outlineX = scene.outside_line.map(p => p[0]), outlineY = scene.outside_line.map(p => p[1]), farOut = polygon => polygon.some(p => p[0] < Math.min(...outlineX) - reach || p[0] > Math.max(...outlineX) + reach || p[1] < Math.min(...outlineY) - reach || p[1] > Math.max(...outlineY) + reach);
+  const reach = (around.area_margin_ft || 60) + 25, farOut = polygon => polygon.some(p => outlineDistance(p) > reach - 1);          // the ground plate reaches this far from the outline: nothing is placed beyond it
   [...list(architecture, 'site'), ...list(around, 'site')].forEach(s => {
     if (s.kind === 'tree') { trees.push(s); return; }
     if (!s.polygon || s.polygon.length < 3 || farOut(s.polygon)) return;                    // only the area around the building
-    const key = flatKey[s.kind] || { lawn: 'grass|' + (s.color || '#5f7038'), 'planting bed': 'planted|#6b6440', drive: 'asphalt|' + (s.color || '#6f7071'), parking: 'asphalt|' + (s.color || '#6a6b6c'), patio: 'paving|#b5b1a7', curb: 'paving|#b3afa5', 'parking stripe': 'paint|' + (s.color || '#dcdcd6') }[s.kind] || 'paving|#b9b5ab';
+    const key = flatKey[s.kind] || { lawn: 'grass|' + (s.color || '#5f7038'), 'planting bed': 'planted|#8aa56b', drive: 'asphalt|' + (s.color || '#6f7071'), parking: 'asphalt|' + (s.color || '#6a6b6c'), patio: 'paving|#b5b1a7', curb: 'paving|#b3afa5', 'parking stripe': 'paint|' + (s.color || '#dcdcd6') }[s.kind] || 'paving|#b9b5ab';
     const owner = siteOwner[s.kind] != null && flatKey[s.kind] ? siteOwner[s.kind] : (siteOwner[s.kind] = item(s.kind[0].toUpperCase() + s.kind.slice(1))), z = s.level_ft != null ? s.level_ft : siteLift[s.kind] == null ? -.6 : siteLift[s.kind];
-    flat('site', key + '|flat', owner, s.polygon, z, true, s.holes); if (/sidewalk|patio|curb|planting bed|street|pavement|drive|parking/.test(s.kind) && s.kind !== 'street line') skirt('site', key + '|flat', owner, s.polygon, -.95, z);
+    const bed = /planting bed|lawn/.test(s.kind), outline = bed ? straighten(s.polygon) : s.polygon, outlineHoles = bed && s.holes ? s.holes.map(h => straighten(h)) : s.holes; siteAreas.push({ polygon: outline, z });
+    flat('site', key + '|flat', owner, outline, z, true, outlineHoles); if (/sidewalk|patio|curb|planting bed|street|pavement|drive|parking/.test(s.kind) && s.kind !== 'street line') skirt('site', key + '|flat', owner, outline, -.95, z);
   });
   list(architecture, 'exterior').forEach(e => {
     const owner = item(e.kind[0].toUpperCase() + e.kind.slice(1), [e.material && 'Material: ' + e.material]), key = finishKey(e.material, e.color || '#8d9194', 'metal'), polygon = e.polygon || (Array.isArray(e.vertices) ? e.vertices.map(v => [v[0], v[1]]) : null), z = e.z_ft || 0, h = e.height_ft || .5;
@@ -281,7 +306,14 @@ function makeBuildingViewer(stage, scene, options) {
     if (e.at && /light pole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + e.size_ft[2]; round('site', key, owner, f, 0, 0, z - .8, top, .28, .2, 10); box('site', key, owner, f, -.2, 2.2, -.35, .35, top - .1, top + .25); return; }
     if (e.at && /flagpole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + ((e.size_ft && e.size_ft[2]) || 25); round('site', 'steel|#c9cdd0', owner, f, 0, 0, z, top, .2, .1, 10); ball('site', 'steel|#c9a94e', owner, world([e.at[0], e.at[1], top + .2]), .25, 1); return; }
     if (e.at && /bike rack/.test(e.kind)) { const a = e.size_ft[0] / 2, up = e.size_ft[2], turn = (e.rotation_deg || 0) * Math.PI / 180, at = (x, h2) => [e.at[0] + x * Math.cos(turn), e.at[1] + x * Math.sin(turn), z + h2]; sweep('site', key, owner, [at(-a, 0), at(-a, up * .7), at(-a * .7, up), at(a * .7, up), at(a, up * .7), at(a, 0)], .2, .2, 8); return; }
-    if (e.path) sweep('site', key, owner, e.path, e.width_ft || .2, h); else if (polygon && polygon.length > 2) slab('site', key, key, owner, polygon, z, z + h); else if (e.at && e.size_ft) box('site', key, owner, frame(e.at, e.rotation_deg), -e.size_ft[0] / 2, e.size_ft[0] / 2, -e.size_ft[1] / 2, e.size_ft[1] / 2, z, z + (e.size_ft[2] || h));
+    if (e.path && /wall/.test(e.kind)) {                                                                                  // a low wall stands on the ground: a block of its width from the ground to its top
+      const half = (e.width_ft || 1) / 2, base = -.95, top = z + h;
+      const onPlate = p => outlineDistance(p) <= reach - 4;              // a wall piece is drawn only where the ground plate is: no wall in the air beyond it
+      e.path.slice(1).forEach((q, i) => { const p0 = e.path[i], count = Math.max(1, Math.ceil(Math.hypot(q[0] - p0[0], q[1] - p0[1]) / 6)); for (let k = 0; k < count; k++) {
+        const a0 = [p0[0] + (q[0] - p0[0]) * k / count, p0[1] + (q[1] - p0[1]) * k / count], b0 = [p0[0] + (q[0] - p0[0]) * (k + 1) / count, p0[1] + (q[1] - p0[1]) * (k + 1) / count]; if (!onPlate([(a0[0] + b0[0]) / 2, (a0[1] + b0[1]) / 2])) continue;
+        const length = Math.hypot(b0[0] - a0[0], b0[1] - a0[1]) || 1, nx = -(b0[1] - a0[1]) / length * half, ny = (b0[0] - a0[0]) / length * half, ext = k < count - 1 ? .05 : 0; const color = 'concrete|' + (e.color || '#a9a7a0');
+        slab('site', color, color, owner, [[a0[0] + nx, a0[1] + ny], [b0[0] + nx, b0[1] + ny], [b0[0] - nx, b0[1] - ny], [a0[0] - nx, a0[1] - ny]], base, top); } });
+    } else if (e.path) sweep('site', key, owner, e.path, e.width_ft || .2, h); else if (polygon && polygon.length > 2) slab('site', key, key, owner, polygon, z, z + h); else if (e.at && e.size_ft) box('site', key, owner, frame(e.at, e.rotation_deg), -e.size_ft[0] / 2, e.size_ft[0] / 2, -e.size_ft[1] / 2, e.size_ft[1] / 2, z, z + (e.size_ft[2] || h));
   });
 
   // ---------- letters on a wall or a roof edge: from and to = the two ends (left and right for a person who reads it), ☼ = a yellow flower
@@ -374,13 +406,20 @@ function makeBuildingViewer(stage, scene, options) {
   const pipeColor = system => /refrig/.test(system) ? '#2f3335' : /condens/.test(system) ? '#e9e9e4' : /hot/.test(system) ? '#b8623c' : /cold|water/.test(system) ? '#4b87b8' : /gas/.test(system) ? '#d9b52c' : /sprink|fire/.test(system) ? '#a8322b' : '#7b7f82';
   list(services, 'pipes').forEach(p => { const system = p.system.toLowerCase(), owner = item(p.system[0].toUpperCase() + p.system.slice(1) + ' pipe', [p.unit && 'Unit: ' + p.unit, p.diameter_in && p.diameter_in + ' in.'], { unit: p.unit }), wide = Math.max(.09, (p.diameter_in || 1) / 12 + (/refrig/.test(system) ? .1 : 0)); sweep('pipes', 'plastic|' + pipeColor(system), owner, p.path, wide, wide, 8); });
   list(services, 'lights').forEach(l => {
-    const kind = l.kind.toLowerCase(), size = l.size_ft || [2, 2, .3], [a, b, h] = [size[0] / 2, (size[1] || size[0]) / 2, size[2] || .3], f = frame(l.at, l.rotation_deg), z = l.z_ft, owner = item('Light ' + (l.tag || ''), [l.kind[0].toUpperCase() + l.kind.slice(1), l.watts && l.watts + ' W', l.emergency && 'Also emergency light']), put = (key, ...p) => box('lights', key, owner, f, ...p);
+    const layerOf = /bollard|pole|^linear$/.test(l.kind) ? 'site' : 'lights';                // lamps that stand outside belong to the ground and the trees: they are never seen floating without them
+    if (l.kind === 'linear') {                                                         // tape light run on the plaza: surface mounted on the concrete (E7.0); drawn on the ground where the plans put it, not at all when it is not on a ground shape
+      const lengthHalf = l.size_ft[0] / 2, turn = (l.rotation_deg || 0) * Math.PI / 180, ends = [[l.at[0] - lengthHalf * Math.cos(turn), l.at[1] - lengthHalf * Math.sin(turn)], [l.at[0] + lengthHalf * Math.cos(turn), l.at[1] + lengthHalf * Math.sin(turn)]];
+      const ground = siteAreas.filter(a => ends.every(e => inside(e, a.polygon))).map(a => a.z); if (!ground.length) return;
+      const owner = item('Light ' + (l.tag || ''), ['Tape light', l.watts && l.watts + ' W']), f = frame(l.at, l.rotation_deg), level = Math.max(...ground) + .02;
+      box(layerOf, 'paint|#e9e8e3', owner, f, -lengthHalf, lengthHalf, -.08, .08, level, level + .05); return;
+    }
+    const kind = l.kind.toLowerCase(), size = l.size_ft || [2, 2, .3], [a, b, h] = [size[0] / 2, (size[1] || size[0]) / 2, size[2] || .3], f = frame(l.at, l.rotation_deg), z = l.z_ft, owner = item('Light ' + (l.tag || ''), [l.kind[0].toUpperCase() + l.kind.slice(1), l.watts && l.watts + ' W', l.emergency && 'Also emergency light']), put = (key, ...p) => box(layerOf, key, owner, f, ...p);
     if (/exit/.test(kind)) { put('paint|#f4f4f0', -.5, .5, -.06, .06, z - .35, z + .35); put('plastic|#c02a20', -.36, .36, -.075, .075, z - .16, z + .16); return; }
-    if (/downlight|recessed round|can/.test(kind)) { round('lights', 'paint|#e8e7e2', owner, f, 0, 0, z - .03, z + .02, Math.max(a, .28), Math.max(a, .28), 18); round('lights', 'lamp|', owner, f, 0, 0, z - .05, z - .03, Math.max(a, .28) * .78, Math.max(a, .28) * .78, 18); return; }
-    if (/pole/.test(kind)) { round('lights', 'steel|#3d4042', owner, f, 0, 0, -.7, z, .22, .16, 10); put('steel|#3d4042', -.2, 2, -.45, .45, z, z + .25); put('lamp|', .3, 1.9, -.35, .35, z - .03, z); return; }
-    if (/bollard/.test(kind)) { const post = l.size_ft && l.size_ft[2] < 2 ? l.size_ft[2] : 0; if (post) { round('lights', 'steel|#3d4042', owner, f, 0, 0, -.7, post, .08, .08, 8); put('steel|#3d4042', -a, a, -b, b, post - .1, post + .25); put('lamp|', -a + .05, a - .05, b, b + .02, post - .05, post + .2); return; } round('lights', 'steel|#3d4042', owner, f, 0, 0, -.6, 3, .28, .28, 14); round('lights', 'lamp|', owner, f, 0, 0, 2.5, 2.85, .3, .3, 14); return; }
+    if (/downlight|recessed round|can/.test(kind)) { round(layerOf, 'paint|#e8e7e2', owner, f, 0, 0, z - .03, z + .02, Math.max(a, .28), Math.max(a, .28), 18); round(layerOf, 'lamp|', owner, f, 0, 0, z - .05, z - .03, Math.max(a, .28) * .78, Math.max(a, .28) * .78, 18); return; }
+    if (/pole/.test(kind)) { round(layerOf, 'steel|#3d4042', owner, f, 0, 0, -.7, z, .22, .16, 10); put('steel|#3d4042', -.2, 2, -.45, .45, z, z + .25); put('lamp|', .3, 1.9, -.35, .35, z - .03, z); return; }
+    if (/bollard/.test(kind)) { const post = l.size_ft && l.size_ft[2] < 2 ? l.size_ft[2] : 0; if (post) { round(layerOf, 'steel|#3d4042', owner, f, 0, 0, -.7, post, .08, .08, 8); put('steel|#3d4042', -a, a, -b, b, post - .1, post + .25); put('lamp|', -a + .05, a - .05, b, b + .02, post - .05, post + .2); return; } round(layerOf, 'steel|#3d4042', owner, f, 0, 0, -.6, 3, .28, .28, 14); round(layerOf, 'lamp|', owner, f, 0, 0, 2.5, 2.85, .3, .3, 14); return; }
     if (/wall/.test(kind)) { put('steel|#8a8e91', -a, a, -b, b, z, z + h); put('lamp|', -a + .05, a - .05, -b + .02, b - .02, z - .04, z); return; }
-    if (/pendant|linear|track|uplight/.test(kind)) { const top = l.hang_from_ft; put('paint|' + (/track/.test(kind) ? '#2f3234' : '#e9e8e3'), -a, a, -b, b, z, z + h); put('lamp|', -a + .04, a - .04, -b + .04, b - .04, z - .03, z); if (top > z) for (const x of a > .8 ? [-a + .3, a - .3] : [0]) round('lights', 'steel|#9a9ea1', owner, f, x, 0, z + h, top, .02, .02, 5); return; }
+    if (/pendant|linear|track|uplight/.test(kind)) { const top = l.hang_from_ft; put('paint|' + (/track/.test(kind) ? '#2f3234' : '#e9e8e3'), -a, a, -b, b, z, z + h); put('lamp|', -a + .04, a - .04, -b + .04, b - .04, z - .03, z); if (top > z) for (const x of a > .8 ? [-a + .3, a - .3] : [0]) round(layerOf, 'steel|#9a9ea1', owner, f, x, 0, z + h, top, .02, .02, 5); return; }
     put('paint|#f2f1ec', -a, a, -b, b, z - .02, z + h); put('lamp|', -a + .1, a - .1, -b + .1, b - .1, z - .045, z - .02);
   });
   list(services, 'electrical').forEach(x => { const size = x.size_ft || [1.7, .5, 3.5], f = frame(x.at, x.rotation_deg), z = x.base_ft == null ? 2.5 : x.base_ft, owner = item((x.kind[0].toUpperCase() + x.kind.slice(1) + ' ' + (x.tag || '')).trim(), x.facts), [a, b, h] = [size[0] / 2, size[1] / 2, size[2]]; box('electrical', 'paint|#8f979c', owner, f, -a, a, -b, b, z, z + h); box('electrical', 'paint|#a5adb1', owner, f, -a + .12, a - .12, -b - .03, b + .03, z + .12, z + h - .12); });
@@ -421,7 +460,7 @@ function makeBuildingViewer(stage, scene, options) {
     return new T.Vector3(east, up, -north).normalize();
   };
   signs.forEach(([g, map]) => layers.roof.group.add(new T.Mesh(g, light.prepare(new T.MeshStandardMaterial({ map, alphaTest: .3, roughness: .5 }), { leaves: true, name: 'sign' }))));
-  const outdoors = makeBuildingOutdoors({ group: layers.site.group, world, light, outline: scene.outside_line, margin_ft: around.area_margin_ft, near: buildingSize * .5 + 260, trees, neighbors: list(around, 'neighbors'), phone });
+  const outdoors = makeBuildingOutdoors({ group: layers.site.group, world, light, outline: scene.outside_line, margin_ft: reach, near: buildingSize * .5 + 260, trees, neighbors: list(around, 'neighbors'), phone });
   let time = [5, 14], currentView = 'outside';
   function applyLight() {
     const sun = sunDirection(time[0], time[1]), day = Math.max(0, Math.min(1, (sun.y + .08) / .25)), lamps = time[1] >= scene.light_hours[0] && time[1] < scene.light_hours[1];
@@ -434,6 +473,7 @@ function makeBuildingViewer(stage, scene, options) {
   const systemColors = { supply: '#4f9be0', return: '#e08a4f', outdoorair: '#5fb36a', exhaust: '#a97bc4' };
   const views = {
     outside: { show: ['site', 'floor', 'walls', 'glazing', 'furniture', 'plumbing', 'ceiling', 'roof', 'monitors', 'equipment', 'supply', 'return', 'outdoorair', 'exhaust', 'outlets', 'pipes', 'lights', 'electrical', 'controls'] },
+    top: { show: ['site', 'floor', 'walls', 'glazing', 'furniture', 'plumbing', 'electrical', 'controls'], labels: 'rooms' },
     open: { show: ['site', 'floor', 'walls', 'glazing', 'furniture', 'plumbing', 'electrical', 'controls'], labels: 'rooms' },
     hvac: { show: ['floor', 'walls', 'glazing', 'equipment', 'supply', 'return', 'outdoorair', 'exhaust', 'outlets', 'pipes'], ghost: ['walls', 'glazing'], colors: true, labels: 'units' },
     lights: { show: ['floor', 'walls', 'glazing', 'furniture', 'lights', 'electrical', 'plumbing'], ghost: ['glazing'], labels: '' },
@@ -443,6 +483,7 @@ function makeBuildingViewer(stage, scene, options) {
   const applyLayers = () => {
     const v = views[currentView];
     Object.entries(layers).forEach(([name, l]) => { l.group.visible = l.visible; const ghost = (v.ghost || []).includes(name); l.group.children.forEach(m => { if (!m.userData.owner) return; const glass = m.userData.isGlass; m.material.transparent = ghost || glass; m.material.opacity = ghost ? (glass ? .3 : .13) : m.userData.solidOpacity; m.material.depthWrite = !ghost && !glass; m.castShadow = !ghost && !glass && !m.userData.isLamp && name !== 'floor'; m.renderOrder = m.userData.ground ? m.renderOrder : ghost ? 4 : glass ? 3 : 0; const tint = v.colors && systemColors[name]; if (tint) m.material.color.copy(paint(tint)); else m.material.color.copy(m.userData.color); m.material.metalness = tint ? .1 : (material_metalness[m.uuid] === undefined ? (material_metalness[m.uuid] = m.material.metalness) : material_metalness[m.uuid]); m.material.needsUpdate = true; }); });
+    light.invalidate('layers');
   };
   const material_metalness = {}; pickable.forEach(m => { material_metalness[m.uuid] = m.material.metalness; });
 
@@ -471,14 +512,14 @@ function makeBuildingViewer(stage, scene, options) {
     const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
     camera.aspect = w / h; camera.fov = currentView === 'walk' ? (w < h ? 78 : 62) : lens;
     if (currentView === 'walk') { camera.position.copy(walk.at); camera.lookAt(walk.at.x + Math.sin(walk.turn) * Math.cos(walk.tilt), walk.at.y + Math.sin(walk.tilt), walk.at.z - Math.cos(walk.turn) * Math.cos(walk.tilt)); } else { camera.position.copy(orbit.target).addScaledVector(viewBack(), orbit.distance); camera.lookAt(orbit.target); }
-    camera.near = currentView === 'walk' ? .25 : Math.max(2, orbit.distance * .04); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); outdoors.clearView(camera.position, currentView === 'walk' ? [] : clearPoints); light.draw(w, h); drawLabels();
+    camera.near = currentView === 'walk' ? .25 : Math.max(2, orbit.distance * .04); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); if (outdoors.clearView(camera.position, currentView === 'walk' ? [] : clearPoints)) light.invalidate('hidden parts'); light.draw(w, h); drawLabels();
   }
   function moveTo(object, goal, milliseconds) {
     cancelAnimationFrame(animation); const start = {}, begin = performance.now(); Object.keys(goal).forEach(k => { start[k] = goal[k].isVector3 ? object[k].clone() : object[k]; });
     if ('turn' in goal) { const full = 2 * Math.PI; goal.turn = start.turn + ((goal.turn - start.turn + Math.PI) % full + full) % full - Math.PI; }
     const step = now => { const k = reducedMotion ? 1 : Math.min(1, (now - begin) / (milliseconds || 700)), e = k * k * (3 - 2 * k); Object.keys(goal).forEach(n => { if (goal[n].isVector3) object[n].copy(start[n]).lerp(goal[n], e); else object[n] = start[n] + (goal[n] - start[n]) * e; }); if (object === orbit) clampOrbit(); render(); if (k < 1) animation = requestAnimationFrame(step); }; animation = requestAnimationFrame(step);
   }
-  const shots = { outside: { turn: phone ? -.3 : -.65, tilt: .15, distance: buildingSize * 1.35, target: new T.Vector3(0, 6, 0) }, open: { turn: -.35, tilt: .95, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) }, hvac: { turn: -.45, tilt: .72, distance: buildingSize * 1.35, target: new T.Vector3(0, 8, 0) }, lights: { turn: -.35, tilt: .85, distance: buildingSize * 1.4, target: new T.Vector3(0, 4, 0) }, temperatures: { turn: -.35, tilt: 1, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) } };
+  const shots = { top: { turn: 0, tilt: 1.54, distance: buildingSize * 1.35, target: new T.Vector3(0, 0, 0) }, outside: { turn: phone ? -.3 : -.65, tilt: .15, distance: buildingSize * 1.35, target: new T.Vector3(0, 6, 0) }, open: { turn: -.35, tilt: .95, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) }, hvac: { turn: -.45, tilt: .72, distance: buildingSize * 1.35, target: new T.Vector3(0, 8, 0) }, lights: { turn: -.35, tilt: .85, distance: buildingSize * 1.4, target: new T.Vector3(0, 4, 0) }, temperatures: { turn: -.35, tilt: 1, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) } };
   // the distance and the middle of the view so that the building fills the picture, from any side and on any screen
   const roofHeight = Math.min(...roofs.map(r => r.edge_top_ft), 30);
   const framePoints = [...scene.outside_line.map(p => world([p[0], p[1], 0])), ...roofs.flatMap(r => r.deck_polygon.flatMap(p => [world([p[0], p[1], 0]), world([p[0], p[1], r.edge_top_ft])])), ...list(architecture, 'monitors').flatMap(m => list(m, 'roof_vertices').map(world))];
@@ -507,9 +548,24 @@ function makeBuildingViewer(stage, scene, options) {
   }
   function setView(name, keepCamera) {
     currentView = name; Object.keys(layers).forEach(k => { layers[k].visible = views[name].show.includes(k); }); applyLayers(); applyLight();
-    if (!keepCamera) { if (name === 'walk') { if (scene.walk_start) { walk.at.copy(world([...scene.walk_start.at, 5.4])); walk.turn = scene.walk_start.turn_deg * Math.PI / 180; } walk.tilt = 0; } else { const goal = Object.assign({}, shots[name]); if (scene.first_turn_deg != null) goal.turn += scene.first_turn_deg * Math.PI / 180; moveTo(orbit, name === 'outside' ? nearestSide(goal) : longSideAcross(goal)); } }
+    if (!keepCamera) { if (name === 'walk') { if (scene.walk_start) { walk.at.copy(world([...scene.walk_start.at, 5.4])); walk.turn = scene.walk_start.turn_deg * Math.PI / 180; } walk.tilt = 0; } else { const goal = Object.assign({}, shots[name]); if (scene.first_turn_deg != null) goal.turn += scene.first_turn_deg * Math.PI / 180; moveTo(orbit, name === 'outside' ? nearestSide(goal) : name === 'top' ? fillView(goal, insidePoints) : longSideAcross(goal)); } }
     if (options.onView) options.onView(name); redraw();
   }
+
+  // camera only: moves the camera to the place of a view and leaves every layer as it is ('top' = straight down, north up, the whole building fits; 'walk' = inside, eye height)
+  function setCamera(name) {
+    const was = Object.fromEntries(Object.entries(layers).map(([k, l]) => [k, l.visible]));
+    setView(name); Object.entries(was).forEach(([k, v]) => { layers[k].visible = v; }); applyLayers(); redraw();
+  }
+  // a group of another file as a layer: addLayer(name, title, group, onPick); group = THREE.Group in the coordinates of the page (feet from the middle of the building, y up: world([x, y, z]));
+  // meshes of the group are drawn, switched with setLayer(name, visible), and a click on one calls onPick({ object, point, layerName }); materials: viewer.prepareMaterial(material, options) gives them the light of the building.
+  const addedLayers = [];
+  function addLayer(name, title, group, onPick) {
+    layers[name] = { title, group, visible: true, ghost: false }; root.add(group); addedLayers.push({ name, group, onPick }); light.invalidate(); redraw();
+  }
+  const hitAddedLayers = () => {
+    let best = null; addedLayers.forEach(a => { if (!layers[a.name].visible) return; const hit = ray.intersectObjects(a.group.children, true)[0]; if (hit && (!best || hit.distance < best.distance)) best = { distance: hit.distance, object: hit.object, point: hit.point, layerName: a.name, onPick: a.onPick, added: true }; }); return best;
+  };
 
   // ---------- pick
   const ray = new T.Raycaster(), highlight = new T.Group(); view.add(highlight);
@@ -523,6 +579,7 @@ function makeBuildingViewer(stage, scene, options) {
     const r = stage.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((clientX - r.left) / r.width * 2 - 1, 1 - (clientY - r.top) / r.height * 2), camera);
     const ghosts = views[currentView].ghost || [];
     const hit = ray.intersectObjects(pickable.filter(m => layers[m.userData.layerName].visible && !ghosts.includes(m.userData.layerName) && !(currentView === 'walk' && m.userData.isGlass)), false)[0];
+    const extra = hitAddedLayers(); if (extra && (!hit || extra.distance < hit.distance)) return extra;
     return hit && { index: hit.object.userData.owner[hit.faceIndex], layerName: hit.object.userData.layerName, point: hit.point };
   }
 
@@ -597,7 +654,7 @@ function makeBuildingViewer(stage, scene, options) {
   });
   const release = e => {
     if (!fingers.delete(e.pointerId)) return; spread = 0; center = null; if (fingers.size === 1) { const [x, y] = [...fingers.values()][0]; startDrag(x, y, false); }
-    if (e.type === 'pointerup' && moved < 8 && !fingers.size && e.button !== 2) { const hit = hitAt(e.clientX, e.clientY); if (currentView === 'walk' && hit && /floor|site/.test(hit.layerName)) goThere(hit.point); else selectItem(hit ? hit.index : null, hit && hit.point); }
+    if (e.type === 'pointerup' && moved < 8 && !fingers.size && e.button !== 2) { const hit = hitAt(e.clientX, e.clientY); if (hit && hit.added) { if (hit.onPick) hit.onPick(hit); } else if (currentView === 'walk' && hit && /floor|site/.test(hit.layerName)) goThere(hit.point); else selectItem(hit ? hit.index : null, hit && hit.point); }
   };
   const goThere = point => { const goal = point.clone(); goal.y = eye; const far = goal.distanceTo(walk.at); moveTo(walk, { at: goal }, Math.min(1800, 250 + far * 30)); };
   canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release); canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -613,7 +670,7 @@ function makeBuildingViewer(stage, scene, options) {
   stage.append(canvas, labelBox);
   const sizeWatch = new ResizeObserver(redraw); sizeWatch.observe(stage);
   return {
-    items, layers, setView, selectItem, redraw, stepWalk, hold, orbit, walk, camera,
+    items, layers, setView, setCamera, addLayer, prepareMaterial: (material, options) => light.prepare(material, options), redrawShadows: () => { light.invalidate('shadows'); redraw(); }, world, middle, selectItem, redraw, stepWalk, hold, orbit, walk, camera,
     setTime(month, hour) { time = [month, hour]; applyLight(); },
     setLayer(name, visible) { layers[name].visible = visible; applyLayers(); redraw(); },
     setTemperatures(values, color) { values.forEach((v, i) => { zoneMaterials[i].color.copy(paint(color(v))); labels.temperatures[i].element.textContent = labels.temperatures[i].text = v == null ? 'No data' : Math.round(v * 10) / 10 + ' °F'; }); redraw(); },
@@ -621,6 +678,9 @@ function makeBuildingViewer(stage, scene, options) {
     finished: () => light.progress() === 1,                                       // the still picture has all its light
     showItem(index) { const x = items[index]; selectItem(index); if (x.at && currentView !== 'walk') moveTo(orbit, { target: world(x.at), distance: Math.max(26, buildingSize * .22) * screenShape() }); },
     goToRoom(index) { const r = architecture.rooms[index], at = r.label_at || r.polygon[0]; selectItem(items.findIndex(x => x.room === index), world([at[0], at[1], 0])); if (currentView === 'walk') moveTo(walk, { at: world([at[0], at[1], 5.4]) }, 900); else { const p = r.polygon, wide = Math.sqrt(Math.abs(area(p))); moveTo(orbit, { target: world([at[0], at[1], 3]), distance: Math.max(34, wide * 2.4) * screenShape() }); } },
+    info: () => light.scene(),
+    shellData: () => ({ decks: roofs.map(r => ({ polygon: r.deck_polygon.map(p => [p[0] - middle[0], middle[1] - p[1]]), top_ft: r.surface_ft })), walls: list(architecture, 'walls').filter(w => w.kind === 'outside' && (w.top_ft || 0) >= 15.7).map(w => ({ from: [w.from[0] - middle[0], middle[1] - w.from[1]], to: [w.to[0] - middle[0], middle[1] - w.to[1]] })) }),      // for the roof check: deck outlines and the outside walls that reach the roof (world frame)
+    openTopAreas: () => list(architecture, 'monitors').filter(m => !list(m, 'roof_faces').length).map(m => ({ polygon: m.polygon.map(p => [p[0] - middle[0], middle[1] - p[1]]), top_ft: Math.max(...list(m, 'roof_vertices').map(q => q[2])) })),      // roof openings that the drawings show without a roof (x, z in the world frame)
     count: () => pickable.reduce((n, m) => n + m.userData.owner.length, 0)
   };
 }
