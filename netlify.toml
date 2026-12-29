@@ -35,4 +35,6 @@
 
 [dev]
   publish = "."
+  # The local site never opens a tab in the browser of the user.
+  autoLaunch = false
   framework = "#static"
