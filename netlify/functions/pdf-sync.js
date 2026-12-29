@@ -99,7 +99,7 @@
 //
 // Auth (get-auth-hardening): Supabase Auth JWT verification, identical logic
 // to kv-sync.js's verifyAuth(event) (jose, createRemoteJWKSet, iss/aud
-// against the Supabase project's Auth JWKS + AUTHORIZED_USERS allowlist).
+// against the Supabase project's Auth JWKS + the table public.ch_authorized_users).
 // Replaces the former Entra ID/MSAL verification entirely (no fallback) --
 // GET and PUT (single-shot and chunked) all require a valid allowlisted
 // token, same 401/403 mapping as kv-sync.js. All PDF traffic must relay

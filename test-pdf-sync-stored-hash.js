@@ -6,7 +6,6 @@ const crypto = require('crypto');
 const Module = require('module');
 process.env.SUPABASE_URL = 'https://example.invalid';
 process.env.SUPABASE_SECRET_KEY = 'test-key';
-process.env.AUTHORIZED_USERS = 'tester@example.invalid';
 const origLoad = Module._load;
 Module._load = function (req, ...a) {
   if (req === 'jose') return { jwtVerify: async () => ({ payload: { email: 'tester@example.invalid' } }), createRemoteJWKSet: () => ({}) };
@@ -27,6 +26,7 @@ const resp = (status, body, headers) => ({
 global.fetch = async (url, opts = {}) => {
   const u = new URL(String(url));
   const m = (opts.method || 'GET').toUpperCase();
+  if (u.pathname === '/rest/v1/ch_authorized_users') return resp(200, [{ email: 'tester@example.invalid' }]); // the user list
   const info = /^\/storage\/v1\/object\/info\/pdf_blobs\/(.+)$/.exec(u.pathname);
   const obj = /^\/storage\/v1\/object\/pdf_blobs\/(.+)$/.exec(u.pathname);
   if (info) {

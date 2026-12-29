@@ -435,7 +435,7 @@ function feedOf(text) {
   await new Promise((r) => keyServer.listen(0, '127.0.0.1', r));
   try {
     process.env.SUPABASE_URL = 'https://example.invalid';
-    process.env.AUTHORIZED_USERS = 'tester@example.invalid';
+    global.fetch = async (url) => ({ ok: true, json: async () => (decodeURIComponent(String(url)).includes('email=eq.tester@example.invalid&') ? [{ email: 'tester@example.invalid' }] : []) }); // the user list
     process.env.CH_TEST_JWKS_URL = 'http://127.0.0.1:' + keyServer.address().port + '/jwks';
     const token = async (email) =>
       new SignJWT({ email })

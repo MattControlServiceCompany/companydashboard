@@ -1,9 +1,8 @@
 -- 2026-12-01  CompanyHub: private Realtime channel 'ch-data' (change notices, no data)
 -- APPLIED to the live Supabase project in December 2026. This file is the record of it; it can run again without harm.
 --
--- WHY A TABLE: kv-sync decides who may use the site with the Netlify env var AUTHORIZED_USERS (a comma list of emails).
--- A database policy cannot read a Netlify env var. The smallest safe equivalent is ONE small table with the same emails,
--- read by ONE security-definer function. The policy calls that function. The table is closed to every browser role.
+-- WHY A TABLE: it is the ONE list of the people who may use the site. The server functions read it (netlify/lib/auth.js), and
+-- the policy below reads it through ONE security-definer function. The table is closed to every browser role.
 --
 -- WHAT IS PROTECTED: the notice has only {key, version, deleted}. No value. Still, a key name can show client or
 -- project ids, so only the same people who may read the manifest may receive it.
@@ -13,8 +12,7 @@
 -- WHO MAY SEND: nobody from a browser. No INSERT policy exists, so a browser cannot post to realtime.messages.
 -- kv-sync sends with the secret key (service role), which skips these policies.
 --
--- KEEP IN SYNC: when AUTHORIZED_USERS changes in Netlify, run the same change in this table (see the comment block at
--- the end). A user missing from the table only loses live notices; the data path (kv-sync) still decides access.
+-- ADD OR REMOVE A USER: see the comment block at the end. No deploy is needed.
 -- REALTIME SETTING: in the Supabase dashboard, Realtime Settings, "Allow public access" must be OFF for private
 -- channels to be enforced (default on new projects is OFF; check it). The client joins with private:true, so a
 -- join to 'ch-data' without a passing policy is refused by the server.
@@ -60,13 +58,13 @@ create policy "ch_data_receive_authorized"
     and public.ch_is_authorized()
   );
 
--- Fill the list from the Netlify AUTHORIZED_USERS value (lower case). Replace the placeholders with the real emails.
+-- Fill the list (lower case). Replace the placeholders with the real emails.
 -- insert into public.ch_authorized_users (email) values ('<email-1>'), ('<email-2>') on conflict do nothing;
 
 commit;
 
 -- ============================== CHECKS (run after APPLY; read only) ==============================
--- 1. select count(*) from public.ch_authorized_users;                    -- equals the number of emails in AUTHORIZED_USERS
+-- 1. select count(*) from public.ch_authorized_users;                    -- equals the number of people who may use the site
 -- 2. select policyname, cmd, roles from pg_policies where schemaname='realtime' and tablename='messages';
 -- 2b. NO INSERT policy for ch-data (browsers must not send). Must return ZERO rows. Any row = a browser can post: drop that policy.
 --     select policyname, cmd, roles, with_check from pg_policies where schemaname='realtime' and tablename='messages' and cmd in ('INSERT','ALL');

@@ -5,7 +5,6 @@ const zlib = require('zlib');
 const Module = require('module');
 process.env.SUPABASE_URL = 'https://example.invalid';
 process.env.SUPABASE_SECRET_KEY = 'test-key';
-process.env.AUTHORIZED_USERS = 'tester@example.invalid';
 const origLoad = Module._load;
 Module._load = function (req, ...a) {
   if (req === 'jose') return { jwtVerify: async () => ({ payload: { email: 'tester@example.invalid' } }), createRemoteJWKSet: () => ({}) };
@@ -18,6 +17,7 @@ const jr = (status, body) => ({ ok: status < 300, status, json: async () => body
 global.fetch = async (url, opts = {}) => {
   const m = (opts.method || 'GET').toUpperCase();
   if (/\/realtime\/v1\/api\/broadcast$/.test(String(url))) return jr(202, {}); // the change notice is not a row write
+  if (/\/ch_authorized_users\?/.test(String(url))) return jr(200, [{ email: 'tester@example.invalid' }]); // the user list
   if (m === 'GET') return jr(200, []);
   if (m === 'POST') { const b = JSON.parse(opts.body); written.push(b); return jr(201, b); }
   return jr(200, []);

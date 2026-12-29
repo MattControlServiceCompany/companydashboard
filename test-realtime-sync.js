@@ -31,7 +31,6 @@ async function t(name, fn) {
 process.env.SUPABASE_URL = 'https://example.invalid';
 const fakeJwt = (n) => 'fake-jwt-' + n; // test values only, not credentials
 process.env.SUPABASE_SECRET_KEY = 'test-secret-key';
-process.env.AUTHORIZED_USERS = 'tester@example.invalid';
 const origLoad = Module._load;
 Module._load = function (req, ...a) {
   if (req === 'jose') return { jwtVerify: async () => ({ payload: { email: 'tester@example.invalid' } }), createRemoteJWKSet: () => ({}) };
@@ -59,6 +58,7 @@ global.fetch = async (url, opts = {}) => {
     return jr(202, {});
   }
   const table = u.pathname.split('/').pop();
+  if (table === 'ch_authorized_users') return jr(200, [{ email: 'tester@example.invalid' }]); // the user list
   const m = (opts.method || 'GET').toUpperCase();
   const q = (n) => u.searchParams.get(n);
   const eq = (n) => (q(n) || '').replace(/^eq\./, '');

@@ -5,7 +5,6 @@ const assert = require('assert');
 const Module = require('module');
 process.env.SUPABASE_URL = 'https://example.invalid';
 process.env.SUPABASE_SECRET_KEY = 'test-key';
-process.env.AUTHORIZED_USERS = 'tester@example.invalid,userb@example.invalid';
 let currentEmail = 'tester@example.invalid'; // the verified email of the next request (the history tests use two users)
 const origLoad = Module._load;
 Module._load = function (req, ...a) {
@@ -25,6 +24,7 @@ global.fetch = async (url, opts = {}) => {
   const u = new URL(url);
   if (u.pathname === '/realtime/v1/api/broadcast') return jr(202, {}); // the change notice (test-realtime-sync.js checks it)
   const table = u.pathname.split('/').pop();
+  if (table === 'ch_authorized_users') return jr(200, [{ email: currentEmail }]); // the user list
   const m = (opts.method || 'GET').toUpperCase();
   calls.push({ table, method: m });
   // kv_changes is append-only: any request that is not a read or an insert is a defect (criterion 7).

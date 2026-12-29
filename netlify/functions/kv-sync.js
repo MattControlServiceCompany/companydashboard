@@ -65,9 +65,8 @@
 // tokens — confirmed live at
 // https://rrdugvwxtddjywqykphf.supabase.co/auth/v1/.well-known/jwks.json —
 // so JWKS verification is used, no HS256 shared-secret fallback needed), then
-// checks the token's email against the `AUTHORIZED_USERS` allowlist (Netlify
-// env var, comma-separated — never hardcode emails here; allowlist logic
-// unchanged from the Entra version). Throws AuthError(401) for a missing/bad/
+// checks that the token's email is in the table public.ch_authorized_users
+// (never hardcode emails here). Throws AuthError(401) for a missing/bad/
 // expired token, AuthError(403) for a valid Supabase token whose email is not
 // allow-listed.
 //

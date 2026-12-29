@@ -3,12 +3,15 @@
 // (kv-sync, pdf-sync, calendar-fetch). Moved here unchanged from kv-sync.js.
 // verifyAuth(event) is the ONE seam that owns the caller identity. It checks
 // signature, issuer and audience against the Supabase Auth keys, then checks
-// the token email against the AUTHORIZED_USERS allowlist (env var).
+// that the token email is in the table public.ch_authorized_users. That table is
+// the only user list: a user is added or removed there, with no deploy.
 // Throws AuthError(401) for a missing or bad token, AuthError(403) when the
-// email is not allowed.
+// email is not allowed, and a plain Error (the function answers 5xx, the page
+// tries again) when the table cannot be read.
 const { jwtVerify, createRemoteJWKSet } = require('jose');
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
 
 // Public Supabase project identifiers (safe to commit — the project ref/URL
 // is not a secret; only the service_role/JWT-signing secret keys are).
@@ -41,11 +44,21 @@ class AuthError extends Error {
   }
 }
 
-function _authorizedUsers() {
-  return (process.env.AUTHORIZED_USERS || '')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
+// A page load sends many requests: an email that is in the table is not read again for one minute.
+// A removed user loses access within that minute. A refusal is never kept, so a new user gets access at once.
+const ALLOWED_FOR_MS = 60 * 1000;
+const _allowedUntil = new Map();
+
+async function isAuthorizedUser(email) {
+  if (_allowedUntil.get(email) > Date.now()) return true;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/ch_authorized_users?email=eq.${encodeURIComponent(email)}&select=email`, {
+    headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}` },
+  });
+  if (!res.ok) throw new Error('user list read failed: ' + res.status);
+  const allowed = (await res.json()).some((row) => row.email === email);
+  if (allowed) _allowedUntil.set(email, Date.now() + ALLOWED_FOR_MS);
+  else _allowedUntil.delete(email);
+  return allowed;
 }
 
 // --- Auth (§4 of the migration plan; Supabase Auth replaces Entra) ---------
@@ -76,8 +89,7 @@ async function verifyAuth(event) {
   const email = (payload.email || '').toLowerCase();
   if (!email) throw new AuthError(401, 'Token has no email claim');
 
-  const allowlist = _authorizedUsers();
-  if (!allowlist.includes(email)) {
+  if (!(await isAuthorizedUser(email))) {
     throw new AuthError(403, 'Not authorized');
   }
 

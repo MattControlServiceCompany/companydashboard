@@ -2503,6 +2503,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.28.519', date: '2026-12-28', title: 'New users without a new release',
+    items: [
+      { type: 'changed', text: 'Sign-in: the list of people who may use the site is one table in the database. A new person has access as soon as they are on the list, and a removed person loses access within one minute. No new release of the site is needed.' },
+    ] },
   { v: 'v2026.12.28.518', date: '2026-12-28', title: 'WebCTRL backups of more than one server in a project',
     items: [
       { type: 'feature', text: 'WebCTRL backup: when the computer holds more than one backup file, the import window has a "Backup file" choice. A project can hold the backups of several servers.' },
