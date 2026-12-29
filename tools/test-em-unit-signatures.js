@@ -70,7 +70,8 @@ r = verify({
   equipName: 'Room 140',
   pointValues: pts(['Zone Temp', 'Zone Status', 'Zone Sensor Communications Alarm', 'Setpoint / Cooling Occupied Setpoint', 'Setpoint / Heating Occupied Setpoint']),
 });
-check(r.category === 'monitoring' && r.rule === '16', 'zone-temp-only room stays monitoring by rule 16 (got ' + r.category + ', ' + r.rule + ')');
+// 2026-12-29: the own points of the unit (own-room-monitor) type the room before rule 16; the type stays monitoring.
+check(r.category === 'monitoring' && (r.rule === '16' || r.rule === 'own-room-monitor'), 'zone-temp-only room stays monitoring (got ' + r.category + ', ' + r.rule + ')');
 
 // ---- fixtures for the zone-unit rules ----
 const UVP = ['Supply Fan Enable', 'Supply Fan Status', 'Supply Fan High Speed', 'Supply Fan VFD Disabled, Status Is On', 'Economizer Damper', 'Mixed  Air Temperature', 'Heating Valve Signal', 'Cooling Valve', 'Supply Air Temperature', 'BSDP X 1000'].concat(COMMON);

@@ -71,12 +71,11 @@ var EM_EQUIP_TYPES = {
   'exhaust fan': 'ef',
   // Blower coil units (fan-coil equivalent in data rooms)
   bcu: 'fcu',
-  // Fan terminal coils — fan-powered terminal equivalent
-  ftc: 'fpb',
   // Energy recovery units — ERU is an energy recovery unit, same class as ERV
   eru: 'erv',
-  // Radiant heating ceiling panels — HW-fed terminal heating
-  rhc: 'vav',
+  // Reheat coil in the duct of one zone (2026-12-29: proven by the control programs; it was read as a radiant ceiling panel)
+  rhc: 'rhc',
+  'reheat coil': 'rhc',
   // VRF outdoor units — own 'vrf' category; NOT scored for ASHRAE 36 compliance
   'vrf outdoor unit': 'vrf',
   'vrf condenser': 'vrf',
@@ -84,8 +83,9 @@ var EM_EQUIP_TYPES = {
   'air handing unit': 'ahu',
   // Destratification fans — ceiling circulation fans, ef bucket
   'destratification fans': 'ef',
-  // Fintube heat — HW terminal heating
-  'fintube heat': 'hwp',
+  // Fintube heat: a zone heater on the heating water loop, not the plant
+  'fintube heat': 'heater',
+  fintube: 'heater',
   // Tube/infrared heaters
   'tube heater': 'heater',
   'infrared heater': 'heater',
@@ -191,6 +191,9 @@ var EM_CATEGORY_LABELS = {
   // A damper control program (cross-tie, isolation, bypass damper): its own category, NOT scored for ASHRAE 36.
   // A damper name wins over a unit tag in the same name (see emDamperCategory).
   damper: 'Damper',
+  // A heating coil in the supply duct of one zone behind a constant volume air handler: no damper, no airflow control, no fan of its own.
+  // Its own category (2026-12-29, backlog b1ef7486), NOT scored for ASHRAE 36.
+  rhc: 'Reheat Coil',
 };
 
 /* ── EM_TYPE_FILTER_ORDER ──────────────────────────────────────────────────
@@ -215,6 +218,7 @@ var EM_TYPE_FILTER_ORDER = [
   'zone',
   'furnace',
   'fcu',
+  'rhc',
   'heater',
   'ef',
   'vrf',
@@ -250,9 +254,13 @@ function emFormatEquipTypeLabel(row) {
   var cat = row.category || '';
   if (cat === 'meter' && row.subtype) {
     var meterSubtypeLabel =
-      row.subtype === 'electric' ? 'Electric' : row.subtype === 'gas' ? 'Gas' : row.subtype === 'water' ? 'Water' : '';
+      row.subtype === 'electric' ? 'Electric' : row.subtype === 'gas' ? 'Gas' : row.subtype === 'water' ? 'Water' : row.subtype === 'thermal' ? 'Heating / Cooling Energy' : '';
     return meterSubtypeLabel ? 'Meters (' + meterSubtypeLabel + ')' : EM_CATEGORY_LABELS[cat] || cat.toUpperCase();
   }
+  // 2026-12-29 (backlog b1ef7486): a stair or elevator pressurization fan pushes air into a shaft; it is no exhaust fan. A dual duct zone
+  // damper with no airflow point has no airflow control: it is a zone damper, not a variable air volume box. Both keep their type key.
+  if (cat === 'ef' && row.subtype === 'pressurization') return 'Pressurization Fan';
+  if (cat === 'ddvav' && row.subtype === 'zonedamper') return 'Dual Duct Zone Damper';
   if ((cat !== 'ahu' && cat !== 'rtu') || !row.subtype) {
     return EM_CATEGORY_LABELS[cat] || (cat ? cat.toUpperCase() : '--');
   }
@@ -811,7 +819,7 @@ var EM_POINT_MAP = [
       /\b(pid|bacnet\s*pid|floating\s*\/\s*(close|open)|enable|adjust)\b/i,
     ],
     types: ['AO', 'AI'],
-    cats: ['ahu', 'vav', 'fpb', 'fcu', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['ahu', 'vav', 'fpb', 'fcu', 'rhc', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   {
     col: 'oaAirflow',
@@ -866,7 +874,7 @@ var EM_POINT_MAP = [
     // on single-zone RTUs/AHUs to zoneAirTemp. Gate in emComputeBuildingZoneStats prevents
     // true multizone AHUs from being counted as zone equipment at runtime.
     // 425c0cb3: added 'furnace' — furnace.zoneTemp catDef aliases cover 'Zone Air Temp' label
-    cats: ['vav', 'fpb', 'ddvav', 'ahu', 'furnace', 'rtu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['vav', 'fpb', 'ddvav', 'ahu', 'furnace', 'rtu', 'rhc'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   {
     col: 'zoneCoolSetpoint',
@@ -900,7 +908,7 @@ var EM_POINT_MAP = [
     // Setpoint", "Occupied Cooling Set Point") as AHU-category units. Without 'rtu'/'mau'
     // in cats, the category gate drops these points during WebCTRL import.
     // 425c0cb3: added 'furnace' — furnace.coolSP catDef aliases cover 'Zone Cooling Setpoint' label
-    cats: ['vav', 'fpb', 'ddvav', 'fcu', 'ahu', 'rtu', 'mau', 'furnace', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'ahu', 'rtu', 'mau', 'furnace', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   {
     col: 'zoneHtgSetpoint',
@@ -927,7 +935,7 @@ var EM_POINT_MAP = [
     // heating setpoints on single-zone RTUs/AHUs to zoneHtgSetpoint.
     // Phase 1 (item 21eb08f8): added 'rtu', 'mau' — same rationale as zoneCoolSetpoint above.
     // 425c0cb3: added 'furnace' — furnace.htgSP catDef aliases cover 'Zone Heating Setpoint' label
-    cats: ['vav', 'fpb', 'ddvav', 'fcu', 'ahu', 'rtu', 'mau', 'furnace', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'ahu', 'rtu', 'mau', 'furnace', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   // Zone cooling setpoint ADJUST (separate from occupied setpoint, which uses existing zoneCoolSetpoint)
   {
@@ -944,7 +952,7 @@ var EM_POINT_MAP = [
     types: ['SP', 'AV', 'BAV'],
     // Phase 1 (item 21eb08f8): added 'ahu', 'rtu', 'mau' — AHU/RTU/MAU all have adjust points
     // in the raw WebCTRL export; previously only zone/vav/fpb/ddvav were listed.
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'ahu', 'rtu', 'mau', 'fcu', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'ahu', 'rtu', 'mau', 'fcu', 'rhc', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   // Zone heating setpoint ADJUST
   {
@@ -957,7 +965,7 @@ var EM_POINT_MAP = [
     negativePatterns: [/\b(unoccupied|effective|diagnostic|alarm|remote|command)\b/i],
     types: ['SP', 'AV', 'BAV'],
     // Phase 1 (item 21eb08f8): added 'ahu', 'rtu', 'mau' — same rationale as zoneCoolAdjust.
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'ahu', 'rtu', 'mau', 'fcu', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'ahu', 'rtu', 'mau', 'fcu', 'rhc', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   {
     col: 'dischargeAirTemp',
@@ -1321,7 +1329,7 @@ var EM_POINT_MAP = [
     ],
     types: ['AI'],
     // 425c0cb3: added 'furnace' — furnace.zoneHumidity catDef aliases cover 'Zone Relative Humidity %' label
-    cats: ['ahu', 'vav', 'fpb', 'ddvav', 'fcu', 'zone', 'furnace'],
+    cats: ['ahu', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'zone', 'furnace'],
     // 2026-12-08: on an air handler row a bare "Humidity" does not say which air: the name must say zone, space or room.
     catNeeds: { ahu: /\b(zone|space|room)\b/i },
   },
@@ -1377,7 +1385,7 @@ var EM_POINT_MAP = [
     patterns: [/air source supply\b/i, /primary air.*supply temp/i, /air source duct/i],
     negativePatterns: [/setpoint|set\s?point|request|min|max/i, /\b(heat|cool|hot|chilled|static)\b/i],
     types: ['AI'],
-    cats: ['zone', 'vav', 'fpb', 'ahu', 'rtu', 'doas', 'furnace', 'ddvav', 'fcu'], // 2026-12-04: fcu, rtu, doas and furnace added (the air source supply temperature copied to the unit)
+    cats: ['zone', 'vav', 'fpb', 'ahu', 'rtu', 'doas', 'furnace', 'ddvav', 'fcu', 'rhc'], // 2026-12-04: fcu, rtu, doas and furnace added (the air source supply temperature copied to the unit)
   },
   // Phase 2 (2026-11-13): the AHU duct static pressure that the air source copies to every zone box. A zone copy, never the zone's
   // own point: it has no audit key (compliance: airSourceDuctStatic, non-audit) and it must never map to the AHU column ductStaticPressure.
@@ -1387,7 +1395,7 @@ var EM_POINT_MAP = [
     patterns: [/^air\s+source\s+((cold|hot)\s+deck\s+)?duct\s+static\s*$/i],
     negativePatterns: [/\b(alarm|setpoint|set\s*point|high|low)\b/i],
     types: ['AI'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu'],
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc'],
   },
   // Heat Source Supply Temp — hot-water / hydronic primary supply temperature at VVT/VAV terminal
   {
@@ -1396,7 +1404,7 @@ var EM_POINT_MAP = [
     patterns: [/heat source supply\b/i],
     negativePatterns: [/setpoint|set\s?point|request|static|alarm|mode|status/i],
     types: ['AI', 'ANI'],
-    cats: ['vav', 'fpb', 'ddvav', 'ahu', 'fcu', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['vav', 'fpb', 'ddvav', 'ahu', 'fcu', 'rhc', 'heater'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   // Cool Source Supply Temp — chilled-water primary supply temperature at VVT/VAV terminal
   {
@@ -1413,7 +1421,7 @@ var EM_POINT_MAP = [
     label: 'Effective Cooling Setpoint',
     patterns: [/effective cooling setpoint/i, /eff.*cool.*setpoint/i, /effective clg setpoint/i],
     types: ['SP', 'AV'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'heater', 'rtu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'heater', 'rtu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   // Effective heating setpoint
   {
@@ -1421,7 +1429,7 @@ var EM_POINT_MAP = [
     label: 'Effective Heating Setpoint',
     patterns: [/effective heating setpoint/i, /eff.*htg.*setpoint/i, /effective htg setpoint/i],
     types: ['SP', 'AV'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'heater', 'rtu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'heater', 'rtu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   // Primary Air Source Cool Request — DCV/demand signal from zone to air source
   {
@@ -1437,7 +1445,7 @@ var EM_POINT_MAP = [
       /primary air.*cool.*request/i,
     ],
     types: ['AV', 'AI'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   // Primary Air Source Heat Request
   {
@@ -1452,7 +1460,7 @@ var EM_POINT_MAP = [
       /primary air.*heat.*request/i,
     ],
     types: ['AV', 'AI'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
   // Outside Air Dry Bulb — broadcast shared point appearing on non-ahu units via VVT controller
   {
@@ -1471,7 +1479,7 @@ var EM_POINT_MAP = [
     // alarm/status objects, not live temperature readings.
     negativePatterns: [/setpoint|set\s?point/i, /\b(invalid|sensor\s+invalid|heat\s+trace|is\s+off|is\s+on)\b/i],
     types: ['AI'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'furnace', 'sensor'],
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'furnace', 'sensor'],
     global: true,
   },
   // Zone Temperature (short alias used by some controllers — "Zone Temp")
@@ -1485,7 +1493,7 @@ var EM_POINT_MAP = [
     negativePatterns: [/high|low|alarm|effective|set\s?point/i],
     types: ['AI'],
     // 425c0cb3: added 'furnace' — furnace.zoneTemp catDef aliases cover 'Zone Temperature' label
-    cats: ['zone', 'fcu', 'heater', 'ef', 'furnace'],
+    cats: ['zone', 'fcu', 'rhc', 'heater', 'ef', 'furnace'],
   },
 
   // ── Phase 3a NEW ENTRIES ────────────────────────────────────────────────
@@ -1514,7 +1522,7 @@ var EM_POINT_MAP = [
     ],
     negativePatterns: [/invalid|sensor\s+fail|fault|set\s?point/i],
     types: ['AI'],
-    cats: ['ahu', 'ct', 'dhu', 'rtu', 'vav', 'fpb', 'fcu', 'furnace', 'sensor'],
+    cats: ['ahu', 'ct', 'dhu', 'rtu', 'vav', 'fpb', 'fcu', 'rhc', 'furnace', 'sensor'],
     global: true,
   },
 
@@ -1532,7 +1540,7 @@ var EM_POINT_MAP = [
     ],
     negativePatterns: [/return|set\s?point|invalid|fault/i],
     types: ['AI'],
-    cats: ['ahu', 'ct', 'dhu', 'rtu', 'vav', 'fpb', 'fcu', 'furnace', 'sensor'],
+    cats: ['ahu', 'ct', 'dhu', 'rtu', 'vav', 'fpb', 'fcu', 'rhc', 'furnace', 'sensor'],
     global: true,
   },
 
@@ -1547,7 +1555,7 @@ var EM_POINT_MAP = [
     patterns: [/outside\s+air\s+enthalpy/i, /outdoor\s+air\s+enthalpy/i, /\boa\s+enthalpy\b/i],
     negativePatterns: [/return|economizer\s+control\s+selection|set\s?point|fault/i],
     types: ['AI'],
-    cats: ['ahu', 'ct', 'dhu', 'rtu', 'vav', 'fpb', 'fcu', 'furnace', 'sensor'],
+    cats: ['ahu', 'ct', 'dhu', 'rtu', 'vav', 'fpb', 'fcu', 'rhc', 'furnace', 'sensor'],
     global: true,
   },
 
@@ -1582,7 +1590,7 @@ var EM_POINT_MAP = [
     patterns: [/\bdemand\s+level\b/i, /\bkw\s+demand\s+level\b/i],
     negativePatterns: [/meter|kwh|billing|peak|interval|set\s?point|limit/i],
     types: ['AI', 'AV', 'BAV'],
-    cats: ['ahu', 'vav', 'fpb', 'ddvav', 'hwp', 'chwp', 'ct', 'fcu', 'heater', 'ef', 'zone', 'furnace'],
+    cats: ['ahu', 'vav', 'fpb', 'ddvav', 'hwp', 'chwp', 'ct', 'fcu', 'rhc', 'heater', 'ef', 'zone', 'furnace'],
     global: true,
   },
 
@@ -1614,7 +1622,7 @@ var EM_POINT_MAP = [
     ],
     negativePatterns: [/bacnet\s+schedule|override/i],
     types: ['AV', 'BAV', 'BI'],
-    cats: ['ahu', 'vav', 'fpb', 'ddvav', 'fcu', 'heater', 'ef', 'zone', 'furnace'],
+    cats: ['ahu', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'heater', 'ef', 'zone', 'furnace'],
     global: true,
   },
 
@@ -1731,7 +1739,7 @@ var EM_POINT_MAP = [
     label: 'Unoccupied Cooling Setpoint',
     patterns: [/cooling\s+unoccupied\s+set/i, /unoccupied\s+cool.*set/i, /unoccupied\s+cooling/i],
     types: ['SP', 'AV'],
-    cats: ['vav', 'fpb', 'ddvav', 'fcu', 'furnace', 'zone', 'heater', 'rtu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'furnace', 'zone', 'heater', 'rtu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
 
   // H10: Unoccupied Heating Setpoint
@@ -1747,7 +1755,7 @@ var EM_POINT_MAP = [
       /\bunoccupied\s+htsp\b/i,
     ],
     types: ['SP', 'AV'],
-    cats: ['vav', 'fpb', 'ddvav', 'fcu', 'furnace', 'zone', 'heater', 'rtu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'furnace', 'zone', 'heater', 'rtu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
 
   // GROUP 5 — Airflow (AHU/Plant Level)
@@ -2130,7 +2138,7 @@ var EM_POINT_MAP = [
     patterns: [/\bair\s+source\s+mode\b/i],
     negativePatterns: [/\b(alarm|fault|override|run\s*for|runfor)\b/i],
     types: ['MSV', 'AV', 'BAV'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
 
   // airSourceStatus: VVT air-source run status (running/idle) broadcast to zone terminals.
@@ -2144,7 +2152,7 @@ var EM_POINT_MAP = [
     patterns: [/\bair\s+source\s+status\b/i],
     negativePatterns: [/\b(alarm|fault|override|run\s*for|runfor)\b/i, /\s*-\s*runfor/i],
     types: ['BV', 'BI', 'BAV', 'AV'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
   },
 
   // zoneStatus: occupancy/thermal-mode state of the zone (Occupied/Unoccupied/Warmup/Cooldown).
@@ -2157,7 +2165,7 @@ var EM_POINT_MAP = [
     patterns: [/\bzone\s+status\b/i],
     negativePatterns: [/\b(alarm|fault|comm(unication)?s?\s+fail|comms\s+fail)\b/i],
     types: ['MSV', 'AV', 'BAV', 'BV'],
-    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu'],
+    cats: ['zone', 'vav', 'fpb', 'ddvav', 'fcu', 'rhc'],
   },
 ];
 
@@ -2387,15 +2395,35 @@ function emAuditUnitCategory(nameStr, storedCat) {
 /* ── emDamperCategory ───────────────────────────────────────────────────────
    A name that names a damper is a damper control program, not the unit it ties to:
    "RTU-1-2 Cross Tie Damper" is a damper between two rooftop units, "AHU-1 Smoke Dampers" is life safety.
-   The damper word wins over any RTU / AHU / unit tag in the same name. A smoke, fire or relief damper is life
-   safety / building relief, not the unit it is tagged with: it is 'fire' (Fire / Smoke), the same category the
-   dictionary gives 'smoke damper' and emClassifyEquipType gives 'relief damper'. Every other damper is
-   'damper' (not scored for ASHRAE 36). Returns null when the name has no damper word.
+   The damper word wins over any RTU / AHU / unit tag in the same name. A smoke or fire damper is life
+   safety, not the unit it is tagged with: it is 'fire' (Fire / Smoke), the same category the dictionary gives
+   'smoke damper'. Every other damper, a relief damper too (2026-12-29: a relief damper only lets building air out; Manager decision after the
+   backup check, backlog b1ef7486), is 'damper' (not scored for ASHRAE 36). Returns null when the name has no damper word.
    The ONE place this rule lives: emParseEquipBaseName and emClassifyEquipType both call it.            */
 function emDamperCategory(nameStr) {
   var n = String(nameStr || '');
+  if (/\bdmp-?\d/i.test(n)) return 'damper'; // the damper tag DMP-1
   if (!/\bdampers?\b/i.test(n)) return null;
-  return /\b(?:smoke|fire|relief)\b/i.test(n) ? 'fire' : 'damper';
+  return /\b(?:smoke|fire)\b/i.test(n) ? 'fire' : 'damper';
+}
+
+/* ── EM_PROGRAM_NAME_TYPES ──────────────────────────────────────────────────
+   2026-12-29 (backlog b1ef7486): general words in a program name that say what the program IS, whatever unit tag the name also holds. The ONE
+   table: emParseEquipBaseName (name pass) and emOwnProgramType (point pass) both read it through emProgramNameType. No client name, no unit tag.
+   A sump (pump or monitor of a pit) is plumbing; the leak detector of a pit stays monitoring.                                              */
+var EM_PROGRAM_NAME_TYPES = [
+  [/^(?!.*\b(?:leak|detector)\b).*\bsump\b/i, 'plumbing', 'name-sump'],
+  [/\bfire (?:pump|system|alarm|panel)\b.*\bmonitor/i, 'fire', 'name-fire-monitor'],
+  [/\balarm horn\b|\bemergency (?:\w+ )?(?:shutdown|shutoff)\b/i, 'lifesafety', 'name-life-safety'],
+  [/\benergy dashboard\b|\bco2 monitor|\btest page\b/i, 'monitoring', 'name-monitoring'],
+  [/\bbuilding (?:static )?pressure control\b/i, 'damper', 'name-building-pressure'],
+];
+function emProgramNameType(nameStr) {
+  var n = String(nameStr || '');
+  for (var i = 0; i < EM_PROGRAM_NAME_TYPES.length; i++) {
+    if (EM_PROGRAM_NAME_TYPES[i][0].test(n)) return { category: EM_PROGRAM_NAME_TYPES[i][1], rule: EM_PROGRAM_NAME_TYPES[i][2] };
+  }
+  return null;
 }
 
 
@@ -2435,10 +2463,29 @@ function emParseEquipBaseName(nameStr) {
   // Priority 0: a damper name is a damper program, whatever unit tag it carries ("RTU-1-2 Cross Tie Damper").
   var _damperCat = emDamperCategory(n);
   if (_damperCat) return _damperCat;
+  var _nameType = emProgramNameType(n);
+  if (_nameType) return _nameType.category;
+  // Priority 0b (2026-12-29, backlog b1ef7486): a name that says what the program IS wins over the air handler, plant or room it names.
+  // "AHU 1 & 2 Manager" adds up the requests of the boxes, "AHU-1 & AHU-2 Water Detection" is a sensor, "AHU-1 Condenser Unit" is the outdoor unit.
+  if (/\b(?:ahu|eru|rtu|unit)\b.*\bmanager\b/i.test(n) || /\b(?:air|heat|cool) source\b/i.test(n)) return 'controls';
+  if (/\b(?:water|leak) detect/i.test(n)) return 'monitoring';
+  if (/\bpressuri[sz]ation\b/i.test(n)) return 'ef';
+  if (/\bcondens(?:er|ing) unit\b/i.test(n) && !/\bvrf\b/i.test(n)) return 'ac';
+  if (/\benergy recovery (?:unit|water)/i.test(n) || /\b(?:eru|hru)[-\s]?\d/i.test(n)) return 'erv';
+  if (/\bmua[-\s]?(?:\d|kt)/i.test(n)) return 'mau';
+  if (/\brhc[-\s]?\d/i.test(n)) return 'rhc';
+  if (/\b[cgte]?uh-?\d/i.test(n) || /\bftc-?\d/i.test(n)) return 'heater';
+  if (/\bhvu-?\d/i.test(n)) return 'ahu'; // heating and ventilating unit: a small single zone air handler
+  if (/\boau\b|\boutdoor air unit\b/i.test(n)) return 'doas'; // outdoor air unit = dedicated outdoor air system
+  if (/\bfin-?tube\b/i.test(n) && !/\b(?:vav|fpb|ahu|rtu)\b/i.test(n)) return 'heater';
+  if (/\bfp[bt]-?\d/i.test(n)) return 'fpb';
+  if (/\b(?:sewage|ejector)\b/i.test(n)) return 'plumbing';
+  if (/\bhot water (?:system |loop )?(?:differential pressure|dp\b|bypass valve)|differential pressure hot water/i.test(n) && !/\bdomestic\b/i.test(n)) return 'hwp';
+  if (/\bcu-\d/i.test(n) || /-\s*dx$/i.test(n)) return 'ac';
   // Priority 1: DOAS (before RTU/AHU to catch "DOAS-AHU-1")
   if (/\bdoas\b/i.test(n)) return 'doas';
   // Priority 2: ERV (energy recovery ventilator — own category per user)
-  if (/\berv\b/i.test(n)) return 'erv';
+  if (/\berv\b/i.test(n) && !/\b(?:ahu|rtu)-?\d/i.test(n)) return 'erv'; // "AHU-1 & ERV-1" is the program of the air handler
   // Priority 3: RTU → own 'rtu' category (subtype carries sz/vav/mtz)
   if (/\brtu\b/i.test(n)) return 'rtu';
   // Priority 4: VRF outdoor unit — raw WebCTRL path uses name as type signal
@@ -2462,6 +2509,12 @@ function emParseEquipBaseName(nameStr) {
   if (/\bef[-\s]?[\da-z]/i.test(n)) return 'ef';
   // Priority 9: VAV + digit/separator (avoids "VAV Duct Leakage" where VAV is a descriptor)
   if (/\bvav[-\s]?\d/i.test(n)) return 'vav';
+  // Priority 10 (2026-12-29, backlog b1ef7486): general words, last, so that every tag above wins. A letter before EF (KEF, LEF, TEF, WEF, FEF,
+  // DEF ...) is an exhaust fan of a room use; a hood or a spray booth is served by an exhaust fan; a baseboard heater is a heater;
+  // a reheat program with no tag is a reheat coil.
+  if (/\b[a-z]ef-?\d/i.test(n) || /\b(?:hood|booth)s?\b|\bef$/i.test(n)) return 'ef';
+  if (/\bbaseboard heaters?\b/i.test(n)) return 'heater';
+  if (/\breheat\b/i.test(n)) return 'rhc';
   return null;
 }
 
@@ -2706,9 +2759,7 @@ function emClassifyEquipType(equipTypeStr) {
   // Kitchen hood / exhaust systems
   if (/kitchen.?hood/i.test(key)) return 'fire';
   if (/\bfume.?hood\b/i.test(key)) return 'fire';
-  // Building relief dampers (GV-N style — smoke/relief, not HVAC supply)
-  if (/building relief damper/i.test(key)) return 'fire';
-  if (/relief damper/i.test(key)) return 'fire';
+  // Building relief dampers (GV-N style): a name with a damper word is typed by emDamperCategory at the top of this function.
   // Fuel system integration
   if (/fuel system/i.test(key)) return 'power';
   if (/transfer switch/i.test(key)) return 'power';
@@ -2905,6 +2956,7 @@ function emClassifyEquipType(equipTypeStr) {
    _ptGroupAll construction.                                                   */
 function emClassifyMeterSubtype(nameStr, points) {
   var name = (nameStr || '').toLowerCase();
+  if (/\bbtu\b/.test(name)) return 'thermal'; // a heating or cooling energy meter on a water loop
   if (/\belectric(?:al)?\b|\bkwh?\b|\bpower\s+meter\b/.test(name)) return 'electric';
   if (/\bgas\b/.test(name)) return 'gas';
   // 2026-12-18: a meter named for a cooling tower reads the tower make-up water, even when the name has no "water" word.
@@ -2913,7 +2965,175 @@ function emClassifyMeterSubtype(nameStr, points) {
     .join('\n')
     .toLowerCase();
   if (/kw\s*demand|kwh|kilowatt/.test(ptStr)) return 'electric';
-  if (/heat content|energy constant|conversion constant/.test(ptStr)) return 'gas';
+  if (/heat content|energy constant|natural gas/.test(ptStr)) return 'gas';
+  if (/water flow/.test(ptStr)) return 'water';
+  if (/conversion constant/.test(ptStr)) return 'gas';
+  return '';
+}
+
+/* ── emOwnProgramType ───────────────────────────────────────────────────────
+   2026-12-29 (backlog b1ef7486): what a control program IS, read from its own points. A program also shows points of other equipment: the
+   outdoor air conditions, the state of its air or heat source, requests, alarms and set points. Those points are the same in many types and
+   never decide here. Each rule is a signature proven on the control programs of a full WebCTRL backup. First match wins; null = no rule fits.  */
+var EM_NOT_OWN_POINT =
+  /^(?:schedule|demand level|setpoint|network (?:offline|point)|emergency (?:stop|run)|scheduled on)\b|^outside air (?:dew|dry|wet|enth|humid|temp)|^(?:primary )?(?:air|heat|heating|cool|cooling) source\b|^(?:ei|zone ei)\b|environmental index|alarm|status is|exceeded|^(?:low|high) |limit$|activated$|\binvalid$/i;
+function emOwnPointNames(pointNames) {
+  return pointNames.filter(function (name) {
+    return !EM_NOT_OWN_POINT.test(name) && !/^[a-z]{2,}(?:[A-Z][a-z0-9]*)+$/.test(name); // the second test: a column key of the matrix ("outdoorAirTemp"), not a BAS name
+  });
+}
+function emOwnProgramType(nameStr, pointNames, provisional) {
+  var name = String(nameStr || '');
+  var own = emOwnPointNames(pointNames);
+  function result(category, rule, subtype) {
+    return { category: category, subtype: subtype || '', rule: rule, confidence: 'strong' };
+  }
+  function has(re) {
+    return pointNames.some(function (p) {
+      return re.test(p);
+    });
+  }
+  function allOwn(re) {
+    return own.length > 0 && own.every(function (p) {
+      return re.test(p);
+    });
+  }
+  // What the name says (general words), the same table as the name pass.
+  var nameType = emProgramNameType(name);
+  if (nameType) return result(nameType.category, nameType.rule);
+  // Meters: a usage counter of today beside the meter input, or the energy rate and flow of a water loop.
+  if (has(/^(?:usage today|today's usage)$/i) && has(/^meter\b/i)) {
+    var usagePoints = {};
+    pointNames.forEach(function (p) {
+      usagePoints[p] = '';
+    });
+    return result('meter', 'own-meter', emClassifyMeterSubtype(name, usagePoints));
+  }
+  if (has(/^energy rate - (?:btu|kbtu|kw|tons)/i) && has(/^volume rate - gpm/i)) return result('meter', 'own-thermal-meter', 'thermal');
+  // Uninterruptible power supply: battery and rectifier or inverter points.
+  if (has(/^battery (?:low|discharg|on load)/i) && has(/^(?:rectifier|inverter) /i)) return result('power', 'own-ups');
+  // Sensors of the outdoor air conditions only.
+  if (allOwn(/^(?:primary|secondary) (?:dry bulb|humidity) sensor$/i)) return result('sensor', 'own-outdoor-sensors');
+  // A powered diffuser: a terminal of one room with its own control disk and heater.
+  if (has(/^control disk position$/i)) return result('zone', 'own-powered-diffuser');
+  // One zone of a dual duct air handler: airflow control on air from a hot deck and a cold deck.
+  if (has(/^air source hot deck\b/i) && has(/^air source cold deck\b/i) && has(/^flow control\b/i)) return result('ddvav', 'own-dual-duct');
+  // A heat pump air handler with gas heat behind it.
+  if (has(/^compressor enable$/i) && has(/^gas heating stage 1$/i) && has(/^supply fan enable$/i) && has(/^zone temp/i) && provisional !== 'rtu' && !/\bfcu\b/i.test(name))
+    return result('ahu', 'own-heat-pump-gas-heat', 'sz');
+  // A fan coil named after the plumbing room it cools.
+  if (/^(?:plumbing|dhw|hwp)$/.test(provisional) && has(/^supply fan /i) && has(/^zone temp/i) && has(/^cool(?:ing)? source\b/i)) return result('fcu', 'own-fan-coil');
+  // A fire / smoke damper status, and the status contacts of control dampers (CD1, CD2 ...).
+  if (allOwn(/\bsmoke damper\b/i)) return result('fire', 'own-smoke-damper');
+  if (allOwn(/^cd\d+ .*status/i)) return result('damper', 'own-control-damper');
+  // Override push buttons, no equipment.
+  if (allOwn(/\boverride\b/i)) return result('controls', 'own-override');
+  // Outdoor lights with a photocell.
+  if (has(/^photocell\b/i) && allOwn(/^(?:lights?|photocell.*|control (?:method|selection))$/i)) return result('lighting', 'own-photocell-lights');
+  // Requests of other programs added up: numbered requests and the source it reports, no fan, valve or temperature of a unit.
+  if (/\bmanager\b|\b(?:air|heat|cool) source\b/i.test(name) && has(/^(?:cool|heat|air) request \d|^air flow \d/i)) return result('controls', 'own-request-manager');
+  // Boilers behind a gateway ("B1 Outlet Temp", "B1 Fire Rate Out").
+  if (has(/^b(?:oiler )?\d fire rate/i) && has(/^b(?:oiler )?\d (?:outlet|supply) temp/i)) return result('hwp', 'own-boiler-gateway');
+  // Kitchen hood panel: exhaust and supply fans with a fire input.
+  if (has(/^ef-\d+ fan (?:enable|status)$/i) && has(/^(?:fire detected|hood \d+ temp)/i)) return result('ef', 'own-hood-fans');
+  // Garage ventilation: fans run by carbon monoxide sensors. A unit heater in the same program does not make the program a heater.
+  if (has(/^carbon monoxide\b/i) && has(/^\S+\d+ (?:hi|lo) spd enable$/i)) return result('ef', 'own-garage-fans');
+  // A lab zone: fume hood face velocity and sash position with a supply valve. A terminal of one lab room, not a variable air volume box.
+  if (has(/\bface velocity\b/i) && has(/\bsash\b/i) && has(/^zone airflow\b|\bsupply\b/i)) return result('zone', 'own-lab-zone');
+  // A ventilation unit of one zone: supply fan control, supply air temperature, zone temperature, a ventilation enable (and a radiant heat enable).
+  if (has(/^supply fan control/i) && has(/^supply air temp/i) && has(/^zone temp/i) && has(/^ventilation enable$/i)) return result('ahu', 'own-ventilation-unit', 'sz');
+  // A cooling only unit: two cooling stages and a supply fan; no heat, damper, valve, economizer, mixed air or compressor point.
+  if (
+    provisional === 'ahu' &&
+    has(/^cooling stage 1$/i) &&
+    has(/^cooling stage 2$/i) &&
+    has(/^supply fan enable$/i) &&
+    !has(/heat|damper|valve|economizer|mixed air|compressor|exhaust|return|preheat/i)
+  )
+    return result('ac', 'own-cooling-only-unit');
+  // An air handler with an energy wheel, a supply fan and an exhaust fan, and no zone of its own to serve: an energy recovery unit.
+  if (
+    provisional === 'ahu' &&
+    has(/(?:enthalpy|sensible|energy recovery) wheel/i) &&
+    has(/^supply fan /i) &&
+    has(/^exhaust fan /i) &&
+    !has(/hot.?deck|cold.?deck|^(?:air|cool|heat) request [2-9]\b|^zone temp/i)
+  )
+    return result('erv', 'own-energy-recovery-unit');
+  // A cooling tower loop: tower fans, a tower system run and a leaving tower temperature, with no chiller or pump point.
+  if (provisional === 'other' && has(/^tower \d .*fan/i) && has(/^run tower system$/i) && !has(/chiller|chilled|\bpump\b/i)) return result('ct', 'own-tower-loop');
+  // A program whose only equipment is an exhaust or ventilation fan.
+  var otherEquipment = has(/supply fan (?!control bv)|supply air (?!temperature$)|\bvalve\b|zone damper|\bcoil\b|compressor|(?:heating|cooling) stage|air flow|\bcfm\b|\bwheel\b|\bpump\b/i);
+  if (!otherEquipment && !/^(?:erv|doas|mau)$/.test(provisional) && (has(/^exhaust fan (?:status|amps|amperage|enable)$/i) || has(/^ventilation (?:fan )?enable$/i))) return result('ef', 'own-exhaust-fan');
+  // Exhaust unit with its own supply fan and heat exchanger: energy recovery.
+  if (has(/^(?:heat exchanger|hx) /i) && has(/^supply fan /i) && has(/^exhaust fan /i) && provisional === 'ef') return result('erv', 'own-heat-exchanger');
+  // Damper with its own zone temperature: no fan, valve or stage.
+  if (
+    (provisional === 'ahu' || provisional === 'rtu') &&
+    has(/^outside air damper$/i) &&
+    allOwn(/^(?:outside air damper|zone temp.*|virtual zone.*|\S+ request)$/i)
+  )
+    return result('damper', 'own-damper');
+  // Reheat coil: a heating valve on the air of an air handler (air source points), with no airflow, damper, fan or cooling of its own.
+  if (
+    has(/^heating valve\b/i) &&
+    has(/^(?:primary )?air source\b/i) &&
+    !has(/air ?flow|flow control|flow input|\bcfm\b|damper|\bfan\b|cooling valve|cooling stage|\bdeck\b|\bcompressor\b/i)
+  )
+    return result('rhc', 'own-reheat-coil');
+  if (/\btemp(?:erature)? monitor\b/i.test(name) && allOwn(/\btemp(?:erature)?\b/i)) return result('monitoring', 'own-temperature-monitor');
+  // Room or cabinet monitor: temperature, humidity or water detection only. A unit tag in the name (AC-2, FCU-1, EF-3) keeps its type; a name
+  // that says "monitor" does not.
+  if (
+    /^(?:ahu|rtu|lighting|elevator|hwp|chwp|power|plumbing|other)$/.test(provisional) &&
+    allOwn(/^(?:zone temp(?:erature)?(?: \/.*)?|temperature|zone humidity|water detection|leak detection.*|virtual zone.*|occupancy.*|zone (?:status|message status|sensor .*)|zone weighted.*|heat re(?:quest|quest .*)|heat run for|local override|fan runtime.*)$/i) &&
+    !(/\b(?:rtu|ahu|ac|ef|crac|ups)-?\d/i.test(name) && !/\bmonitor|\bdetect|\bsensor\b/i.test(name))
+  )
+    return result('monitoring', 'own-room-monitor');
+  return null;
+}
+
+/* ── emOtherSubtype ─────────────────────────────────────────────────────────
+   2026-12-29 (backlog b1ef7486): the subtype of an exhaust fan or a dual duct zone, from its name and its own points.
+   'pressurization': a stair or elevator pressurization fan (the name says pressurization, a stair pressure fan or SPF-n, or a point says it). It
+   moves supply air into a shaft. 'zonedamper': a dual duct zone with no airflow point: its damper has no airflow control. '' = no subtype.   */
+function emOtherSubtype(category, nameStr, pointNames) {
+  if (category === 'ef') {
+    var pressurizes = /\bpressuri[sz]ation\b|\bstair pressure\b|\bspf-?\d/i.test(String(nameStr || '')) || pointNames.some(function (p) {
+      return /\bpressuri[sz]ation fan\b/i.test(p);
+    });
+    return pressurizes ? 'pressurization' : '';
+  }
+  if (category === 'ddvav') {
+    var hasAirflow = pointNames.some(function (p) {
+      return /air.?flow|flow control|flow input|\bcfm\b/i.test(p) && !/^diagnostic/i.test(p);
+    });
+    return hasAirflow ? '' : 'zonedamper';
+  }
+  return '';
+}
+
+/* ── emAirUnitSubtype ───────────────────────────────────────────────────────
+   2026-12-29: how an air handler or rooftop unit serves its zones, from its own points only: 'mtz', 'vav', 'sz', or '' (not proven here).
+   The drive of an energy wheel, a return, relief or exhaust fan, and alarm text ("Supply Fan VFD Disabled, Status Is On") say nothing about the
+   zones, and a supply fan drive alone is no proof of variable air volume: the fan of a single zone unit also changes speed.            */
+function emAirUnitSubtype(pointNames) {
+  function has(re, not) {
+    return pointNames.some(function (p) {
+      return re.test(p) && !/^diagnostic|status is|exceeded|alarm|fault|fail/i.test(p) && !(not && not.test(p));
+    });
+  }
+  if (has(/hot.?deck|cold.?deck|face.?and.?bypass|deck.?damper/i)) return 'mtz';
+  var zones = has(/^(?:air|cool|heat) request [2-9]\b|^air request$|\bvav box\b|^static reset selection\b|^zone [2-9] fan request/i);
+  var speed = has(/supply fan.*\b(?:speed|signal)\b|supply fan.*\bvfd\b|^supplyfanspeed$/i);
+  var staticPoint = has(/duct.?static|\bdsp\b/i, /safety|switch|limit|air source/i);
+  if (zones) return speed || staticPoint || has(/^air request [2-9]\b|^air request$/i) ? 'vav' : 'mtz'; // boxes that ask for air have dampers
+  if (has(/^(?:air|cool|heat) request 1$/i)) return 'sz'; // a request input for one zone, none for a second
+  // Duct static pressure that is only read says nothing on a unit that controls its own room; a static set point does.
+  if (staticPoint && speed && (has(/static.*set ?point/i) || !has(/^(?:zone|space|room) temp/i))) return 'vav';
+  if (has(/air.?source.?mode/i)) return '';
+  if (has(/zone.?temp|room.?temp|space.?temp/i) && !has(/^zone temperature [2-9]/i)) return 'sz';
+  if (has(/^return (?:air )?temp/i) && !staticPoint) return 'sz';
   return '';
 }
 
@@ -2942,6 +3162,10 @@ function emVerifyTypeByPoints(group) {
   if (ptKeys.length === 0) return { category: provisional, subtype: '' };
   // A damper program is named by its damper: point evidence never re-types it as an air unit or terminal.
   if (provisional === 'damper') return { category: 'damper', subtype: '', rule: 'damper-name', confidence: 'strong' };
+
+  // What the program itself is (2026-12-29): checked before every other point rule.
+  var _ownProgram = emOwnProgramType(group.equipName || group.equipTypeStr || '', ptKeys, provisional);
+  if (_ownProgram) return _ownProgram;
 
   // Build a single lowercased space-joined string for quick regex scanning
   var pts = ptKeys.map(function (k) {
@@ -3085,6 +3309,8 @@ function emVerifyTypeByPoints(group) {
 
   // 2. VFD integration wrapper: drive telemetry but no zone temp or supply fan
   if (
+    !(provisional === 'plumbing' && /\bpumps?\b/i.test(group.equipName || group.equipTypeStr || '')) && // a booster pump with its drive points is a pump
+    provisional !== 'power' &&
     hasPoint(/output frequency|drive temperature|motor current|motor torque|motor kw/) &&
     !hasZoneTemp &&
     !hasSupplyFan
@@ -3203,8 +3429,9 @@ function emVerifyTypeByPoints(group) {
   // 12. RTU (name-only AHU with DX cooling): supply fan + DX staging + zone temp, no VVT
   // 9018b1c6: this signature matches a single-zone RTU → assign sz subtype
   // Keep provisional category so 'rtu' rows stay 'rtu', 'ahu' rows stay 'ahu'.
-  if (hasSupplyFan && hasPoint(/cooling stage 1/) && hasZoneTemp && !hasPoint(/vvt mode/))
-    return { category: provisional === 'rtu' ? 'rtu' : 'ahu', subtype: 'sz', rule: '12', confidence: 'strong' };
+  // A tag that says fan coil keeps the unit a fan coil (2026-12-29).
+  if (hasSupplyFan && hasPoint(/cooling stage 1/) && hasZoneTemp && !hasPoint(/vvt mode/) && !/\bfcu\b/i.test(group.equipName || ''))
+    return { category: provisional === 'rtu' ? 'rtu' : 'ahu', subtype: emAirUnitSubtype(ptKeys) || 'sz', rule: '12', confidence: 'strong' };
 
   // 12b-12e and 11b: zone units found by their points. Only rows the name pass left as other, or filed as a room monitor
   // (monitoring), change: a type the name pass or the user chose is never replaced (an AHU or RTU heat pump with an economizer and
@@ -3393,6 +3620,10 @@ function emVerifyTypeByPoints(group) {
         return { category: provisional, subtype: 'mtz', rule: 'signal1', confidence: 'strong' };
       }
     }
+
+    // The unit's own points decide how it serves its zones (emAirUnitSubtype); the older rules below read units it cannot decide.
+    var _airSubtype = emAirUnitSubtype(ptKeys);
+    if (_airSubtype) return { category: provisional, subtype: _airSubtype, rule: 'air-unit', confidence: 'strong' };
 
     // Rule 13 — MTZ-AHU/MTZ-RTU: multizone (hot/cold deck points)
     if (hasPoint(/hot.?deck|cold.?deck|face.?and.?bypass|deck.?damper/)) {
@@ -4049,6 +4280,32 @@ function emAddCustomCol(projId) {
   emRenderTable(data, _emFilters);
 }
 
+/* ── emSubtypeFromServedBoxes ───────────────────────────────────────────────
+   2026-12-29 (backlog b1ef7486): the confirmed air handler links say which units an air handler serves. Dual duct boxes need a hot deck and a
+   cold deck: the air handler is Multi-Zone even when its own points only show a fan drive. Two or more reheat coils on an air handler that its
+   points show as Single Zone (or do not decide): several zones, Multi-Zone. Two or more boxes: Variable Air Volume. In memory only.       */
+function emSubtypeFromServedBoxes(rows, airLinks) {
+  if (!airLinks || !airLinks.links || typeof AirSource === 'undefined') return; // skip-ok: no air handler links are stored, so no row changes; the subtype stays as the points gave it
+  var served = {};
+  rows.forEach(function (row) {
+    if (!row || !/^(?:vav|fpb|ddvav|rhc)$/.test(row.category)) return; // skip-ok: only a box or a coil is counted for the air handler it is linked to; other rows are not touched
+    var link = AirSource.storedLinkOf(row, airLinks);
+    if (!link) return; // skip-ok: a unit with no stored air handler link serves no air handler; its row stays in the matrix
+    var key = (row.building || '') + '||' + link.source;
+    served[key] = served[key] || { ddvav: 0, box: 0, rhc: 0 };
+    served[key][row.category === 'ddvav' || row.category === 'rhc' ? row.category : 'box']++;
+  });
+  rows.forEach(function (row) {
+    if (!row || (row.category !== 'ahu' && row.category !== 'rtu')) return; // skip-ok: only an air handler gets a subtype from its served units; other rows are not touched
+    var count = served[(row.building || '') + '||' + row.equipName];
+    if (!count) return; // skip-ok: an air handler that serves no linked unit keeps the subtype its own points gave it
+    if (count.ddvav > 1 && count.ddvav > count.box) row.subtype = 'mtz';
+    else if (row.subtype && row.subtype !== 'sz') return; // skip-ok: a subtype that its own points already decided stays
+    else if (count.box > 1) row.subtype = 'vav';
+    else if (count.rhc > 1) row.subtype = 'mtz';
+  });
+}
+
 function emLoadMatrix(projId) {
   if (!projId) return { rows: [], importedAt: null, buildings: [] };
   // '__preview__' is an in-memory-only sentinel — return the preview data without touching the DB
@@ -4063,13 +4320,15 @@ function emLoadMatrix(projId) {
   // 2026-12-06 (191c5db9): opening a page never changes stored data. The category / subtype / point-evidence fixes below run on a VIEW:
   // a copy of the matrix whose rows are copies, so the stored rows are never touched. The page and every reader of emLoadMatrix still
   // see the fixed values. emSaveMatrix writes the user's changes and puts the stored value back on every field the user did not change.
+  var _emAirLinks = sget('en_bas_airsource_' + projId, null); // the confirmed air handler of each box (app/air-source.js)
   var _emData = _emStored;
   if (_emStored && _emStored.rows) {
     var _emViewHit = _emViewCache[projId];
-    if (_emSelfHealDone[projId] && _emViewHit && _emViewHit.src === _emStored) {
+    if (_emSelfHealDone[projId] && _emViewHit && _emViewHit.src === _emStored && _emViewHit.airLinks === _emAirLinks) {
       _emData = _emViewHit.view;
     } else {
       delete _emSelfHealDone[projId];
+      if (_emViewHit && _emViewHit.src === _emStored) _emComplianceCache = {}; // only the air handler links changed: a unit type can move
       _emData = Object.assign({}, _emStored);
       _emData.rows = _emStored.rows.map(function (_vr) {
         return _vr && typeof _vr === 'object' ? Object.assign({}, _vr) : _vr;
@@ -4099,10 +4358,10 @@ function emLoadMatrix(projId) {
       // Catches DOAS units mis-stored as 'vav' (Client D DOAS-1 bug) and any other
       // case where the equipment name unambiguously overrides the stored category.
       // In-memory only; no storage mutation.
-      var _p0Agrees = false; // name tag and stored category already agree (848ba9b2)
+      var _p0Agrees = false; // the name has an explicit tag: the substring scan of Pass A must not replace it (848ba9b2, b1ef7486)
       if (_bcrow && _bcrow.equipName) {
         var _p0Override = emParseEquipBaseName(_bcrow.equipName);
-        _p0Agrees = !!_p0Override && _p0Override === _bcrow.category;
+        _p0Agrees = !!_p0Override;
         if (_p0Override && _p0Override !== _bcrow.category) {
           _bcrow.category = _p0Override;
         }
@@ -4135,7 +4394,7 @@ function emLoadMatrix(projId) {
           // A real "CT-1" / "Cooling Tower 2" still gives 'ct', and 'other' results never replace a stored type.
           _bcrow.category === 'ct' ||
           _bcrow.category === 'monitoring');
-      // 848ba9b2: when an explicit name tag already agrees with the stored category, Pass A must not
+      // 848ba9b2: when the name has an explicit tag, Pass A must not
       // override it: "Family Bathroom EF-3 | VAV 1-10" is an exhaust fan (the VAV part is the zone it
       // serves), but emClassifyEquipType tests the substring "vav" before the EF-n tag.
       if (_needsNameSelfHeal && !_p0Agrees) {
@@ -4208,6 +4467,17 @@ function emLoadMatrix(projId) {
             _bcrow.subtype = _stResult.subtype;
           }
         }
+      }
+
+      // b1ef7486: the unit's own points win over a subtype stored by an older import.
+      if (_bcrow && (_bcrow.category === 'ahu' || _bcrow.category === 'rtu') && _bcrow.points) {
+        var _ownSubtype = emAirUnitSubtype(Object.keys(_bcrow.points));
+        if (_ownSubtype) _bcrow.subtype = _ownSubtype;
+      }
+
+      // 2026-12-29: exhaust fan 'pressurization' and dual duct 'zonedamper' subtypes come from the unit's own name and points, every load.
+      if (_bcrow && _bcrow.points && (_bcrow.category === 'ef' || _bcrow.category === 'ddvav')) {
+        _bcrow.subtype = emOtherSubtype(_bcrow.category, _bcrow.equipName || _bcrow.equipType, Object.keys(_bcrow.points));
       }
 
       // c8e86985 — Pass D: a VRF outdoor / condenser unit is the 'vrf' category (not scored), never a
@@ -4289,7 +4559,8 @@ function emLoadMatrix(projId) {
       var _tcr = _emData.rows[_tci];
       if (_tcr && (_tcr.category === 'ahu' || _tcr.category === 'rtu') && _tcr.subtype === 'sz' && _termByBuilding[_tcr.building || ''] && emServesTerminals(_tcr)) _tcr.subtype = 'mtz';
     }
-    emFinishDerivedView(projId, _emStored, _emData);
+    emSubtypeFromServedBoxes(_emData.rows, _emAirLinks);
+    emFinishDerivedView(projId, _emStored, _emData, _emAirLinks);
     _emSelfHealDone[projId] = true;
   }
   // space-type-classifier-2026-07-29: rebuild the row-lookup cache for this project from
@@ -4334,12 +4605,12 @@ function emSaveMatrix(projId, data) {
 
 // The fields emLoadMatrix derives in memory (Pass 0 / A / B / C / D, hwp shim, step 4C). Stored rows keep their own values.
 var _EM_DERIVED_FIELDS = ['category', 'subtype', 'pointEvidenceFlag', 'categoryByName'];
-var _emViewCache = {}; // projId -> { src: the stored matrix object, view: the derived copy emLoadMatrix returns }
+var _emViewCache = {}; // projId -> { src: the stored matrix object, airLinks: the saved air handler links it was derived with, view: the derived copy emLoadMatrix returns }
 var _emDerivedRowInfo = new WeakMap(); // view row (a copy) -> { fields: { name: { had, value, derived } } }: what the stored row held
 
 // After the derivation ran on the copies: a row the derivation did not change goes back to the stored row object (same reference);
 // a changed row stays a copy and remembers the stored value of each field it changed.
-function emFinishDerivedView(projId, stored, view) {
+function emFinishDerivedView(projId, stored, view, airLinks) {
   var _own = Object.prototype.hasOwnProperty;
   for (var i = 0; i < view.rows.length; i++) {
     var copy = view.rows[i];
@@ -4357,7 +4628,7 @@ function emFinishDerivedView(projId, stored, view) {
     if (fields) _emDerivedRowInfo.set(copy, { fields: fields });
     else view.rows[i] = orig;
   }
-  _emViewCache[projId] = { src: stored, view: view };
+  _emViewCache[projId] = { src: stored, view: view, airLinks: airLinks };
 }
 
 // The row as it is stored: a derived field the user did not change is put back to its stored value.
@@ -4565,7 +4836,8 @@ var _emTypePriority = {
   monitoring: 22,
   security: 23,
   damper: 24,
-  other: 25,
+  rhc: 25,
+  other: 26,
 };
 var _emSortCol = null;
 var _emSortDir = 1;
@@ -5085,6 +5357,7 @@ function emCalcSummaryStats(rows) {
     vrf: 0,
     ac: 0,
     damper: 0,
+    rhc: 0,
   };
   // 9018b1c6: subtype counts (additive; ahu base count still accumulates all ahu-category rows)
   var _subtypeCounts = { 'sz-rtu': 0, 'vav-rtu': 0, 'mtz-rtu': 0, 'sz-ahu': 0, 'vav-ahu': 0, 'mtz-ahu': 0 };
@@ -5146,6 +5419,7 @@ function emCalcSummaryStats(rows) {
     vrf: _nonHvacTypes.vrf,
     ac: _nonHvacTypes.ac,
     damper: _nonHvacTypes.damper,
+    rhc: _nonHvacTypes.rhc,
     subtypes: _subtypeCounts,
   };
 }
@@ -5290,6 +5564,11 @@ function emRenderToolbar(data, pid, projBadge) {
     if (!EM_CATEGORY_LABELS.hasOwnProperty(_tKey) || _emTypeSeen[_tKey]) continue;
     _emTypeSeen[_tKey] = true;
     typeOpts += '<option value="' + _tKey + '">' + EM_CATEGORY_LABELS[_tKey] + '</option>';
+    if (_tKey === 'ef') {
+      typeOpts += '<option value="pressurization-ef">  Pressurization Fan</option>';
+    } else if (_tKey === 'ddvav') {
+      typeOpts += '<option value="zonedamper-ddvav">  Dual Duct Zone Damper</option>';
+    }
     if (_tKey === 'rtu') {
       typeOpts +=
         '<option value="sz-rtu">  Single Zone Rooftop Unit</option>' +
@@ -6053,7 +6332,7 @@ function emGetAuditColDefs(filteredRows) {
 
   // Phase 4.1 — "Setpoint Values" column (GL36 Table 3.1.1.1 and Section 3.1.1.3 value compliance).
   // Only applies to zone equipment (vav, fpb, ddvav, zone, fcu). Shows pill per row.
-  var _spZoneCats = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true };
+  var _spZoneCats = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true, rhc: true };
   var _hasSpZoneType = false;
   for (var _spti = 0; _spti < equipTypes.length; _spti++) {
     if (_spZoneCats[equipTypes[_spti]]) {
@@ -6588,9 +6867,444 @@ function emPairHash(pairKey) {
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
+/* ── emProvenLabel (backlog b1ef7486, 2026-12-29) ─────────────────────────────────────────────────────────
+   Corrections from the check of every point against the control programs of a full WebCTRL backup: the object kind (input, output, alarm, trend, setpoint) and
+   the units of the program prove what each point is. A rule applies when the row type, the point name and the present label match. It works on stored data, on
+   a label of the agreed table and on a label of the word rules. The audit columns read the same corrections (emMapPointToColumn).
+   Rule: [row types ('' = all), name pattern, label pattern (null = any), value class ('n' number, 's' state, '' any), new label or function (label, match, name)]
+   The name is lower case with single spaces and without the object suffix (ANI, BNO, AV ...). In each group the first matching rule applies, group after group. */
+var EM_PROVEN_ALARM = ' Alarm / Fault Flag';
+function emProvenPrefix(prefix) {
+  return function (label) { return label.indexOf(prefix) === 0 ? label : prefix + ' ' + label; };
+}
+function emProvenSwap(from, to) {
+  return function (label) { return label.replace(from, to); };
+}
+function emProvenHeatCool(before, after) {
+  return function (label, match) { return before + (/^cool/.test(match[1]) ? 'Cooling' : 'Heating') + after; };
+}
+function emProvenAlarmOf(label) {
+  return label.replace(/ (Enabled|Disabled|Closed|Opened|Open|Shut), Status Is .*$/, '').replace(/( Status \/ State| Status| Flag| Alarm)+$/, '').replace(/ (VFD|Run)$/, '') + EM_PROVEN_ALARM;
+}
+var EM_PROVEN_STATUS_LABEL = / Status(?: \/ State)?$/;
+// A name that ends in an input suffix (ANI, BNI, AI, BI, MSV, AV, BV) is not the output block of the program: it keeps its label. emProvenLabelName cuts
+// those suffixes, so a rule sees "occupancy mode" for "Occupancy Mode ANO" and for "Occupancy Mode ANI"; the raw name tells them apart.
+var EM_PROVEN_INPUT_SUFFIX = /\s(?:ani|bni|ai|bi|msv|msi|av|bv)\s*$|\((?:ani|bni|av|bv)\)\s*$/i;
+function emProvenCommand(label, match, name, rawName) {
+  return EM_PROVEN_INPUT_SUFFIX.test(rawName) ? label : label.replace(EM_PROVEN_STATUS_LABEL, ' Command');
+}
+var EM_PROVEN_LABEL_RULES = [
+  // Group 1: one exact label for a name.
+  [
+    ['chwp', /^economizer pressure - circuit [ab]/, null, 'n', 'Refrigerant Economizer Gas Pressure'],
+    ['chwp', /^active chilled water pump stages$/, null, 'n', 'Chilled Water Pump Stage'],
+    ['', /^(heating|cooling) valve( floating)? \/ (open|close)$/, null, '', function (label, match) { return (match[1] === 'cooling' ? 'Cooling' : 'Heating') + ' Valve ' + (match[3] === 'open' ? 'Open' : 'Close') + ' Command'; }],
+    ['', /^compressor ?\d* slide valve \/ (open|close)$/, null, '', function (label, match) { return 'Compressor Slide Valve ' + (match[1] === 'open' ? 'Open' : 'Close') + ' Command'; }],
+    ['vav,fpb,ddvav', /^flow control$/, null, '', 'Airflow Control'],
+    ['ddvav', /^(hot|cold) deck flow control$/, null, '', function (label, match) { return (match[1] === 'hot' ? 'Hot' : 'Cold') + ' Deck Airflow Control'; }],
+    ['damper,fire', /^cd\d* (?:library|bypass|\d(?:st|nd) core) status$/, null, 's', 'Damper Status'],
+    ['controls', /^air flow$/, null, 'n', 'Air Handling Unit Airflow Monitor'],
+    ['chwp', /^cw pump ?\d* amps$/, null, 'n', 'Condenser Water Pump Current (Amps)'],
+    ['controls', /^heat request/, /Binary Value/, '', 'Heating Request'],
+    ['hwp', /^domestic hot water flow$/, null, 'n', 'Domestic Hot Water Flow'],
+    ['hwp', /^(low|high) domestic system diff pressure/, null, 's', 'Domestic Water Differential Pressure' + EM_PROVEN_ALARM],
+    ['hwp', /^(low|high) domestic water temperature/, null, 's', 'Domestic Water Temperature' + EM_PROVEN_ALARM],
+    ['heater', /^outside air reset en/, null, '', 'Outside Air Reset Enable Command'],
+    ['mau,rtu', /^alarm reset$/, null, '', 'Alarm Reset Command'],
+    ['mau,rtu', /^emergency run$/, null, 's', 'Emergency Run Status'],
+    ['mau,rtu', /^leaving evaporator temperature$/, null, 'n', 'Evaporator Leaving Temperature'],
+    ['rtu', /^a condenser signal$/, null, 'n', 'Condenser Signal'],
+    ['rtu,mau', /^(cool|heat)ing lockout$/, null, 's', function (label, match) { return (match[1] === 'cool' ? 'Cooling' : 'Heating') + ' Lockout Status'; }],
+    ['rtu', /^reheat valve position$/, null, 'n', 'Reheat Valve Position'],
+    ['rtu', /^occupied temperature set ?point offset/, null, 'n', 'Occupied Temperature Setpoint Offset'],
+    ['rtu', /^schedule force$/, null, '', 'Schedule Force Command'],
+    ['rtu,doas', /^alarm present$/, null, '', 'Alarm Present'],
+    ['rtu,other', /^cooling air temperature$/, null, 'n', 'Cooling Air Temperature'],
+    ['meter', /^natural gas pressure/, null, 'n', 'Natural Gas Pressure'],
+    ['meter', /^kvar reactive power$/, null, 'n', 'Meter Reactive Power (kVAR)'],
+    ['vrf', /^(m|s\d+) fan step$/, null, 'n', 'Fan Step'],
+    ['vrf', /^(m|s\d+) subcool ev position$/, null, 'n', 'Subcooling Expansion Valve Position'],
+    ['damper', /^cross-tie damper opened/, null, 's', 'Cross-Tie Damper Opened' + EM_PROVEN_ALARM],
+    ['rtu,mau', /^diagnostic: (dcv|design) min position/, null, '', 'Outside Air Damper Minimum Position' + EM_PROVEN_ALARM],
+    ['rtu,mau', /^diagnostic: entering evap temp sensor/, null, '', 'Evaporator Entering Temperature Sensor' + EM_PROVEN_ALARM],
+    ['rtu,mau', /^diagnostic: flame rollout switch/, null, '', 'Flame Rollout Switch Diagnostic'],
+    ['rtu,mau', /^diagnostic: flame sensed/, null, '', 'Flame Sensed With Gas Valve Off Diagnostic'],
+    ['rtu,mau', /^diagnostic: no flame sensed/, null, '', 'No Flame Sensed Diagnostic'],
+    ['rtu,mau', /^diagnostic: frostat trip/, null, '', 'Frostat Trip Diagnostic'],
+    ['rtu,mau', /^diagnostic: heating high temp limit/, null, '', 'Heating High Temperature Limit' + EM_PROVEN_ALARM],
+    ['rtu,mau', /^diagnostic: sa high press limit/, null, '', 'Supply Air Pressure' + EM_PROVEN_ALARM],
+    ['rtu,mau', /^diagnostic: mixed air temp low limit/, null, '', 'Mixed Air Temperature' + EM_PROVEN_ALARM],
+    ['rtu,mau', /^diagnostic: vent override - exhaust/, null, '', 'Vent Override Exhaust Diagnostic'],
+    ['rtu,mau', /^diagnostic: compressor \d* ?[hl]pc lockout/, null, '', 'Compressor' + EM_PROVEN_ALARM],
+    ['sensor', /^([ch])dd (today|month|year)/, null, 'n', function (label, match) { return (match[1] === 'c' ? 'Cooling' : 'Heating') + ' Degree Days (' + match[2].charAt(0).toUpperCase() + match[2].slice(1) + ')'; }],
+    ['fpb', /^supply fan status/, /^Air Handling Unit/, '', 'Terminal Fan Status'],
+    ['ahu,rtu', /^(cool|heat)ing supply air temperature$/, /^Supply Air Temperature$/, 'n', function (label, match) { return (match[1] === 'cool' ? 'Cooling' : 'Heating') + ' Supply Air Temperature'; }],
+    ['ahu,rtu,fcu', /^reversing valve ?\d* position$/, null, 's', 'Reversing Valve Position'],
+    ['ahu,rtu,fcu', /^reversing valve ?\d*$/, /Sub-Object|^Valve/, 's', 'Reversing Valve Status'],
+    ['chwp,hwp', /\bglycol\b.*\balarm\b/, /Hot Water/, 's', 'Glycol System' + EM_PROVEN_ALARM],
+    ['chwp', /^compressor shutdown - /, null, 's', 'Compressor Shutdown' + EM_PROVEN_ALARM],
+    ['ahu,rtu', /^outside air damper failed to /, null, 's', 'Outside Air Damper' + EM_PROVEN_ALARM],
+    ['ahu,rtu', /^zone humidity set ?point unstable/, null, 's', 'Zone Humidity' + EM_PROVEN_ALARM],
+    ['ddvav', /^(cool|heat)ing air source run$/, null, 'n', function (label, match) { return (match[1] === 'cool' ? 'Cooling' : 'Heating') + ' Air Source Run'; }],
+    ['ef', /^sf-ep\d* damper$/, null, 's', 'Supply Fan Damper Status'],
+    ['mau', /^outdoor air damper position$/, null, 's', 'Outside Air Damper Status'],
+    ['ahu,rtu,fcu', /^reversing valve ?\d* feedback$/, null, 's', 'Reversing Valve Position Feedback'],
+    ['chwp,hwp', /gauge (max|min)$/, null, 'n', 'Gauge Scale Limit'],
+    ['chwp', /^tower ?\d* isolation valve enable$/, null, '', 'Cooling Tower Isolation Valve Enable Command'],
+    ['chwp', /^sys ?\d* alarm$/, null, '', 'System' + EM_PROVEN_ALARM],
+    ['plumbing', /^dwbp.* kwh$/, null, 'n', 'Booster Pump Energy'],
+    ['plumbing', /^dwbp.* output frequency$/, null, 'n', 'Booster Pump Drive Output Frequency'],
+    ['chwp', /^(clg twr|cooling tower|tower) ?\d* (lvg|outlet|leaving) (water )?temp/, null, 'n', 'Cooling Tower Leaving Water Temperature'],
+    ['chwp', /^system lcw temp/, null, 'n', 'Condenser Water Leaving Temperature'],
+    ['chwp', /^(mcs |_mcs )?ecwtemp$/, null, 'n', 'Condenser Water Entering Temperature'],
+    ['chwp', /^(mcs |_mcs )?lcwtemp$/, null, 'n', 'Condenser Water Leaving Temperature'],
+    ['chwp', /^(mcs |_mcs )?cwaterdeltap$/, null, 'n', 'Condenser Water Differential Pressure'],
+    ['chwp', /^cw differential pressure/, null, 'n', 'Condenser Water Differential Pressure'],
+    ['chwp', /^cw entering temp/, null, 'n', 'Condenser Water Entering Temperature'],
+    ['chwp', /economizer gas temperature - circuit [ab]/, null, 'n', 'Refrigerant Economizer Gas Temperature'],
+    ['chwp', /compressor discharge gas temperature/, null, 'n', 'Compressor Discharge Gas Temperature'],
+    ['chwp', /^condenser pressure - circuit [ab]/, null, 'n', 'Refrigerant Condenser Pressure'],
+    ['chwp', /^compressor exv position/, null, 'n', 'Refrigerant Expansion Valve Position'],
+    ['chwp', /^compressor low superheat/, null, 's', 'Refrigerant Low Superheat' + EM_PROVEN_ALARM],
+    ['chwp', /^differential temp(erature)?$/, null, 'n', 'Chilled Water Temperature Difference'],
+    ['chwp', /^vfd ?\d* temp/, null, 'n', 'VFD Temperature'],
+    ['chwp', /^vfd ?\d* torque/, null, 'n', 'VFD Torque'],
+    ['chwp', /^system ?status$/, /^Chiller Start Status$/, '', 'Chilled Water System Status'],
+    ['chwp', /chw system efficiency/, null, 'n', 'Chilled Water System Efficiency'],
+    ['chwp', /^plant (cop|efficiency)/, null, 'n', 'Chiller Plant Efficiency'],
+    ['chwp', /^cw .*cost (today|yesterday|this|last)|^cw cost/, null, 'n', 'Condenser Water Energy Cost'],
+    ['chwp', /^chw .*cost (today|yesterday|this|last)|^chw cost/, null, 'n', 'Chilled Water Energy Cost'],
+    ['chwp', /\bcost (today|yesterday|this|last)|^plant cost/, null, 'n', 'Chiller Plant Energy Cost'],
+    ['chwp', /^cost per kwh$/, null, 'n', 'Electric Energy Rate'],
+    ['chwp', /evap(orator)? bypass valve reference/, null, 'n', 'Evaporator Bypass Valve Signal'],
+    ['chwp', /^chiller ?\d* evaporator return pressure/, null, 'n', 'Evaporator Return Water Pressure'],
+    ['chwp', /^chiller ?\d* evap diff temp/, null, 'n', 'Evaporator Water Temperature Difference'],
+    ['chwp', /^compressor ?\d* inverter temperature/, null, 'n', 'Compressor Inverter Temperature'],
+    ['chwp', /^module ?\d* suct temp/, null, 'n', 'Module Suction Temperature'],
+    ['chwp', /^module ?\d* inverter temp/, null, 'n', 'Module Inverter Temperature'],
+    ['chwp', /^module ?\d* igv position/, null, 'n', 'Module Inlet Guide Vane Position'],
+    ['chwp', /^(mcs )?evap pressure$|^evap refrig pressure$|^xevap_in_pressure$/, null, 'n', 'Evaporator Pressure'],
+    ['chwp', /^nvo brg state/, null, '', 'Bearing State'],
+    ['chwp', /^ph [abc] dp$/, null, 'n', 'Chilled Water Differential Pressure'],
+    ['chwp', /^chilled water pump ?\d* dp$/, null, 'n', 'Chilled Water Pump Differential Pressure'],
+    ['chwp', /^chiller ?\d* isolation valve$/, null, 'n', 'Chiller Isolation Valve Position'],
+    ['chwp', /btu meter communications? failure/, null, '', 'Meter Communication' + EM_PROVEN_ALARM],
+    ['chwp', /^low circ ?\d* suction pressure/, null, 's', 'Refrigerant Suction Pressure' + EM_PROVEN_ALARM],
+    ['chwp', /^(total )?chw(p| pump)[- ]?\w* (peak )?kw$/, null, 'n', 'Chilled Water Pump Power (kW)'],
+    ['chwp', /^(total )?cw(p| pump)[- ]?\w* (peak )?kw$/, null, 'n', 'Condenser Water Pump Power (kW)'],
+    ['chwp', /^(total )?cw (peak )?kw$/, null, 'n', 'Condenser Water Power (kW)'],
+    ['chwp', /^(total )?tower ?\d* kw$/, null, 'n', 'Cooling Tower Power (kW)'],
+    ['chwp', /^tower ?\d* vfd ?%/, null, 'n', 'Cooling Tower Fan VFD Speed'],
+    ['chwp', /^chwp[- ]?\w* vfd ?%/, null, 'n', 'Chilled Water Pump VFD Speed'],
+    ['chwp', /^cw(p| pump)[- ]?\w* vfd ?%/, null, 'n', 'Condenser Water Pump VFD Speed'],
+    ['chwp', /^cw kwh/, /^Electric Energy/, 'n', emProvenPrefix('Condenser Water')],
+    ['hwp', /^boiler ?\d* inlet air temperature/, null, 'n', 'Boiler Inlet Air Temperature'],
+    ['hwp', /^boiler ?\d* fresh air damper status/, null, '', 'Boiler Fresh Air Damper Status'],
+    ['hwp', /^boiler ?\d* network set ?point enable/, null, '', 'Boiler Network Setpoint Enable'],
+    ['hwp', /^boiler pump ?\d* status/, null, '', 'Boiler Pump Status / State'],
+    ['hwp,meter', /^low (boiler )?gas pressure( alarm)?$/, null, 's', 'Gas Pressure' + EM_PROVEN_ALARM],
+    ['hwp', /^gas pressure$/, null, 'n', 'Gas Pressure'],
+    ['hwp', /^ph [abc] dp$/, null, 'n', 'Hot Water Differential Pressure'],
+    ['hwp', /^domestic dp control loop/, null, 'n', 'Domestic Water Differential Pressure Control Loop Output'],
+    ['hwp', /^domestic bypass valve signal/, null, 'n', 'Domestic Water Bypass Valve Signal'],
+    ['hwp', /^domestic (hot )?water temperature/, null, 'n', 'Domestic Hot Water Temperature'],
+    ['hwp', /^hwp-?\d* speed$/, null, 'n', 'Hot Water Pump Speed'],
+    ['hwp', /^(low|high) system differential pressure$/, null, 's', 'Hot Water Differential Pressure' + EM_PROVEN_ALARM],
+    ['hwp', /^burner low hours/, null, 'n', 'Burner Low-Fire Hours'],
+    ['hwp', /^burner high hours/, null, 'n', 'Burner High-Fire Hours'],
+    ['hwp', /^b\d+ run hours (upper|lower)/, null, 'n', 'Boiler Runtime'],
+    ['hwp', /^rotation frequency: boilers/, null, '', 'Boiler Rotation Schedule / Setting'],
+    ['hwp', /^rotation frequency: heating water pumps/, null, '', 'Hot Water Pump Rotation Schedule / Setting'],
+    ['hwp', /bypass valve( signal| position| feedback)?$/, /Status \/ State$/, 'n', 'Hot Water Bypass Valve Position'],
+    ['hwp', /^boiler ?\d* valve feedback/, null, 'n', 'Boiler Valve Position Feedback'],
+    ['hwp', /^boiler ?\d* firing ?rate feedback/, null, 'n', 'Boiler Firing Rate Feedback'],
+    ['hwp', /^boiler ?\d* stage$/, null, 'n', 'Boiler Stage Signal'],
+    ['hwp', /^hot water loop bypass control$/, null, 'n', 'Hot Water Loop Bypass PID Loop'],
+    ['hwp', /^hot water loop bypass control \/ input$/, null, 'n', 'Hot Water Loop Bypass PID Input'],
+    ['hwp', /^hot water loop bypass control \/ setpoint$/, null, 'n', 'Hot Water Loop Bypass PID Setpoint'],
+    ['ac', /^condenser enable/, null, '', 'Condenser Enable Command'],
+    ['ahu,rtu,mau,erv', /^sz ?\d+ (smoke )?dampers?$/, null, '', 'Smoke Damper Status'],
+    ['ahu,rtu,erv,mau,doas', /^((outside|return|exhaust|supply|final|pre)[- ]?)?(air )?filter( (differential )?pressure| dp)?$/, /Status/, 'n', 'Filter Differential Pressure'],
+    ['ahu,rtu', /^return duct static pressure/, /^Duct Static Pressure$/, 'n', 'Return Duct Static Pressure'],
+    ['ahu', /^hot deck temperature/, /Status/, '', 'Hot Deck Temperature'],
+    ['ahu', /^condensing unit alarm/, null, '', 'Condensing Unit' + EM_PROVEN_ALARM],
+    ['ahu', /^condensing unit mode/, null, '', 'Condensing Unit Mode'],
+    ['ahu', /^cu-?\d* circuit [ab] amperage/, null, 'n', 'Condensing Unit Circuit Current (Amps)'],
+    ['ahu', /^pre-?heating valve pid( \/ pid out)?$/, null, 'n', 'Preheat Valve PID Output'],
+    ['ahu', /heating coil pid( \/ pid out)?$|^heating valve pid( \/ pid out)?$/, null, 'n', 'Heating Valve PID Output'],
+    ['ahu', /^return air humidity pid( \/ pid out)?$/, null, 'n', 'Return Air Humidity PID Output'],
+    ['ahu', /^(top|bottom) preheat supply air temperature/, null, 'n', 'Preheat Air Temperature'],
+    ['ahu', /^(enthalpy|heat) wheel supply temperature/, null, 'n', 'Energy Recovery Wheel Supply Air Temperature'],
+    ['ahu,doas', /^cooling coil (discharge|supply|leaving) air temperature/, null, 'n', 'Cooling Coil Leaving Air Temperature'],
+    ['ahu,fcu,rtu,doas', /cooling valve capacity gpm/, null, 'n', 'Cooling Valve Capacity'],
+    ['heater,ahu,vav', /preheat valve capacity gpm/, null, 'n', 'Preheat Valve Capacity'],
+    ['ahu,rtu', /^dx heat fail - gas heat running/, null, '', 'DX Heating' + EM_PROVEN_ALARM],
+    ['ahu', /^(?:high|low) (heating|cooling) (supply )?air temperature( warning| alarm)?$/, null, 's', emProvenHeatCool('', ' Air Temperature' + EM_PROVEN_ALARM)],
+    ['ahu,rtu,doas', /^minimum outside air damper( position)?$/, /Outside Air Damper/, 'n', 'Minimum Outside Air Damper Position'],
+    ['ahu', /^pre-?heat valve( feedback)?$/, null, 'n', 'Preheat Valve Position'],
+    ['ahu', /^reheat valve( feedback)?$/, null, 'n', 'Reheat Valve Position'],
+    ['ahu,rtu,controls', /^(zone )?co2 max(imum)?( \d+)?$/, null, 'n', 'Zone CO2 Maximum'],
+    ['ahu', /^smoke control shutdown/, null, '', 'Smoke Control Shutdown Status'],
+    ['ahu', /^supply fan frequency feedback/, null, 'n', 'Supply Fan Frequency Feedback'],
+    ['ahu,rtu', /^cp low limit run$/, null, '', 'Chilled Water Pump Low Limit Run Status'],
+    ['ahu,rtu', /^hp low limit run$/, null, '', 'Low Limit Run Status / State'],
+    ['ahu,rtu', /^low limit safety ?\((auto|man|manual) reset\)$/, null, '', 'Low Limit Safety' + EM_PROVEN_ALARM],
+    ['ahu,rtu', /^mixed air sensor low limit$/, null, '', 'Mixed Air Sensor Low Limit' + EM_PROVEN_ALARM],
+    ['ahu,rtu', /^supply air sensor low limit$/, null, '', 'Supply Air Sensor Low Limit' + EM_PROVEN_ALARM],
+    ['ahu', /hd static reset selection/, /^Control Selection$/, '', 'Duct Static Reset Method Selection'],
+    ['', /^ei weighting$/, null, '', 'Environmental Index Weighting'],
+    ['controls', /^air source static set ?point/, null, 'n', 'Air Source Duct Static Pressure Setpoint'],
+    ['controls', /^air source minimum outside air cfm set ?point/, null, 'n', 'Air Source Minimum Outside Air Airflow Setpoint'],
+    ['', /^air source supply$/, /Source Mode/, 'n', 'Air Source Supply Temperature'],
+    ['', /^cool source supply$/, /Mode/, 'n', 'Cool Source Supply Temperature'],
+    ['', /^cool(ing)? source mode$/, /^(?!Cool Source Mode$)/, '', 'Cool Source Mode'],
+    ['', /^heat(ing)? source mode$/, null, '', 'Heat Source Mode'],
+    ['controls', /^air source zone airflow/, null, 'n', 'Zone Airflow Total'],
+    ['controls', /^ahu-?\d* - (cooling|heating) enabled/, null, '', emProvenHeatCool('Air Handler ', ' Enabled Status')],
+    ['controls', /^ahu-?\d* - latched failure/, null, '', 'Air Handler Latched Failure' + EM_PROVEN_ALARM],
+    ['controls', /^eru-?\d* - latched failure/, null, '', 'Energy Recovery Unit Latched Failure' + EM_PROVEN_ALARM],
+    ['controls', /^ahu-?\d* not under manager control/, null, '', 'Air Handler Manager Control' + EM_PROVEN_ALARM],
+    ['controls', /^eru-?\d* not under manager control/, null, '', 'Energy Recovery Unit Manager Control' + EM_PROVEN_ALARM],
+    ['controls', /^eru-?\d* - exhaust duct static pressure/, null, 'n', 'Exhaust Duct Static Pressure'],
+    ['controls', /^communication heartbeat/, null, '', 'Communication Heartbeat'],
+    ['', /^emergency power on$/, /Generator/, '', 'Emergency Power Status'],
+    ['', /^normal power on$/, /Generator/, '', 'Normal Power Status'],
+    ['controls', /^dual operating mode - fan wall speed/, null, '', 'Fan Wall Speed Operating Mode'],
+    ['controls', /^run enable$/, null, '', 'VFD Run Enable Command'],
+    ['controls', /^vfd (fault|alarm) reset/, null, '', 'VFD Fault Reset Command'],
+    ['controls', /^danfoss drive warning/, null, '', 'VFD Warning' + EM_PROVEN_ALARM],
+    ['controls', /^cool request \d+$/, null, '', 'Cooling Request'],
+    ['controls', /^vfd (running|operating) hours/, null, '', 'VFD Runtime'],
+    ['lifesafety', /^air handler b\d+ (auto|off) command/, /^Boiler/, '', function (label, match) { return 'Air Handler ' + (match[1] === 'auto' ? 'Auto' : 'Off') + ' Command'; }],
+    ['fire,lifesafety', /^smoke damper closed$/, null, '', 'Smoke Damper Closed' + EM_PROVEN_ALARM],
+    ['fire', /^(fire\/)?smoke damper status/, null, '', 'Smoke Damper Status'],
+    ['fire', /^manual smoke mode/, null, '', 'Manual Smoke Control Mode Status'],
+    ['fire', /^smoke zone$/, null, '', 'Smoke Zone Status'],
+    ['mau', /^(cooling|heating) unoccupied set ?point|^unoccupied (?=(cooling|heating))/, /^Zone |^Schedule/, 'n', function (label, match, name) { return 'Unoccupied ' + (/cooling/.test(name) ? 'Cooling' : 'Heating') + ' Setpoint'; }],
+    ['', /^setpoint \/ (cooling|heating) unoccupied set ?point$/, /Schedule|^Zone (Cooling|Heating) Setpoint$/, 'n', emProvenHeatCool('Unoccupied ', ' Setpoint')],
+    ['', /^setpoint \/ (cooling|heating) occupied set ?point$/, /Schedule/, 'n', emProvenHeatCool('Zone ', ' Setpoint')],
+    ['', /^air source co2 concentration/, null, 'n', 'Air Source CO2'],
+    ['ddvav', /^i need air request/, null, '', 'Zone Air Request'],
+    ['ddvav', /^cold deck (air ?flow|flow control)$/, null, 'n', 'Cold Deck Airflow'],
+    ['ddvav', /^hot deck (air ?flow|flow control)$/, null, 'n', 'Hot Deck Airflow'],
+    ['ef', /^carbon monoxide/, /^Environmental/, 'n', 'Carbon Monoxide Reading'],
+    ['ef', /^hood lights on by/, null, '', 'Hood Lights Status'],
+    ['ef', /^ef-?\d* fan status/, null, '', 'Exhaust Fan Status'],
+    ['ef', /^eco\w+er dampers?$/, /Status/, 'n', 'Economizer Damper Position'],
+    ['ef', /^emer boiler stop/, null, '', 'Emergency Boiler Stop Status'],
+    ['heater', /^perimeter heat ?\d* valve command/, null, '', 'Heating Valve Command'],
+    ['heater', /^fintube heater run/, null, '', 'Fintube Heater Run Status'],
+    ['heater', /^zone ?\d* heating control loop/, null, '', 'Zone Heating Control Loop Output'],
+    ['', /^co sensor alarm/, null, '', 'Carbon Monoxide Sensor' + EM_PROVEN_ALARM],
+    ['monitoring', /\bfreezer\b.*temp|temp.*\bfreezer\b/, /Zone|^Temperature/, '', function (label) { return 'Freezer Temperature' + (/Alarm/.test(label) ? EM_PROVEN_ALARM : ''); }],
+    ['monitoring', /\bcooler\b.*temp|temp.*\bcooler\b/, /Zone|^Temperature/, '', function (label) { return 'Cooler Temperature' + (/Alarm/.test(label) ? EM_PROVEN_ALARM : ''); }],
+    ['monitoring', /\brefrigerator\b.*temp|temp.*\brefrigerator\b/, /Zone|^Temperature/, '', function (label) { return 'Refrigerator Temperature' + (/Alarm/.test(label) ? EM_PROVEN_ALARM : ''); }],
+    ['monitoring', /^heating (occupied|unoccupied) temperature feedback/, null, 'n', 'Heating Setpoint Feedback'],
+    ['monitoring', /^emergency gas cutof+ activated/, null, '', 'Emergency Gas Cutoff' + EM_PROVEN_ALARM],
+    ['', /^efrm ?\d* lo speed enable/, null, '', 'Exhaust Fan Low Speed Enable Command'],
+    ['plumbing', /glycol feeder.*low level/, null, '', 'Glycol Level' + EM_PROVEN_ALARM],
+    ['', /^total percent kva$/, null, 'n', 'Total Load (Percent kVA)'],
+    ['rtu', /^(cooling|heating) lockout$/, null, '', emProvenHeatCool('', ' Lockout Status')],
+    ['rtu', /^lockout (cooling|heating)$/, null, '', emProvenHeatCool('', ' Lockout Command')],
+    ['', /^supply fan runtime notification/, null, 's', 'Supply Fan Runtime' + EM_PROVEN_ALARM],
+    ['rtu', /^\w compressor discharge temp/, null, 'n', 'Compressor Discharge Temperature'],
+    ['rtu', /^effective (cooling|heating) load/, null, 'n', emProvenHeatCool('Effective ', ' Load')],
+    ['rtu,ahu', /^hot gas reheat valve/, /^Heating Coil Valve/, 'n', 'Hot Gas Reheat Valve Position'],
+    ['rtu', /^(east|west|north|south) supply duct damper/, null, '', 'Supply Duct Damper Position'],
+    ['rtu', /^economizer outside air cfm/, null, 'n', 'Outside Air Airflow'],
+    ['rtu', /^economizer minimum position set ?point/, null, 'n', 'Economizer Minimum Position Setpoint'],
+    ['rtu', /^remote start\/stop/, null, '', 'Remote Start / Stop Status'],
+    ['rtu', /^slider adjustment/, null, '', 'Zone Setpoint Slider Adjustment'],
+    ['rtu', /^supply fan cycling/, null, '', 'Supply Fan Cycling Command'],
+    ['', /^occupied (cool|cooling|heat|heating) offset( set ?point)?$/, null, 'n', emProvenHeatCool('Occupied ', ' Setpoint Offset')],
+    ['', /^unoccupied (cool|cooling|heat|heating) offset( set ?point)?$/, null, 'n', emProvenHeatCool('Unoccupied ', ' Setpoint Offset')],
+    ['mau', /^occupied temperature set ?point offset/, null, 'n', 'Occupied Temperature Setpoint Offset'],
+    ['rtu,ahu,mau,doas', /^((local )?zone|space|.*conference.*) (co2|carbon dioxide)( level)?$/, /^CO2 Sensor$/, 'n', 'Zone CO2'],
+    ['rtu,ahu,mau,doas', /^return air (co2|carbon dioxide)( level)?$/, /^CO2 Sensor$/, 'n', 'Return Air CO2'],
+    ['', /^(zone|space) (relative )?humidity$/, /Zone Humidity Monitor/, 'n', 'Zone Relative Humidity'],
+    ['rtu', /^low supply air temp set ?point/, /Alarm Limit/, 'n', 'Supply Air Temperature Lower Setpoint'],
+    ['vrf', /^defrost mode/, null, '', 'Defrost Mode Status'],
+    ['vrf', /^oil return mode/, null, '', 'Oil Return Mode Status'],
+    ['vrf', /^m ev position/, null, 'n', 'Main Expansion Valve Position'],
+    ['vrf', /^inverter heater/, null, '', 'Inverter Heater Status'],
+    ['vrf', /^inverter oil sensor/, null, '', 'Inverter Compressor Oil Sensor'],
+    ['vrf', /^refrigerant type/, null, '', 'Refrigerant Type'],
+    ['vrf', /^high liquid pipe temperature/, null, 's', 'Liquid Pipe Temperature' + EM_PROVEN_ALARM],
+    ['vrf', /^(current )?high pressure$/, null, 'n', 'Refrigerant High Pressure'],
+    ['vrf', /^(current )?low pressure$/, null, 'n', 'Refrigerant Low Pressure'],
+    ['vrf', /^[ms]\d* ?evaporating pressure/, null, 'n', 'Refrigerant Evaporating Pressure'],
+    ['vrf', /^connected idu number/, null, 'n', 'Connected Indoor Unit Count'],
+    ['vrf', /^inverter comp frequency/, null, 'n', 'Inverter Compressor Frequency'],
+    ['vrf', /^inverter discharge temperature/, null, 'n', 'Inverter Compressor Discharge Temperature'],
+    ['vrf', /^subcool (ev position|eev pulse)/, null, 'n', 'Subcooling Expansion Valve Position'],
+    ['vrf', /hot gas temperature compressor/, null, 'n', 'Compressor Hot Gas Temperature'],
+    ['vrf', /^compressor quantity/, null, 'n', 'Compressor Count'],
+    ['ct', /^condenser water temp to towers?/, null, 'n', 'Condenser Water Return Temperature'],
+    ['damper', /^outside air damper( signal| position)?$/, null, 'n', 'Outside Air Damper Position'],
+    ['dhw', /^domestic hot water system supply/, null, 'n', 'Domestic Hot Water Supply Temperature'],
+    ['dhw', /^mw supply temp/, null, 'n', 'Mixed Water Supply Temperature'],
+    ['dhw', /^mixing valve ?\d* cold (inlet|supply) temp/, null, 'n', 'Mixing Valve Cold Water Inlet Temperature'],
+    ['dhw', /^mixing valve ?\d* hot (inlet|supply) temp/, null, 'n', 'Mixing Valve Hot Water Inlet Temperature'],
+    ['dhw', /^mixing valve ?\d* supply temp/, null, 'n', 'Mixing Valve Supply Temperature'],
+    ['dhw', /\bflame ?\d*$/, /Sub-Object/, '', 'Water Heater Flame Status'],
+    ['dhw', /water heater ?\d* flame ?\d* status/, null, '', 'Water Heater Flame Status'],
+    ['dhw', /flue temperature/, null, 'n', 'Water Heater Flue Temperature'],
+    ['dhw', /external spark/, /Sub-Object/, '', 'Water Heater Spark Status'],
+    ['dhw', /gas valve ?\d*$/, /Sub-Object/, '', 'Water Heater Gas Valve Status'],
+    ['dhw', /main fan ?\d*$/, /Sub-Object/, '', 'Water Heater Fan Status'],
+    ['doas', /^active reheat capacity/, null, 'n', 'Reheat Capacity'],
+    ['doas', /^active supplemental heating capacity/, null, 'n', 'Supplemental Heating Capacity'],
+    ['doas', /^active dx heating capacity/, null, 'n', 'DX Heating Capacity'],
+    ['', /filter dirty$|^dirty filter$/, /Status/, 's', 'Filter' + EM_PROVEN_ALARM],
+    ['erv', /^energy recovery valve$/, null, 'n', 'Energy Recovery Valve Position'],
+    ['erv', /^energy recovery valve feedback/, null, 'n', 'Energy Recovery Valve Position Feedback'],
+    ['erv', /^heat wheel speed/, null, 'n', 'Heat Wheel Speed'],
+    ['erv', /^heat wheel status/, null, '', 'Heat Wheel Status'],
+    ['erv,ahu', /^heat wheel (disabled|enabled), status is/, null, '', 'Heat Wheel' + EM_PROVEN_ALARM],
+    ['erv,ahu', /^heat wheel fan (disabled|enabled), status is/, null, '', 'Heat Wheel Fan' + EM_PROVEN_ALARM],
+    ['erv,ahu', /^heat wheel fan runtime/, null, '', 'Heat Wheel Fan Runtime' + EM_PROVEN_ALARM],
+    ['erv', /^eru local control/, null, '', 'Energy Recovery Unit Local Control Status'],
+    ['erv', /^exhaust air isolation damper$/, null, 'n', 'Exhaust Air Isolation Damper Position'],
+    ['erv', /^exhaust air isolation damper feedback/, null, 'n', 'Exhaust Air Isolation Damper Position Feedback'],
+    ['erv', /^outside air bypass damper$/, null, 'n', 'Outside Air Bypass Damper Position'],
+    ['erv', /^outside air bypass damper feedback/, null, 'n', 'Outside Air Bypass Damper Position Feedback'],
+    ['erv', /^exhaust fan vfd frequenc\w* feedback/, null, 'n', 'Exhaust Fan Frequency Feedback'],
+    ['fcu', /^min set ?point differential/, null, 'n', 'Minimum Cooling / Heating Setpoint Difference'],
+    ['fpb', /^exhaust fan enable/, null, '', 'Exhaust Fan Enable Command'],
+    ['lighting', /^photocell$/, null, '', 'Photocell Status'],
+    ['lighting', /^exterior lights (enabled|disabled), status/, null, '', 'Exterior Lighting' + EM_PROVEN_ALARM],
+    ['mau', /^efcp ?\d* enable/, null, '', 'Exhaust Fan Enable Command'],
+    ['', /high filter pressure drop/, /Status/, 's', 'Filter Pressure Drop' + EM_PROVEN_ALARM],
+    ['meter', /^meter supply temperature/, null, 'n', 'Meter Supply Water Temperature'],
+    ['meter', /^meter return temperature/, null, 'n', 'Meter Return Water Temperature'],
+    ['meter', /^(this|last) (month|year)('s)? peak demand/, /^Meter Power/, 'n', function (label, match) { return 'Peak Demand (' + (match[1] === 'this' ? 'This ' : 'Last ') + (match[2] === 'month' ? 'Month)' : 'Year)'); }],
+    ['meter', /^today('s)? peak demand/, /^Meter Power/, 'n', 'Peak Demand (Today)'],
+    ['meter', /^yesterday('s)? peak demand/, /^Meter Power/, 'n', 'Peak Demand (Yesterday)'],
+    ['meter', /^var reactive power/, null, 'n', 'Reactive Power'],
+    ['meter', /^(this|previous|last) (month|year)('s)? usage/, null, 'n', function (label, match) { return 'Usage (' + (match[1] === 'this' ? 'This ' : 'Last ') + (match[2] === 'month' ? 'Month)' : 'Year)'); }],
+    ['meter', /^volume rate/, /Total/, 'n', 'Volume Flow Rate'],
+    ['meter', /^volume total/, /Rate/, 'n', 'Volume Total'],
+    ['power', /^fault relay active/, null, '', 'Fault Relay' + EM_PROVEN_ALARM],
+    ['', /^air source duct static$/, /^Duct Static Pressure$/, 'n', 'Air Source Duct Static'],
+    ['', /^air source supply temp$/, /^Supply Air Temperature$/, 'n', 'Air Source Supply Temperature'],
+    ['rhc,vav,fpb', /^heating valve pid \/ setpoint/, null, 'n', 'Heating Valve PID Setpoint'],
+    ['vav,rhc', /^heating scr$/, null, 'n', 'Electric Reheat Output'],
+    ['vav', /^fintube valve percentage/, null, 'n', 'Fintube Heating Valve Position'],
+    ['zone,controls,fcu,ahu', /^cuh-?\w+ /, /^(Enable Command|Status|Alarm)/, '', emProvenPrefix('Cabinet Unit Heater')]
+  ],
+  // Group 2: qualifiers of the name that the label must keep.
+  [
+    ['dhw', /^((low|high) )?dhw (circulation pump|supply|return)/, /^Boiler\b/, '', emProvenSwap(/^Boiler/, 'Domestic Hot Water')],
+    ['dhw', /./, /\bBoiler\b/, '', emProvenSwap(/\bBoiler\b/, 'Water Heater')],
+    ['dhw', /^domestic (cold )?water pump/, /^Pump/, '', emProvenPrefix('Domestic Water')],
+    ['dhw,meter', /domestic hot water|^dhw/, /^(Hot Water|Pump)/, '', function (label) { return 'Domestic Hot Water ' + label.replace(/^Hot Water ?/, ''); }],
+    ['dhw', /mixing valve/, /^Valve/, '', emProvenPrefix('Mixing')],
+    ['chwp', /condenser water pump|^cwp/, /Chilled Water Pump/, '', emProvenSwap(/(Primary |Secondary )?Chilled Water Pump/, 'Condenser Water Pump')],
+    ['hwp', /^secondary .*pump/, /^Primary Hot Water Pump/, '', emProvenSwap(/^Primary/, 'Secondary')],
+    ['ahu,rtu,doas', /^(erv|eru|energy recovery)\b/, /^((Supply|Exhaust|Return) Fan|(Supply|Exhaust) Air Temperature)/, '', emProvenPrefix('Energy Recovery')],
+    ['ahu,rtu', /^relief fan/, /^Exhaust Fan/, '', emProvenSwap(/^Exhaust Fan/, 'Relief Fan')],
+    ['', /\buv (light|lamp)/, /^(Lighting|UV Lamp)/, '', emProvenSwap(/^(Lighting|UV Lamp)/, 'UV Light')]
+  ],
+  // Group 3: the role of the point.
+  [
+    ['', /(enabled|disabled|closed|opened|open|shut|on|off)[,;] status is (on|off|open|closed|shut)$/, /^(?!.*(Alarm \/ Fault Flag|Alarm Flag|Alarm \/ Safety)$)/, 's', emProvenAlarmOf],
+    ['', /lockout[,;] (vfd )?(fault|status) failure$|latched .*failure$|commanded (open|closed), proof failed$/, /^(?!.*(Alarm \/ Fault Flag|Alarm Flag|Alarm \/ Safety)$)/, 's', emProvenAlarmOf],
+    ['chwp,hwp,dhw', /s available$/, / Status \/ State$/, 'n', emProvenSwap(/ Status \/ State$/, ' Available Count')],
+    ['chwp,hwp,dhw', /s online$/, / Status \/ State$/, 'n', emProvenSwap(/ Status \/ State$/, ' Online Count')],
+    ['chwp,hwp,dhw', /\bstage$/, / Status \/ State$/, 'n', emProvenSwap(/ Status \/ State$/, ' Stage')]
+  ],
+  // Group 3b (2026-12-29, backlog b1ef7486): the point is the OUTPUT of its program block, so it is a command, not a status. Each name below was read in the
+  // control programs of a full WebCTRL backup (block kind bbox1, bnox1, baox1 or anox1: binary, numeric or analog output) for the listed row types; a program that
+  // reads the same name as an input (bbix1, gbix1) is not in this list. The current label must say status; a label that says anything else stays.
+  // The input of a pair (position, speed or isolation feedback) gets its own label here too, so a command and its feedback never read the same.
+  [
+    ['meter', /^accumulated reset$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['vav', /^baseboard heater$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['hwp', /^boiler \d (stage \d|isolation valve)$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['fire', /^cd\d+(-\d+)? core purge$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['fire,ahu', /^[sr]a\d{4}\b(?!.*\b(status|feedback|position)\b)/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['fire,fcu', /^smoke damper$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['fire', /^smoke evac$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['chwp', /^(chilled|condenser) water pump \d isolation valve$|^condenser water sump make-up valve$|^cooling tower \d fan reverse$|^tower header drain valve$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['ahu,erv', /^cooling stage [3-7]$|^gas heating stage \d$|^inlet damper$|^min oa damper$|^relief damper$|^emergency strobes$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['ahu,rtu,furnace', /^heating stage [12]$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['ahu,fcu', /^reversing valve$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['damper', /^cross-tie damper\b/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['doas', /^doas \d (exhaust|outside) air damper$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['fcu', /^electric heat$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['ef', /^exhaust damper \d$|^exhaust fan high speed$|^oa intake damper$|^outside air intake louvre \d$|^sf-ep\d* damper$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['fpb', /^fan$|^heat stage (1|2&3)$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['vav', /^heat stage 1$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['lighting', /^flash-warn$|^lights( on| off)?$|^shades (down|up)$|^z_di_zum communications$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['power', /^intake dmprs? eg\d+$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['monitoring', /^isolation valve$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['rtu', /^lennox occupancy control$|^occupancy mode$|^override button indicator light$|^unit isolation damper$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['heater', /^tube heater stage 2$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    ['zone', /^zone damper$|^occupancy command$/, EM_PROVEN_STATUS_LABEL, '', emProvenCommand],
+    // The binary input of an exhaust fan enable output: the same name with the BNI suffix.
+    ['fpb,rtu', /^exhaust fan enable$/, /^Exhaust Fan Enable Command$/, '', function (label, match, name, rawName) { return /\sbni\s*$/i.test(rawName) ? 'Exhaust Fan Enable Status' : label; }],
+    // The feedback input of a command (its own name says feedback or position).
+    ['fcu', /^fan speed feedback$/, /^Supply Fan Speed$/, '', 'Supply Fan Speed Feedback'],
+    ['vav,fpb,rhc,heater', /^heating valve feedback\b/, /^Heating Valve Position$/, '', 'Heating Valve Position Feedback'],
+    ['ahu', /^supply air isolation damper feedback$/, /^Supply Air Isolation Damper Position$/, '', 'Supply Air Isolation Damper Position Feedback'],
+    ['hwp', /^heating water system (?:north|south) bypass valve feedback$/, /^Hot Water Bypass Valve Position$/, '', 'Hot Water Bypass Valve Position Feedback'],
+    ['ahu', /^ef isolation damper position$/, /^Exhaust Fan Damper Position$/, '', 'Exhaust Fan Damper Position Feedback'],
+    ['ahu', /^erv sf isolation damper position$/, /^Energy Recovery Supply Fan Damper Position$/, '', 'Energy Recovery Supply Fan Damper Position Feedback']
+  ],
+  // Group 4: no shortened words in a label.
+  [
+    ['chwp', /^c\d* bypass valve/, /^C Bypass/, '', emProvenSwap(/^C Bypass/, 'Chiller Bypass')],
+    ['', /./, /\b(Chwp|Hhwp|Hwp|Eru|Erv|Twr|Vlv|Iso|CH|SF|HW|Kva|BRG|Lo)\b/, '', function (label) {
+      return [['Chwp', 'Chilled Water Pump'], ['Hhwp', 'Hot Water Pump'], ['Hwp', 'Hot Water Pump'], ['Eru', 'Energy Recovery Unit'], ['Erv', 'Energy Recovery Ventilator'], ['Twr', 'Tower'], ['Vlv', 'Valve'], ['Iso', 'Isolation'], ['CH', 'Chiller'], ['SF', 'Supply Fan'], ['HW', 'Hot Water'], ['Kva', 'kVA'], ['BRG', 'Bearing'], ['Lo', 'Low']]
+        .reduce(function (text, word) { return text.replace(new RegExp('\\b' + word[0] + '\\b', 'g'), word[1]); }, label);
+    }]
+  ]
+];
+var _emProvenLabelMemo = new Map();
+function emProvenLabelName(rawName) {
+  return String(rawName)
+    .replace(/\s*\{[^}]*\}\s*$/, '')
+    .replace(/\s*\((ani|ano|bni|bno|av|bv)\)\s*$/i, '')
+    .replace(/\s+(-\s*)?(ani|ano|bni|bno|av|bv|ai|ao|bi|bo|msv)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+function emProvenLabel(rawName, equipCategory, currentLabel, sampleValue) {
+  if (!currentLabel || typeof rawName !== 'string') return currentLabel;
+  var valueClass = emValueClass(sampleValue);
+  var memoKey = equipCategory + '\u0001' + currentLabel + '\u0001' + valueClass + '\u0001' + rawName;
+  var known = _emProvenLabelMemo.get(memoKey);
+  if (known !== undefined) return known;
+  var name = emProvenLabelName(rawName);
+  var label = currentLabel;
+  EM_PROVEN_LABEL_RULES.forEach(function (group) {
+    for (var ruleIndex = 0; ruleIndex < group.length; ruleIndex++) {
+      var rule = group[ruleIndex];
+      if (rule[0] && (',' + rule[0] + ',').indexOf(',' + equipCategory + ',') < 0) continue; // skip-ok: a rule that does not fit this point leaves the label as it is; the point keeps its label
+      if (rule[3] === 'n' && valueClass === 'state') continue; // skip-ok: a rule that does not fit this point leaves the label as it is; the point keeps its label
+      if (rule[3] === 's' && valueClass === 'numeric') continue; // skip-ok: a rule that does not fit this point leaves the label as it is; the point keeps its label
+      if (rule[2] && !rule[2].test(label)) continue; // skip-ok: a rule that does not fit this point leaves the label as it is; the point keeps its label
+      var match = rule[1].exec(name);
+      if (!match) continue; // skip-ok: a rule that does not fit this point leaves the label as it is; the point keeps its label
+      label = typeof rule[4] === 'function' ? rule[4](label, match, name, rawName) : rule[4];
+      break;
+    }
+  });
+  _emProvenLabelMemo.set(memoKey, label);
+  return label;
+}
+// A type that shares its points with other types: a point name that is not in the table for this type takes the agreed label of the listed types, in order.
+var EM_AGREED_SIBLING_TYPES = { rhc: ['vav', 'fpb', 'fcu'] };
 // Lookup order: the exact value-class key, then the "any value class" key (a name seen in several classes that all agree). A point with no value
 // (class empty) may also take the label of the one other class the name was reviewed in.
 function emAgreedPointLabel(rawName, equipCategory, sampleValue) {
+  var label = emAgreedTableLabel(rawName, equipCategory, sampleValue);
+  var siblingTypes = label === null ? EM_AGREED_SIBLING_TYPES[equipCategory] || [] : [];
+  for (var i = 0; i < siblingTypes.length && label === null; i++) label = emAgreedTableLabel(rawName, siblingTypes[i], sampleValue);
+  return label === null ? null : emProvenLabel(rawName, equipCategory, label, sampleValue);
+}
+function emAgreedTableLabel(rawName, equipCategory, sampleValue) {
   if (typeof EM_AGREED_POINT_TYPES === 'undefined' || !EM_AGREED_POINT_TYPES) return null;
   var rows = EM_AGREED_POINT_TYPES.rows;
   var index = rows[emPairHash(emPairKey(equipCategory, rawName, sampleValue))];
@@ -6637,16 +7351,18 @@ function emMapPointToColumn(pointName, pointType, equipCategory, labelCategory) 
 }
 function emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory) {
   var column = emMapPointToColumnByName(pointName, pointType, equipCategory);
-  if (!column || typeof EM_AGREED_POINT_TYPES === 'undefined' || !EM_AGREED_POINT_TYPES) return column;
+  if (!column) return column;
   if (labelCategory) equipCategory = labelCategory;
   var columnKey = emLabelWordKey(emColLabel(column));
+  if (emLabelWordKey(emProvenLabel(pointName, equipCategory, emColLabel(column), '')) !== columnKey) return null;
+  if (typeof EM_AGREED_POINT_TYPES === 'undefined' || !EM_AGREED_POINT_TYPES) return column;
   var seenAny = false;
   var classes = ['numeric', 'state', 'empty', '*'];
   for (var ci = 0; ci < classes.length; ci++) {
     var index = EM_AGREED_POINT_TYPES.rows[emPairHash(emPairKey(equipCategory, pointName, '', classes[ci]))];
     if (index === undefined) continue;
     seenAny = true;
-    if (emLabelWordKey(EM_AGREED_POINT_TYPES.labels[index]) === columnKey) return column;
+    if (emLabelWordKey(emProvenLabel(pointName, equipCategory, EM_AGREED_POINT_TYPES.labels[index], '')) === columnKey) return column;
   }
   return seenAny ? null : column;
 }
@@ -7393,7 +8109,7 @@ function emPointPanelInfo(rawName, equipCategory, sampleValue) {
   }
   // A name that is not in the agreed table: a general label ("Fire / Life Safety", a PID object) is replaced by the specific type of the name (emSpecificPointLabel).
   // The agreed table already holds the result of the same rules for every listed pair, so a listed pair is never changed here.
-  if (agreed === null) info.label = emSpecificPointLabel(rawName, equipCategory, info.label, sampleValue);
+  if (agreed === null) info.label = emProvenLabel(rawName, equipCategory, emSpecificPointLabel(rawName, equipCategory, info.label, sampleValue), sampleValue);
   return info;
 }
 
@@ -7509,6 +8225,7 @@ function emLabelWordKey(label) {
     // Same meaning in the audit column wording and the agreed label (one list, used by the column check):
     .replace(/\b(preheat|pre heat|radiant) (heating )?valve\b/g, 'heating valve')
     .replace(/\bvalve (signal|command)\b/g, 'valve position')
+    .replace(/\bminimum outside air damper\b/g, 'outside air damper')
     .replace(/\bdehumidification setpoint\b/g, 'humidity setpoint')
     .replace(/\b(zone|operating|mode) (cooling|heating) setpoint\b/g, '$2 setpoint')
     .replace(/\bsupply air temperature (cooling )?setpoint\b/g, 'supply air temperature setpoint')
@@ -8080,6 +8797,22 @@ function _emAirflowVerdict(rawVal) {
        _emIsPlausibleZoneSetpointValue regardless of which branch below populated them — a
        single choke point so every caller (Summary/Raw/Audit views, drill-downs, compliance
        report) gets the fix with zero re-import required.                                 */
+/* The stored values of the real points of a row (point name -> value), without stale column copies.
+   An old import wrote camelCase column copies (for example airSourceSupplyTemp) into row.points with the mapping rules of that day: the copy can name another
+   point than the rules of today (a stored 0.8 for the supply temperature that is the duct static, while the real supply temperature reads 54.93).
+   A row with pointsRaw (the real point names) keeps only the keys of row.points that are real points; the column values come from emGetNormalizedPoints.
+   A row without pointsRaw keeps row.points. The stored row never changes. */
+function emRealPointValues(row) {
+  var stored = row && row.points && typeof row.points === 'object' && !Array.isArray(row.points) ? row.points : {};
+  var raw = row && row.pointsRaw;
+  // An empty pointsRaw is no list of real points: the audit merges rows without pointsRaw (older rows, plant folding) into pointsRaw = {}. The stored points stand then.
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length) return stored;
+  var realValues = {};
+  Object.keys(stored).forEach(function (pointName) {
+    if (Object.prototype.hasOwnProperty.call(raw, pointName)) realValues[pointName] = stored[pointName];
+  });
+  return realValues;
+}
 function emGetNormalizedPoints(row) {
   if (_emPointsComputedCache.has(row)) return _emPointsComputedCache.get(row);
 
@@ -8304,7 +9037,7 @@ function emGetNormalizedPoints(row) {
       if (emMapPointToColumn(humName, null, undefined, row.category) === 'zoneRelativeHumidity') return;
       // The label of a point in the agreed table is that agreed label (emPointPanelInfo sets it first and never changes it): the table lookup needs no typing of the name.
       var humAgreedLabel = emAgreedPointLabel(humName, row.category, humVal);
-      if (!emIsPhysicalHumiditySensorPoint(humName, humAgreedLabel !== null ? humAgreedLabel : emPointPanelInfo(humName, row.category, humVal).label, row.category)) return;
+      if (!emIsPhysicalHumiditySensorPoint(humName, humAgreedLabel !== null ? humAgreedLabel : emPointPanelInfo(humName, row.category, humVal).label, row.category)) return; // skip-ok: a point that is not a humidity sensor is not judged here; it stays in the matrix with its own label
       if (!result._excludedSensors) {
         Object.defineProperty(result, '_excludedSensors', { value: [], enumerable: false, writable: true, configurable: true });
       }
@@ -9573,7 +10306,7 @@ function emComputeBuildingZoneStats(rows, seedRows) {
   // has narrowed `rows` to only zone-category rows.
   var _seed = seedRows || rows;
   var result = {};
-  var zoneCategories = { vav: true, fpb: true, ddvav: true, fcu: true };
+  var zoneCategories = { vav: true, fpb: true, ddvav: true, fcu: true, rhc: true };
 
   // First pass: seed every building with a blank stat entry so that AHU-only /
   // plant-only buildings always appear in the Summary view (Fix 8c7dcc71).
@@ -10807,8 +11540,8 @@ function emRenderBuildingDetailView(data, filters, buildingName) {
 
   var pid = window._emActivePid || '';
   var allRows = data.rows || [];
-  var zoneCategories = { vav: true, fpb: true, ddvav: true, fcu: true };
-  var catLabels = { vav: 'VAV', fpb: 'FPB', ddvav: 'DD-VAV', fcu: 'FCU', ahu: 'AHU', rtu: 'RTU' };
+  var zoneCategories = { vav: true, fpb: true, ddvav: true, fcu: true, rhc: true };
+  var catLabels = { vav: 'VAV', fpb: 'FPB', ddvav: 'DD-VAV', fcu: 'FCU', rhc: 'Reheat Coil', ahu: 'AHU', rtu: 'RTU' };
 
   // Single-zone AHU gate for detail view (mirrors emComputeBuildingZoneStats):
   // include an 'ahu' row only if it has zone setpoints or a zone temp (i.e. single-zone unit).
@@ -11625,7 +12358,7 @@ function emRenderAuditCell(row, def, compliance, coveredMap, naMap, missingMap, 
       // row.points[match.pointName] returns undefined for data imported before the col key was added.
       // Fall back to emGetNormalizedPoints(row)[match.pointName] — the WeakMap cache makes this free.
       var rawVal = '';
-      var _directLookup = row.points && match.pointName ? row.points[match.pointName] : undefined;
+      var _directLookup = match.pointName ? emRealPointValues(row)[match.pointName] : undefined;
       if (_directLookup != null) {
         rawVal = _directLookup;
       } else if (match.pointName && _emKnownPointColKeys && _emKnownPointColKeys.has(match.pointName)) {
@@ -11811,7 +12544,7 @@ function emRenderAuditCell(row, def, compliance, coveredMap, naMap, missingMap, 
   // GL36 Table 3.1.1.1 and Section 3.1.1.3 value compliance pill.
   // Green "All Match", Amber "N Needs Review", Gray "No Data", dash for N/A types.
   if (def.isAuditSpValues) {
-    var _spCats = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true };
+    var _spCats = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true, rhc: true };
     if (!row.category || !_spCats[row.category]) {
       return (
         '<td style="' +
@@ -11968,7 +12701,7 @@ function emAuditGetSortVal(row, def) {
   }
   // Setpoint Values column sort: 0=has deviations (worst first), 1=all match, 2=no data, 3=N/A
   if (def.isAuditSpValues) {
-    var _spSortCats = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true };
+    var _spSortCats = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true, rhc: true };
     if (!row.category || !_spSortCats[row.category]) return 3; // N/A — sort last
     var _spSortPid = window._emActivePid || '';
     var _spSortFlags = emLoadEquipConfigFlags(_spSortPid, row.id);
@@ -12255,7 +12988,7 @@ function emShowComplianceDetail(rowId) {
   }
 
   // ── Section 3: GL36 Setpoint Check (Phase 4.2) ────────────────────────────
-  var _spCatsForDetail = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true };
+  var _spCatsForDetail = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true, rhc: true };
   var spHtml = '';
   if (category && _spCatsForDetail[category]) {
     var spResult = emComputeSetpointCompliance(row, flags, spOvr);
@@ -12936,6 +13669,10 @@ function emFilterRows(rows, filters) {
         if (!(r.category === 'ahu' && r.subtype === 'vav')) return false;
       } else if (f.type === 'mtz-ahu') {
         if (!(r.category === 'ahu' && r.subtype === 'mtz')) return false;
+      } else if (f.type === 'pressurization-ef') {
+        if (!(r.category === 'ef' && r.subtype === 'pressurization')) return false;
+      } else if (f.type === 'zonedamper-ddvav') {
+        if (!(r.category === 'ddvav' && r.subtype === 'zonedamper')) return false;
       } else {
         // Plain category filter (existing behavior)
         if (r.category !== f.type) return false;
@@ -16336,7 +17073,7 @@ var EM_EQUIP_CONFIG_FLAGS = {
      unclassified -> penthouse  "Penthouse"
      unclassified -> corridor   "Vestibule", "Corrdior 104A"
      occupied-space false positives: 0 (the table lists every changed name).                */
-var EM_SPACE_TYPE_ZONE_TERMINAL_CATS = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true };
+var EM_SPACE_TYPE_ZONE_TERMINAL_CATS = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true, rhc: true };
 var EM_SPACE_TYPE_NEVER_CLASSIFY_CATS = { ahu: true, rtu: true };
 
 var EM_SPACE_TYPE_PATTERNS = [
@@ -22231,7 +22968,36 @@ var EM_ZONE_NONAUDIT_CATEGORIES = [
     patterns: [/^Heating\s+SCR\s*$/i],
   },
 ];
-['vav', 'fpb', 'ddvav', 'fcu', 'heater', 'zone'].forEach(function (_zt) {
+// Reheat coil (rhc): a heating coil in the duct of one zone behind a constant volume air handler. It is not scored for ASHRAE 36 (Manager decision 2026-12-29: a constant volume coil has no Guideline 36 sequence): every entry is
+// nonAshrae and not required. The entries are the zone and fan coil entries a reheat coil really has: zone temperature, the set points, the heating valve, the supply
+// (discharge) temperature and the humidity.
+EM_POINT_CATEGORIES.rhc = (function () {
+  function own(typeKey, key) {
+    var found = EM_POINT_CATEGORIES[typeKey].filter(function (def) {
+      return def.key === key;
+    })[0];
+    var copy = Object.assign({}, found, { required: false, nonAshrae: true });
+    delete copy.ashrae36Name;
+    delete copy.ashrae36Section;
+    return copy;
+  }
+  return [
+    own('zone', 'zoneTemp'),
+    own('zone', 'coolSP'),
+    own('zone', 'htgSP'),
+    own('zone', 'zoneHumidity'),
+    own('fcu', 'hwValve'),
+    {
+      key: 'rhcSupplyTemp',
+      label: 'Supply Air Temperature',
+      nonAshrae: true,
+      required: false,
+      patterns: [/^supply\s+temp/i, /^(?:discharge|leaving)\s+air\s+temp/i, /^supply\s+air\s+temp/i],
+      aliases: ['supply temperature', 'supply air temperature', 'discharge air temperature'],
+    },
+  ];
+})();
+['vav', 'fpb', 'ddvav', 'fcu', 'heater', 'zone', 'rhc'].forEach(function (_zt) {
   EM_ZONE_NONAUDIT_CATEGORIES.forEach(function (_zc) {
     EM_POINT_CATEGORIES[_zt].push({
       key: _zc.key,
@@ -25508,7 +26274,7 @@ function emPlantByPoints(pointNames) {
 function emPlantCategory(equipRow) {
   var stored = equipRow && equipRow.category;
   if (stored !== 'plumbing' && stored !== 'other' && stored !== 'controls' && stored !== 'hwp') return stored;
-  var names = Object.keys(Object.assign({}, equipRow.points || {}, equipRow.pointsRaw || {}));
+  var names = Object.keys(Object.assign({}, emRealPointValues(equipRow), equipRow.pointsRaw || {}));
   var byPoints = emPlantByPoints(names);
   if (stored === 'hwp') {
     // A stored hot water plant is changed only when its points show domestic hot water instead. A water meter row is never DHW (no equipment points).
@@ -25541,7 +26307,7 @@ function emCategoryConflict(equipRow) {
   var nameCat = equipRow.categoryByName || equipRow.category;
   var pointsCat = equipRow.categoryByName ? equipRow.category : emPlantCategory(equipRow);
   if (!pointsCat || pointsCat === nameCat) return null;
-  var names = Object.keys(Object.assign({}, equipRow.points || {}, equipRow.pointsRaw || {}));
+  var names = Object.keys(Object.assign({}, emRealPointValues(equipRow), equipRow.pointsRaw || {}));
   var evidence = names.filter(function (nm) {
     var p = emClassifyPoint(nm);
     return /^(?:boiler|hwPump|hwSupply|hwReturn|chiller|chwPump|chwSupply|chwReturn|dhwWater|dhwPump|dhwHeater|dhwMixingValve)$/.test(p.subject || '');
@@ -25720,7 +26486,7 @@ function emBuildingPlants(equipRow) {
 // The unit serves terminal units (VAV boxes) when its own points say so: a VAV box command it sends, the airflow requests it receives from boxes,
 // or a static pressure reset by requests. Positive evidence on the unit itself; the type of the other units of the building does not count.
 function emServesTerminals(equipRow) {
-  var names = Object.keys(Object.assign({}, equipRow.points || {}, equipRow.pointsRaw || {}));
+  var names = Object.keys(Object.assign({}, emRealPointValues(equipRow), equipRow.pointsRaw || {}));
   for (var i = 0; i < names.length; i++) {
     if (/\bvav box\b/i.test(names[i]) || /^air request \d/i.test(names[i]) || /^static reset selection\b/i.test(names[i])) return true;
   }
@@ -26730,8 +27496,8 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
   // from pointsRaw produce a colored cell with no text, which is correct.
   var _allPointNames = {};
   var _rawPtsObj = equipRow.pointsRaw || {};
-  var _ptsObj = equipRow.points || {};
-  // Source 1: row.points (non-empty values; also enriched-CSV col keys)
+  var _ptsObj = emRealPointValues(equipRow);
+  // Source 1: row.points (non-empty values; also enriched-CSV col keys; for a row with pointsRaw only the real points, not the stale column copies)
   var _ptsKeys = Object.keys(_ptsObj);
   for (var _pi = 0; _pi < _ptsKeys.length; _pi++) {
     _allPointNames[_ptsKeys[_pi]] = true;
@@ -27128,7 +27894,7 @@ function emComputeSetpointCompliance(equipRow, configFlags, overrides, opts) {
     equipRow = _zoneCopy;
   }
   var cat = equipRow.category;
-  var _zoneCategories = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true };
+  var _zoneCategories = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true, rhc: true };
   if (!cat || !_zoneCategories[cat]) return _empty;
 
   var flags = configFlags || {};
@@ -27195,7 +27961,7 @@ function emComputeSetpointCompliance(equipRow, configFlags, overrides, opts) {
   var hasCombined = false;
   var combinedSp = null;
   if (occHeat === null && occCool === null) {
-    var _spRaw = Object.assign({}, equipRow.pointsRaw || {}, equipRow.points || {});
+    var _spRaw = Object.assign({}, equipRow.pointsRaw || {}, emRealPointValues(equipRow));
     var _spNames = Object.keys(_spRaw);
     for (var _sni = 0; _sni < _spNames.length; _sni++) {
       if (!EM_COMBINED_SETPOINT_RE.test(_spNames[_sni])) continue;
@@ -28456,7 +29222,7 @@ function emGetAllPoints(rows) {
   var freq = {};
   for (var ri = 0; ri < rows.length; ri++) {
     var row = rows[ri];
-    var pts = row.points || {};
+    var pts = emRealPointValues(row);
     for (var ptKey in pts) {
       if (!pts.hasOwnProperty(ptKey)) continue;
       // Skip internal mapped keys (col keys — new or old alias) — mirrors Pass 2 of emGetNormalizedPoints

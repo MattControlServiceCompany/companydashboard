@@ -49,7 +49,7 @@ function _efRawPoint(row, def) {
 
 // Types a feature applies to. Any other type shows a dash in the Counts view.
 var EM_FEATURE_MOTOR_CATS = ['ahu', 'rtu', 'doas', 'mau', 'erv', 'ef', 'fcu', 'heater', 'furnace', 'hwp', 'chwp', 'ct', 'plumbing'];
-var EM_FEATURE_SENSOR_CATS = ['ahu', 'rtu', 'doas', 'mau', 'erv', 'vav', 'fpb', 'ddvav', 'zone', 'fcu', 'furnace'];
+var EM_FEATURE_SENSOR_CATS = ['ahu', 'rtu', 'doas', 'mau', 'erv', 'vav', 'fpb', 'ddvav', 'zone', 'fcu', 'rhc', 'furnace'];
 var EM_FEATURE_HP_CATS = ['ahu', 'rtu', 'doas', 'mau', 'erv', 'ef'];
 
 function _efNum(v) {

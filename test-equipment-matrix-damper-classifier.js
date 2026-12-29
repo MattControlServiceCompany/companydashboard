@@ -67,8 +67,8 @@ function matrix(rows, bldg) {
     assertEqual(c['AHU-1 Smoke Dampers'][0], 'fire', 'parse: unit-tagged smoke damper -> fire');
     assertEqual(c['AHU-1 Smoke Dampers'][1], 'fire', 'classify: unit-tagged smoke damper -> fire');
     assertEqual(c['AHU-5 Smoke Damper'][0], 'fire', 'parse: AHU-5 Smoke Damper -> fire');
-    assertEqual(c['RTU-2 Relief Damper'][0], 'fire', 'parse: unit-tagged relief damper -> fire');
-    assertEqual(c['Building Relief Dampers | GV-1'][1], 'fire', 'classify: relief damper stays fire (unchanged)');
+    assertEqual(c['RTU-2 Relief Damper'][0], 'damper', 'parse: unit-tagged relief damper -> damper (2026-12-29: a relief damper is no smoke or fire damper)');
+    assertEqual(c['Building Relief Dampers | GV-1'][1], 'damper', 'classify: relief damper -> damper (2026-12-29)');
     assertEqual(c['RTU-3'][0], 'rtu', 'parse: RTU-3 -> rtu (unchanged)');
     assertEqual(c['RTU-3'][1], 'rtu', 'classify: RTU-3 -> rtu (unchanged)');
     assertEqual(c['Room 12 - RTU-3'][0], 'rtu', 'parse: Room 12 - RTU-3 -> rtu (unchanged)');

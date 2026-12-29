@@ -23,7 +23,7 @@
   var BasDiff = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./bas-diff.js') : root.BasDiff;
 
   function isAirHandler(category, name) {
-    return category === 'ahu' || category === 'rtu' || /\b(ahu|rtu)\b/i.test(String(name || ''));
+    return category === 'ahu' || category === 'rtu' || /\b(ahu|rtu|energy recovery unit)\b/i.test(String(name || ''));
   }
   function pointNames(row) {
     var p = row && (row.pointsRaw && typeof row.pointsRaw === 'object' ? row.pointsRaw : row.points);
@@ -447,6 +447,7 @@
     CONFIRMED: CONFIRMED,
     NOT_KNOWN: NOT_KNOWN,
     buildingOfRow: buildingOfRow,
+    storedLinkOf: storedLinkOf,
     airHandlerOf: airHandlerOf,
     airHandlerOfUnit: airHandlerOfUnit,
     airHandlerNames: airHandlerNames,

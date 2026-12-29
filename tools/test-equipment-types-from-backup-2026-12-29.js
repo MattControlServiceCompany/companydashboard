@@ -1,0 +1,197 @@
+// tools/test-equipment-types-from-backup-2026-12-29.js: equipment types and point labels proven on a full backup (backlog b1ef7486).
+// Run: node tools/test-equipment-types-from-backup-2026-12-29.js
+// Loads the real app/equipment-matrix.js into a vm sandbox. SYNTHETIC fixtures only (no client data, no client names).
+//   1  reheat coil (rhc): a heating valve on air source points, no airflow, damper or fan; the name tag RHC-n; the label; the point categories
+//   2  a name tag is checked against the own points of the unit (a VAV tag on an air handler stays; an AHU tag on box points is a box)
+//   3  meters: water, gas and electric from their own points
+//   4  energy recovery unit; fire / smoke damper; control damper contacts
+//   5  a sample of the label rules (kVAR reactive power, minimum outside air damper)
+//   6  stale column copies of an old import are left out (emRealPointValues); the column values come from the real points
+//   7  rhc is never scored for ASHRAE 36: no required point, not in the auditable list of the report
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const REPO = path.join(__dirname, '..');
+let passed = 0,
+  failed = 0;
+function check(cond, msg) {
+  if (cond) {
+    passed++;
+    console.log('PASS ' + msg);
+  } else {
+    failed++;
+    console.log('FAIL ' + msg);
+  }
+}
+
+const sandbox = {
+  console,
+  window: { DB: { isReady: () => true } },
+  document: undefined,
+  sget: (k, fb) => fb,
+  sset: () => Promise.resolve(),
+  DB: { get() {}, set() {}, isReady: () => true },
+  getUDBldgs: () => [],
+  getProjSavingsData: () => ({ measures: [], blRates: {}, basSetpoint: {} }),
+  showToast() {},
+};
+vm.createContext(sandbox);
+['app/data/point-types-agreed.js', 'app/equipment-matrix.js'].forEach((file) => vm.runInContext(fs.readFileSync(path.join(REPO, file), 'utf8'), sandbox, { filename: file }));
+const verify = sandbox.emVerifyTypeByPoints;
+
+function run(category, equipName, names) {
+  const pointValues = {};
+  names.forEach((name) => (pointValues[name] = '1'));
+  return verify({ category, equipName, pointValues });
+}
+
+// ---- 1: reheat coil ----
+const COIL = ['Heating Valve', 'Air Source Supply Temp', 'Air Source Status', 'Zone Temp', 'Zone Status', 'Heat Source Supply', 'Supply Temperature'];
+let r = run('vav', 'Zone 12', COIL);
+check(r.category === 'rhc' && r.rule === 'own-reheat-coil', 'a heating valve on air source points, no airflow or damper, is a reheat coil (got ' + r.category + ', ' + r.rule + ')');
+r = run('vav', 'Zone 12', COIL.concat(['Air Flow', 'Damper Signal']));
+check(r.category === 'vav', 'near miss: airflow and a damper make it a box, not a reheat coil (got ' + r.category + ')');
+r = run('vav', 'Zone 12', COIL.concat(['Supply Fan Status']));
+check(r.category !== 'rhc', 'near miss: a fan of its own is not a reheat coil (got ' + r.category + ')');
+check(sandbox.emClassifyEquipType('RHC-3') === 'rhc' && sandbox.emClassifyEquipType('Reheat Coil 2') === 'rhc', 'the tag RHC-n and the words reheat coil give the type rhc');
+check(sandbox.emFormatEquipTypeLabel({ category: 'rhc' }) === 'Reheat Coil', 'the type label of rhc is Reheat Coil');
+check(Array.isArray(sandbox.EM_POINT_CATEGORIES.rhc) && sandbox.EM_POINT_CATEGORIES.rhc.length > 0, 'rhc has point categories');
+const rhcKeys = sandbox.EM_POINT_CATEGORIES.rhc.map((def) => def.key);
+['zoneTemp', 'coolSP', 'htgSP', 'zoneHumidity', 'hwValve', 'rhcSupplyTemp'].forEach((key) => check(rhcKeys.indexOf(key) >= 0, 'rhc point category ' + key));
+check(rhcKeys.indexOf('zoneTempAlarm') >= 0 && rhcKeys.indexOf('scheduleObject') >= 0, 'rhc holds the zone points that no audit scores (alarm, schedule object)');
+
+// ---- 2: name tag against own points ----
+const BOX = ['Zone Temp', 'Air Flow', 'Air Flow Set Point', 'Damper Signal', 'Heating Valve', 'Zone Status', 'Air Source Mode', 'Zone Cooling Setpoint'];
+r = run('ahu', 'AHU-3', BOX);
+check(r.category === 'vav', 'a row tagged AHU with the points of a terminal box is a box (got ' + r.category + ', ' + r.rule + ')');
+const AIR = ['Supply Fan Status', 'Supply Air Temperature', 'Duct Static Pressure', 'Supply Fan Speed', 'Mixed Air Temperature', 'Outside Air Damper'];
+r = run('ahu', 'AHU-9', AIR);
+check(r.category === 'ahu', 'a row tagged AHU with air handler points stays an air handler (got ' + r.category + ')');
+r = run('ahu', 'AHU-1', ['Zone Temp', 'Zone Status', 'Zone Sensor Communications Alarm']);
+check(r.category === 'ahu', 'near miss: the tag is kept when the points do not name another type (got ' + r.category + ')');
+
+// ---- 3: meters ----
+r = run('other', 'Meter 2', ['Meter Input Reading', 'Usage Today', 'Usage Yesterday', 'Water Flow']);
+check(r.category === 'meter' && r.subtype === 'water', 'usage today + meter input + water flow is a water meter (got ' + r.category + ', ' + r.subtype + ')');
+r = run('other', 'Meter 3', ['Meter Input Reading', 'Usage Today', 'Heat Content', 'Conversion Constant']);
+check(r.category === 'meter' && r.subtype === 'gas', 'usage today + meter input + heat content is a gas meter (got ' + r.category + ', ' + r.subtype + ')');
+r = run('other', 'Meter 4', ['Meter Input Reading', 'Usage Today', 'kW Demand', 'kWh']);
+check(r.category === 'meter' && r.subtype === 'electric', 'usage today + meter input + kW demand is an electric meter (got ' + r.category + ', ' + r.subtype + ')');
+r = run('other', 'Meter 5', ['Meter Input Reading']);
+check(r.category !== 'meter', 'near miss: a meter input with no usage counter is not typed a meter by rule (got ' + r.category + ')');
+
+// ---- 4: energy recovery, fire / smoke damper ----
+r = run('ef', 'Unit 1', ['Heat Exchanger Temp', 'Supply Fan Status', 'Exhaust Fan Status', 'Supply Fan Speed']);
+check(r.category === 'erv' && r.rule === 'own-heat-exchanger', 'an exhaust unit with a heat exchanger and its own supply fan is an energy recovery unit (got ' + r.category + ')');
+r = run('ef', 'Unit 2', ['Exhaust Fan Status']);
+check(r.category === 'ef', 'near miss: an exhaust fan alone stays an exhaust fan (got ' + r.category + ')');
+r = run('other', 'Damper Panel', ['SD-1 Smoke Damper Status', 'SD-2 Smoke Damper Status']);
+check(r.category === 'fire' && r.rule === 'own-smoke-damper', 'smoke damper status points are fire equipment (got ' + r.category + ')');
+r = run('other', 'Damper Panel 2', ['CD1 Damper Status', 'CD2 Damper Status']);
+check(r.category === 'damper' && r.rule === 'own-control-damper', 'control damper status contacts are a damper row (got ' + r.category + ')');
+r = run('other', 'Panel 3', ['SD-1 Smoke Damper Status', 'Supply Fan Status']);
+check(r.category !== 'fire', 'near miss: a smoke damper beside a fan is not a fire row by rule (got ' + r.category + ')');
+
+// ---- 5: label rules ----
+check(sandbox.emPointPanelInfo('kVAR Reactive Power', 'power', '12.5').label === 'Reactive Power', 'label rule: kVAR Reactive Power is Reactive Power');
+check(sandbox.emPointPanelInfo('Minimum Outside Air Damper', 'ahu', '20').label === 'Minimum Outside Air Damper Position', 'label rule: Minimum Outside Air Damper is a position');
+
+// ---- 6: stale column copies ----
+const staleRow = {
+  id: 'row-1',
+  building: 'Test Building',
+  category: 'ahu',
+  equipName: 'AHU-1',
+  pointsRaw: { 'Supply Air Temperature': '54.93', 'Duct Static Pressure': '0.8' },
+  points: { 'Supply Air Temperature': '54.93', 'Duct Static Pressure': '0.8', airSourceSupplyTemp: '0.8', supplyAirTemp: '54.93' },
+};
+const real = sandbox.emRealPointValues(staleRow);
+check(JSON.stringify(Object.keys(real)) === JSON.stringify(['Supply Air Temperature', 'Duct Static Pressure']), 'emRealPointValues leaves out the keys of points that are no real point');
+check(Object.keys(staleRow.points).length === 4, 'the stored row does not change');
+const normalized = sandbox.emGetNormalizedPoints(staleRow);
+check(normalized.supplyAirTemp === '54.93' && normalized.airSourceSupplyTemp === undefined, 'the column values come from the real points (supply air 54.93, no stale 0.8 in the air source column)');
+const oldRow = { id: 'row-2', category: 'ahu', equipName: 'AHU-2', points: { 'Supply Air Temperature': '55', supplyAirTemp: '55' } };
+check(sandbox.emRealPointValues(oldRow) === oldRow.points, 'a row without pointsRaw keeps its points');
+const foldedRow = { id: 'row-2b', category: 'hwp', equipName: 'Plant', pointsRaw: {}, points: { 'Hot Water Supply Temperature': '150' } };
+check(sandbox.emRealPointValues(foldedRow) === foldedRow.points, 'a row with an empty pointsRaw (merged older rows, plant folding) keeps its points');
+
+// ---- 7: rhc is not scored ----
+const comp = sandbox.emComputeCompliance({ id: 'row-3', building: 'Test Building', category: 'rhc', equipName: 'RHC-1', pointsRaw: { 'Zone Temp': '70', 'Heating Valve': '20', 'Supply Temperature': '90' }, points: {} }, {}, []);
+check(comp.totalRequired === 0 && (comp.missingPoints || []).length === 0, 'a reheat coil has no required ASHRAE 36 point and no missing point (required ' + comp.totalRequired + ')');
+check(sandbox.EM_POINT_CATEGORIES.rhc.every((def) => def.nonAshrae === true && def.required === false), 'every rhc point category is nonAshrae and not required');
+const reportText = fs.readFileSync(path.join(REPO, 'app/report-engine.js'), 'utf8');
+const auditable = /var A36_AUDITABLE_CATS = \[([^\]]*)\]/.exec(reportText);
+check(!!auditable && !/'rhc'|'damper'/.test(auditable[1]), 'rhc and damper are not in A36_AUDITABLE_CATS');
+
+// ---- 8: round 2 (2026-12-29): the type rules of the Manager decisions. Names and points are synthetic. ----
+const N = (nm) => sandbox.emParseEquipBaseName(nm);
+const own = (nm, names, provisional) => sandbox.emOwnProgramType(nm, names, provisional);
+check(N('Pit 2 Sump Pump') === 'plumbing' && N('Elevator Sump') === 'plumbing', 'name table: a sump is plumbing');
+check(N('Pit Leak Detector Sump') !== 'plumbing', 'near miss: a leak detector of a pit is not plumbing');
+check(N('Fire Pump Monitoring') === 'fire' && N('Server Room Fire System Monitor') === 'fire', 'name table: a fire pump or fire system monitor is fire');
+check(N('Alarm Horn') === 'lifesafety' && N('Emergency Shutdown') === 'lifesafety', 'name table: an alarm horn and an emergency shutdown are life safety');
+check(N('Energy Dashboard') === 'monitoring' && N('Test Page') === 'monitoring' && N('Wing 3 CO2 Monitoring') === 'monitoring', 'name table: energy dashboard, test page and CO2 monitoring are monitoring');
+check(N('Building Pressure Control') === 'damper', 'name table: building pressure control is a damper');
+check(own('Pit 2 Sump Pump', ['Pump Status'], 'ahu').category === 'plumbing', 'the point pass reads the same name table (sump)');
+check(N('Relief Damper 1') === 'damper' && N('Smoke Damper 1') === 'fire', 'a relief damper is a damper; a smoke damper is fire');
+check(N('EUH-3') === 'heater' && N('GUH-2') === 'heater' && N('Baseboard Heaters 4') === 'heater', 'unit heater tags and baseboard heaters are heaters');
+check(N('Fume Hood FEF-1') === 'ef' && N('Kitchen Hood Monitoring') === 'ef' && N('Paint Booth') === 'ef' && N('KEF-2') === 'ef', 'hoods, booths and letter-EF tags are exhaust fans');
+check(N('Reheat Class 2') === 'rhc', 'the word reheat gives rhc');
+check(N('HVU-4') === 'ahu' && N('OAU-1') === 'doas' && N('Outdoor Air Unit 2') === 'doas', 'HVU is an air handler; OAU and outdoor air unit are dedicated outdoor air');
+check(N('Hot Water DP') === 'hwp', 'a hot water DP is a hot water loop');
+check(N('Wing A Reheat Coil 2') === 'rhc' && N('VAV-12') === 'vav', 'near miss: reheat coil and VAV tags keep their type');
+
+r = own('Lab 5', ['Face Velocity', 'Sash Position', 'Zone Airflow', 'Supply Valve'], 'vav');
+check(r && r.category === 'zone' && r.rule === 'own-lab-zone', 'face velocity + sash + zone airflow is a lab zone');
+check(!own('Zone 5', ['Zone Airflow', 'Supply Valve', 'Zone Temp'], 'vav') || own('Zone 5', ['Zone Airflow', 'Supply Valve', 'Zone Temp'], 'vav').category !== 'zone', 'near miss: no face velocity and sash, no lab zone');
+r = own('Unit 1', ['Supply Fan Control', 'Supply Air Temperature', 'Zone Temp', 'Ventilation Enable'], 'other');
+check(r && r.category === 'ahu' && r.subtype === 'sz' && r.rule === 'own-ventilation-unit', 'supply fan control + supply air + zone temperature + ventilation enable is a single zone air handler');
+check(!own('Unit 1', ['Supply Fan Control', 'Supply Air Temperature', 'Zone Temp'], 'other'), 'near miss: no ventilation enable, no ventilation unit');
+const COOLONLY = ['Cooling Stage 1', 'Cooling Stage 2', 'Supply Fan Enable', 'Zone Temp'];
+r = own('Room 9', COOLONLY, 'ahu');
+check(r && r.category === 'ac' && r.rule === 'own-cooling-only-unit', 'two cooling stages and a supply fan, nothing else, is a cooling only unit (ac)');
+check(!own('Room 9', COOLONLY.concat(['Heating Stage 1']), 'ahu') || own('Room 9', COOLONLY.concat(['Heating Stage 1']), 'ahu').category !== 'ac', 'near miss: a heating point means it is no cooling only unit');
+const WHEEL = ['Energy Recovery Wheel Enable', 'Supply Fan Speed', 'Exhaust Fan Speed', 'Supply Air Temperature'];
+r = own('Unit 12', WHEEL, 'ahu');
+check(r && r.category === 'erv' && r.rule === 'own-energy-recovery-unit', 'wheel + supply fan + exhaust fan, no zone points, is an energy recovery unit');
+check(!own('Unit 12', WHEEL.concat(['Zone Temp']), 'ahu') || own('Unit 12', WHEEL.concat(['Zone Temp']), 'ahu').category !== 'erv', 'near miss: a zone temperature means it serves a zone, not an energy recovery unit');
+r = own('Loop 1', ['Tower 1 Fan Speed', 'Run Tower System', 'Leaving Tower Temperature'], 'other');
+check(r && r.category === 'ct' && r.rule === 'own-tower-loop', 'tower fan + run tower system, no chiller or pump, is a tower loop (ct)');
+check(!own('Loop 1', ['Tower 1 Fan Speed', 'Run Tower System', 'Chiller 1 Status'], 'other'), 'near miss: a chiller point means it is no tower loop');
+
+// ---- 9: subtypes and labels ----
+const sub = sandbox.emOtherSubtype;
+check(sub('ef', 'Stair 2 Pressurization Fan', ['Fan Status']) === 'pressurization' && sub('ef', 'SPF-3', ['Fan Status']) === 'pressurization', 'an ef named pressurization or SPF-n gets the subtype pressurization');
+check(sub('ef', 'Unit', ['Pressurization Fan Status']) === 'pressurization', 'an ef with a pressurization fan point gets the subtype pressurization');
+check(sub('ef', 'EF-3', ['Fan Status']) === '', 'near miss: a plain exhaust fan has no subtype');
+check(sandbox.emFormatEquipTypeLabel({ category: 'ef', subtype: 'pressurization' }) === 'Pressurization Fan', 'the label of a pressurization fan is Pressurization Fan, not Exhaust Fan');
+check(sandbox.emFormatEquipTypeLabel({ category: 'ef', subtype: '' }) === 'Exhaust Fan', 'the label of a plain ef is Exhaust Fan');
+check(sub('ddvav', 'Zone 3-1', ['Zone Temp', 'Damper Position']) === 'zonedamper', 'a dual duct zone without an airflow point is a zone damper');
+check(sub('ddvav', 'Zone 3-1', ['Zone Temp', 'Air Flow']) === '' && sub('ddvav', 'Zone 3-1', ['Zone Temp', 'Flow Control Setpoint']) === '', 'near miss: an airflow point keeps the dual duct VAV label');
+check(sub('ddvav', 'Zone 3-1', ['Zone Temp', 'Diagnostic: Air Flow Sensor Fail']) === 'zonedamper', 'a diagnostic airflow text is no airflow point');
+check(sandbox.emFormatEquipTypeLabel({ category: 'ddvav', subtype: 'zonedamper' }) === 'Dual Duct Zone Damper' && /Dual Duct/.test(sandbox.emFormatEquipTypeLabel({ category: 'ddvav', subtype: '' })) && !/Zone Damper/.test(sandbox.emFormatEquipTypeLabel({ category: 'ddvav', subtype: '' })), 'the dual duct label follows the subtype');
+
+// ---- 10: labels: Command only where the program block is an output ----
+const lab = (name, cat, val) => sandbox.emPointPanelInfo(name, cat, val || '1').label;
+check(lab('Relief Damper', 'ahu', 'Closed') === 'Relief Damper Command' && lab('Relief Damper', 'ahu', '4.0 V') === 'Relief Damper Position', 'output name "Relief Damper" with an on/off value is a Command; an analog value stays a position');
+check(lab('Zone Damper', 'zone', 'Closed') === 'Zone Damper Command', 'output name "Zone Damper" is a Command');
+check(lab('Boiler 1 Isolation Valve', 'hwp', 'Open') === 'Hot Water Isolation Valve Command', 'output name "Boiler 1 Isolation Valve" is a Command');
+check(lab('Occupancy Command ANO', 'zone', '1.0') === 'Occupancy Command', 'an ANO output named Command is a Command');
+check(lab('Occupancy Mode ANI', 'rtu') !== 'Occupancy Command' && !/Command/.test(lab('Occupancy Mode ANI', 'rtu')), 'guard: the same name with the input suffix ANI stays a status');
+check(!/Command/.test(lab('Occupancy Mode MSV', 'rtu')), 'guard: the same name with the suffix MSV stays a status');
+check(lab('Fan Speed Feedback', 'fcu', 'Low') === 'Supply Fan Speed Feedback', 'a fan coil "Fan Speed Feedback" is a Supply Fan Speed Feedback');
+check(lab('Heating Valve Feedback', 'heater', '0.0 V') === 'Heating Valve Position Feedback' && lab('Heating Valve', 'heater', '0.0 V') !== lab('Heating Valve Feedback', 'heater', '0.0 V'), 'a heating valve and its feedback do not share one label');
+check(lab('Heating Water System South Bypass Valve Feedback', 'hwp') === 'Hot Water Bypass Valve Position Feedback', 'a bypass valve feedback has the feedback label');
+check(lab('CP Low Limit Run', 'ahu') === 'Chilled Water Pump Low Limit Run Status', 'CP Low Limit Run is a chilled water pump low limit run status');
+check(lab('HP Low Limit Run', 'ahu') === 'Low Limit Run Status / State', 'near miss: HP Low Limit Run is not changed (not proven)');
+
+// ---- 11: the Manager decision text: no sentence says that the owner decided about reheat coils ----
+const matrixText = fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'), 'utf8');
+check(!/Matt[^\n]{0,60}(?:reheat|rhc)|(?:reheat|rhc)[^\n]{0,60}Matt/i.test(matrixText), 'no comment in equipment-matrix.js credits the owner with the reheat coil scoring decision');
+check(/Manager decision 2026-12-29: a constant volume coil has no Guideline 36 sequence/.test(matrixText), 'the reheat coil comment says it is a Manager decision and why');
+
+console.log('\n' + passed + ' passed, ' + failed + ' failed');
+process.exit(failed ? 1 : 0);

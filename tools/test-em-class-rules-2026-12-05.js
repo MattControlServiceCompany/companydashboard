@@ -66,7 +66,8 @@ check(r.category === 'ahu' && r.subtype === 'mtz' && r.rule === 'R1', 'R1: hot +
 r = run('other', 'Unit 7', DECK);
 check(r.category === 'ahu' && r.subtype === 'mtz', 'R1: a row typed other is also typed ahu / mtz');
 r = run('ahu', 'AHU-1', DECK);
-check(r.category === 'ahu' && r.subtype === 'mtz' && r.rule === '13', 'R1 near miss: a sibling typed ahu by name keeps the rule 13 result (same ahu / mtz) (got rule ' + r.rule + ')');
+// 2026-12-29: the own points of the unit (air-unit) type it before rule 13 is reached; the type stays the same (ahu / mtz).
+check(r.category === 'ahu' && r.subtype === 'mtz' && (r.rule === '13' || r.rule === 'air-unit'), 'R1 near miss: a sibling typed ahu by name keeps the same ahu / mtz result (got rule ' + r.rule + ')');
 r = run('monitoring', 'ASU-2', DECK.concat(['Zone Damper Position']));
 check(r.rule !== 'R1' && r.category !== 'ahu', 'R1 near miss: a zone damper point stops R1 (got ' + r.category + ', ' + r.rule + ')');
 r = run('monitoring', 'ASU-2', DECK.filter((p) => !/Supply Fan/.test(p)));

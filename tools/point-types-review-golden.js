@@ -2,6 +2,9 @@
    not = the type the reviewer called wrong or vague (must no longer be returned); has = words the correct type must contain; expect = an exact type
    (Matt's decision, or a pair the reviewer judged right once the owner confirmed it); unmapped = a made-up name must stay untyped.
    keep = the reviewer's complaint is disputed; the current type stays and the note says why. Run: node tools/test-point-types-golden.js */
+/* Update 2026-12-29 (backlog b1ef7486, Manager decision): 8 expectations changed to the labels the site now gives. "Heating Valve / close" is the close output of a floating motor
+   block (bfmx1 in every unit of the full WebCTRL backup) and stays a command; "CP Low Limit Run" names its pump (Chilled Water Pump Low Limit Run Status); "Heat Source Mode" reads Mode;
+   "Cooling Valve Capacity" and "nvo BRG State 1" now say what the point is. */
 module.exports = [
   {"cat":"ahu","name":"AHU-2 - Heating Enabled","value":"Off","not":["Command / Control Output"],"src":"review2 sample","cls":"V"},
   {"cat":"ahu","name":"Air Source Zone Airflow","value":"14438.7","not":["Discharge Airflow"],"expect":"Zone Airflow","src":"review2 sample","cls":"V"},
@@ -10,13 +13,13 @@ module.exports = [
   {"cat":"ahu","name":"Control","value":"On","expect":"Control Status / State","keep":"unclear: the name says only \"Control\"","src":"review2 reviewed list","cls":"V"},
   {"cat":"ahu","name":"Control Mode ANI","value":"6.0","not":["Building Management System Configuration / Supervisor"],"src":"review2 sample","cls":"V"},
   {"cat":"ahu","name":"Cooling Integration Setpoint","value":"57.0","not":["Zone Cooling Setpoint"],"src":"review2 sample","cls":"U"},
-  {"cat":"ahu","name":"Cooling Valve Capacity GPM","value":"123.0","not":["Cooling Coil Valve"],"expect":"Cooling Valve Flow","src":"review2 sample","cls":"V"},
-  {"cat":"ahu","name":"CP Low Limit Run","value":"Off","expect":"Freeze Protection Status","keep":"audit key freeze protection status on an ahu","src":"review2 sample","cls":"U"},
+  {"cat":"ahu","name":"Cooling Valve Capacity GPM","value":"123.0","not":["Cooling Coil Valve"],"expect":"Cooling Valve Capacity","src":"review2 sample","cls":"V"},
+  {"cat":"ahu","name":"CP Low Limit Run","value":"Off","expect":"Chilled Water Pump Low Limit Run Status","keep":"audit key freeze protection status on an ahu","src":"review2 sample","cls":"U"},
   {"cat":"ahu","name":"Damper Control","value":"Shut","not":["Zone Damper Position"],"src":"review2 reviewed list","cls":"V"},
   {"cat":"ahu","name":"ERU Network Control","value":"On","not":["Building Management System Configuration / Supervisor"],"src":"review2 sample","cls":"V"},
   {"cat":"ahu","name":"Exhaust Air Damper","value":"2.0 V","expect":"Relief Damper","keep":"G36 relief damper IS the exhaust-air damper of an air handler; test 6.6 in test-point-alias-gaps keeps this name on the relief damper column; the 2.0 V value is the damper signal","src":"review2 sample","cls":"V"},
   {"cat":"ahu","name":"Exhaust Damper","value":"2.75 V","not":["Zone Damper Position"],"has":["Exhaust Damper"],"src":"review2 reviewed list","cls":"W"},
-  {"cat":"ahu","name":"Heat Source Mode","value":"?","not":["Air Handling Unit Source Mode / Variable Volume Terminal Signal"],"expect":"Heat Source Status","src":"review2 sample","cls":"W"},
+  {"cat":"ahu","name":"Heat Source Mode","value":"?","not":["Air Handling Unit Source Mode / Variable Volume Terminal Signal"],"expect":"Heat Source Mode","src":"review2 sample","cls":"W"},
   {"cat":"ahu","name":"Heating Air Temperature","value":"64.875 F","not":["Air Handling Unit Air Temperature Alarms"],"src":"review2 sample","cls":"V"},
   {"cat":"ahu","name":"HPSafety","value":"Normal","not":["Freeze Protection Status / State"],"has":["High Pressure"],"src":"review2 latent reviewed-list entry","cls":"W"},
   {"cat":"ahu","name":"Indoor RH Setpoint Low Limit Trend","value":"50.0 %rh","not":["Freeze Protection Status"],"src":"review2 sample","cls":"W"},
@@ -46,7 +49,7 @@ module.exports = [
   {"cat":"chwp","name":"EF-8 Damper","value":"On","not":["Zone Damper Position"],"has":["Exhaust Fan Damper"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"chwp","name":"Heat Exchanger 2 Clearing","value":"Off","not":["Chiller Plant / Master Control System"],"src":"review2 sample","cls":"V"},
   {"cat":"chwp","name":"Load Limit Stage","value":"0.0","not":["Chiller Capacity Limited Status / State"],"src":"review2 reviewed list","cls":"V"},
-  {"cat":"chwp","name":"nvo BRG State 1","value":"0.0","not":["BACnet / Network Communication"],"expect":"BRG State Status / State","src":"review2 sample","cls":"U"},
+  {"cat":"chwp","name":"nvo BRG State 1","value":"0.0","not":["BACnet / Network Communication"],"expect":"Bearing State","src":"review2 sample","cls":"U"},
   {"cat":"chwp","name":"Oil Return Solenoid","value":"On","not":["Chemical Treatment Pump Status / State"],"has":["Solenoid"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"chwp","name":"Plant Running","value":"On","not":["Controls Ready Status / State"],"src":"review2 reviewed list","cls":"V"},
   {"cat":"chwp","name":"Pressure Request #2","value":"0.0","not":["Variable Volume Terminal Zone Coordination"],"expect":"Pressure Request Status / State","src":"review2 sample","cls":"W"},
@@ -81,7 +84,7 @@ module.exports = [
   {"cat":"fcu","name":"EF-10 Damper","value":"Off","not":["Zone Damper Position"],"has":["Exhaust Fan Damper"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"fcu","name":"EF-9 Damper","value":"Off","not":["Zone Damper Position"],"has":["Exhaust Fan Damper"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"fcu","name":"Fan Speed Select","value":"Auto","not":["Fan Status"],"src":"review2 sample","cls":"V"},
-  {"cat":"fcu","name":"Heating Valve / close","value":null,"not":["Heating Valve Position"],"expect":"Heating Valve Command","src":"review2 reviewed list","cls":"V"},
+  {"cat":"fcu","name":"Heating Valve / close","value":null,"not":["Heating Valve Position"],"expect":"Heating Valve Close Command","src":"review2 reviewed list","cls":"V"},
   {"cat":"fcu","name":"IU Error Code","value":"Off","not":["Emergency Stop Alarm / Fault Flag"],"has":["Error Code"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"fcu","name":"OA Intake Damper","value":"Off","not":["Zone Damper Position"],"has":["Outdoor Air"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"fcu","name":"Return Over Temperature","value":"Off","not":["Fan Coil Unit Return Air Temperature (Monitor)"],"src":"review2 sample","cls":"V"},
@@ -93,7 +96,7 @@ module.exports = [
   {"cat":"fire","name":"SF-2 Fan Status","value":"On","not":["Status / Feedback"],"src":"review2 sample","cls":"V"},
   {"cat":"fire","name":"Transfer Air Damper","value":"99.3 %","not":["Zone Damper Position"],"src":"review2 reviewed list","cls":"V"},
   {"cat":"fpb","name":"Fan Status","value":"Off","not":["Air Handling Unit Supply Fan Status"],"expect":"Terminal Fan Status","src":"review2 sample","cls":"V"},
-  {"cat":"fpb","name":"Heating Valve / close","value":null,"not":["Heating Valve Position"],"expect":"Heating Valve Command","src":"review2 reviewed list","cls":"V"},
+  {"cat":"fpb","name":"Heating Valve / close","value":null,"not":["Heating Valve Position"],"expect":"Heating Valve Close Command","src":"review2 reviewed list","cls":"V"},
   {"cat":"fpb","name":"Virtual Zone Override Time","value":"?","not":["Schedule / Occupancy"],"src":"review2 sample","cls":"V"},
   {"cat":"heater","name":"OA Intake Damper","value":"Closed","not":["Zone Damper Position"],"has":["Outdoor Air"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"heater","name":"Overide","value":"0.0","not":["Unit Heater Door / Occupancy Interlock"],"expect":"Override Status / State","src":"review2 sample","cls":"W"},
@@ -192,7 +195,7 @@ module.exports = [
   {"cat":"power","name":"SystemPower","value":"12.0","not":["Pump Power"],"has":["Power"],"src":"review2 latent reviewed-list entry","cls":"W"},
   {"cat":"power","name":"Valid Test Point","value":"1600.0","not":["Boiler Valid Test Point"],"has":["Generic Test"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"rtu","name":"Building Static PID / PID out","value":"0.0 %","not":["Building Static Pressure"],"expect":"Building Static Pressure PID Output","src":"review2 sample","cls":"V"},
-  {"cat":"rtu","name":"Heat Source Mode","value":"2.0","not":["Air Handling Unit Source Mode / Variable Volume Terminal Signal"],"expect":"Heat Source Status","src":"review2 sample","cls":"V"},
+  {"cat":"rtu","name":"Heat Source Mode","value":"2.0","not":["Air Handling Unit Source Mode / Variable Volume Terminal Signal"],"expect":"Heat Source Mode","src":"review2 sample","cls":"V"},
   {"cat":"rtu","name":"Heat Source Supply","value":"130.0","not":["Heat Source Supply/Return/Comm Lost"],"expect":"Heat Source Supply Temperature","src":"review2 sample","cls":"W"},
   {"cat":"rtu","name":"Heat Source Supply","value":"95.0","not":["Heat Source Supply/Return/Comm Lost"],"expect":"Heat Source Supply Temperature","src":"review2 worst 10 / owner","cls":"W"},
   {"cat":"rtu","name":"Local Override Initiated","value":"Normal","not":["Control Status / State"],"src":"review2 reviewed list","cls":"V"},
@@ -203,7 +206,7 @@ module.exports = [
   {"cat":"rtu","name":"Supply Fan VFD Speed","value":"59.8 %","expect":"Supply Fan Speed Command","keep":"documented rule 1b in test-point-map-faults: a VFD speed with no feedback word is the speed command (same key sfSpeedCmd on ahu and rtu; only the display label of the ahu column differs)","src":"review2 sample","cls":"V"},
   {"cat":"sensor","name":"Secondary Humidity Sensor","value":"76.0","not":["Environmental Monitoring"],"src":"review2 sample","cls":"V"},
   {"cat":"vav","name":"Cooling Source Mode","value":"Occupied","not":["Cooling Status / State"],"src":"review2 sample","cls":"V"},
-  {"cat":"vav","name":"Heating Valve / close","value":null,"not":["Heating Valve Position"],"expect":"Heating Valve Command","src":"review2 reviewed list","cls":"V"},
+  {"cat":"vav","name":"Heating Valve / close","value":null,"not":["Heating Valve Position"],"expect":"Heating Valve Close Command","src":"review2 reviewed list","cls":"V"},
   {"cat":"vav","name":"High Supply Air Temperature","value":"Normal","not":["Zone Temperature Alarm / Fault Flag"],"expect":"Supply Air Temperature Alarm / Fault Flag","src":"review2 worst 10 / owner","cls":"W"},
   {"cat":"vav","name":"Low Supply Air Temperature","value":"Normal","not":["Zone Temperature Alarm / Fault Flag"],"expect":"Supply Air Temperature Alarm / Fault Flag","src":"review2 worst 10 / owner","cls":"W"},
   {"cat":"vav","name":"Radiant Heat Override Button","value":"Off","not":["Zone Heating Setpoint"],"has":["Override"],"src":"review2 sample","cls":"W"},

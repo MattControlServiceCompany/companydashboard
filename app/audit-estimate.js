@@ -56,6 +56,7 @@ var AUDIT_EST_CATEGORIES = [
   'mau',
   'erv',
   'fcu',
+  'rhc',
   'zone',
   'furnace',
   'heater',
@@ -83,6 +84,7 @@ var AUDIT_EST_CAT_LABELS = {
   ct: 'Cooling Tower',
   doas: 'Dedicated Outdoor Air System',
   fcu: 'Fan Coil Unit',
+  rhc: 'Reheat Coil',
   zone: 'Zone Terminal',
   furnace: 'Furnace',
   heater: 'Unit Heater',
@@ -121,6 +123,7 @@ var AUDIT_EST_HOURS_PER_EQUIP_DEFAULT = {
   ct: 2.0, // estimate — central plant equipment
   ddvav: 1.5, // estimate — dual-duct terminal, more complex than a single-duct VAV
   zone: 1.0, // estimate — similar scale to a VAV terminal
+  rhc: 1.0, // estimate — a heating coil and its valve in the duct of one zone, no damper and no fan
   furnace: 2.1, // estimate — matched to Unit Heater (same class of single-zone heating equipment)
   ef: 0.5, // estimate — simple equipment
   // Categories added 2026-10-11 (count every piece of equipment) have no sheet row. Each takes
@@ -333,7 +336,7 @@ function auditEstGetEquipmentSummary(projId) {
     // Audit-only unit rule (emAuditUnitCategory, app/equipment-matrix.js, next to emPointOrMeterKind):
     // a monitor / detector / water-meter row is not a unit; heating and plant rows are counted.
     cat = emAuditUnitCategory(r.equipName || r.equipType || r.name, cat);
-    var pts = r.points ? Object.keys(r.points).length : 0;
+    var pts = Object.keys(emRealPointValues(r)).length;
     allBuildings[bName] = true; // every project building, also ones with no auditable equipment
     if (AUDIT_EST_CATEGORIES.indexOf(cat) !== -1) {
       // Only a building with an auditable category is priced (same set the proposal lists).

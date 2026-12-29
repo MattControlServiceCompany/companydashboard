@@ -45,7 +45,7 @@ var AUDIT_COV_ITEMS = {
 };
 
 // Category -> what we need.
-var AUDIT_COV_ZONE = { vav: 1, fpb: 1, ddvav: 1, zone: 1, fcu: 1, vrf: 1, ac: 1 };
+var AUDIT_COV_ZONE = { vav: 1, fpb: 1, ddvav: 1, zone: 1, fcu: 1, rhc: 1, vrf: 1, ac: 1 };
 var AUDIT_COV_AIR = {
   ahu: ['econ', 'co2', 'mode'],
   rtu: ['econ', 'co2', 'mode'],

@@ -176,6 +176,7 @@ add('Bldg C', 'lighting', 4);
 ctx.emLoadMatrix = () => ({ rows });
 ctx.emIsPhantomRow = () => false;
 ctx.emAuditUnitCategory = require('./lib/em-point-kind.js');
+ctx.emRealPointValues = require('./lib/em-point-kind.js').realPointValues;
 ctx.emGetNormalizedPoints = (r) => r.points;
 let b = run(ctx, "auditEstComputeBreakdown(1,'bas')");
 check('audit priced building count = 2 (not 3)', b.buildingCount === 2 && b.buildingList.length === 2, b.buildingCount);
