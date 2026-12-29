@@ -123,9 +123,9 @@ function makeBuildingViewer(stage, scene, options) {
       quad(b, owner, low0[i], low0[j], top0[j], top0[i], [ni, nj, nj, ni]); triangle(b, owner, cap, top0[i], top0[j]); triangle(b, owner, axis, low0[j], low0[i]);
     }
   };
-  const ball = (layerName, materialKey, owner, center, radius, flatten) => {
+  const ball = (layerName, materialKey, owner, center, radius, flatten, smooth) => {
     const g = new T.IcosahedronGeometry(1, 2), p = g.attributes.position, b = bucket(layerName, materialKey), points = [];
-    for (let i = 0; i < p.count; i++) { const n = new T.Vector3(p.getX(i), p.getY(i), p.getZ(i)); const bump = 1 + .13 * Math.sin(n.x * 7 + center.x) * Math.cos(n.y * 6 + n.z * 5 + center.z); points.push([center.clone().add(new T.Vector3(n.x * radius * bump, n.y * radius * bump * (flatten || 1), n.z * radius * bump)), n]); }
+    for (let i = 0; i < p.count; i++) { const n = new T.Vector3(p.getX(i), p.getY(i), p.getZ(i)); const bump = smooth ? 1 : 1 + .13 * Math.sin(n.x * 7 + center.x) * Math.cos(n.y * 6 + n.z * 5 + center.z); points.push([center.clone().add(new T.Vector3(n.x * radius * bump, n.y * radius * bump * (flatten || 1), n.z * radius * bump)), n]); }
     for (let i = 0; i < points.length; i += 3) triangle(b, owner, points[i][0], points[i + 1][0], points[i + 2][0], [points[i][1], points[i + 1][1], points[i + 2][1]]);
   };
   // a duct or a pipe: one cross section moved along a path, with mitred corners
@@ -214,17 +214,17 @@ function makeBuildingViewer(stage, scene, options) {
   const inside = (p, polygon) => { let hit = false; for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) { const a = polygon[i], b = polygon[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) hit = !hit; } return hit; };
   const holesIn = polygon => monitorHoles.filter(h => h.every(p => inside(p, polygon)));
   list(architecture, 'rooms').forEach((r, i) => { const owner = item((r.name + ' ' + (r.number || '')).trim(), [Math.round(Math.abs(area(r.polygon))).toLocaleString('en-US') + ' ft²', r.floor_finish && 'Floor: ' + r.floor_finish], { room: i }); flat('floor', finishKey(r.floor_finish, r.floor_color || '#b9b4aa', 'carpet'), owner, r.polygon, .02, true); });
-  const outline = architecture.roof && architecture.roof.deck_polygon;
-  if (outline) slab('floor', 'concrete|#c9c6bf', 'concrete|#bdbab3', item('Floor slab'), scene.outside_line || outline, -.6, 0);
+  const roofs = list(architecture, 'roofs');
+  slab('floor', 'concrete|#c9c6bf', 'concrete|#bdbab3', item('Floor slab'), scene.outside_line, -.6, 0);
   list(architecture, 'ceilings').forEach(c => { const owner = item('Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (!/open/.test(c.type)) flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft, false, c.holes || holesIn(c.polygon)); });
   list(architecture, 'columns').forEach(c => { const size = [].concat(c.size_ft || .67), owner = item('Column', [c.shape && c.shape[0].toUpperCase() + c.shape.slice(1), size.map(v => (v * 12).toFixed(0) + ' in.').join(' x ')]), f = frame(c.at, c.rotation_deg), a = size[0] / 2, b = (size[1] || size[0]) / 2; c.shape === 'round' ? round('walls', 'steel|#8c9094', owner, f, 0, 0, c.base_ft || 0, c.top_ft, a, a, 16) : box('walls', 'steel|#8c9094', owner, f, -a, a, -b, b, c.base_ft || 0, c.top_ft); });
-  if (architecture.roof) {
-    const r = architecture.roof, owner = item('Main roof', [Math.round(Math.abs(area(r.deck_polygon))).toLocaleString('en-US') + ' ft²', r.edge_finish && 'Edge: ' + r.edge_finish]), holes = holesIn(r.deck_polygon), edgeKey = finishKey(r.edge_finish, r.edge_color || '#6a6d6f', 'metal');
+  roofs.forEach(r => {
+    const owner = item(r.name || 'Main roof', [Math.round(Math.abs(area(r.deck_polygon))).toLocaleString('en-US') + ' ft²', r.edge_finish && 'Edge: ' + r.edge_finish]), holes = holesIn(r.deck_polygon), edgeKey = finishKey(r.edge_finish, r.edge_color || '#6a6d6f', 'metal');
     slab('roof', 'concrete|#cfccc4', 'concrete|#d6d3cb', owner, r.deck_polygon, r.underside_ft, r.surface_ft, holes);
     const pad = r.deck_polygon, wide = .35; pad.forEach((p, i) => { const q = pad[(i + 1) % pad.length], length = Math.hypot(q[0] - p[0], q[1] - p[1]), f = { origin: p, u: [(q[0] - p[0]) / length, (q[1] - p[1]) / length] }, inward = area(pad) > 0 ? 1 : -1; box('roof', edgeKey, owner, f, -.05, length + .05, Math.min(-.05 * inward, wide * inward), Math.max(-.05 * inward, wide * inward), r.underside_ft - .05, r.edge_top_ft); });
     list(r, 'areas').forEach(a => { const kind = /plant|green|sedum/.test(a.surface) ? 'planted' : /gravel|stone|ballast/.test(a.surface) ? 'gravel' : /paver|concrete/.test(a.surface) ? 'tile' : /metal/.test(a.surface) ? 'metal' : 'paint', o = item(kind === 'planted' ? 'Planted roof' : 'Roof: ' + a.surface, [Math.round(a.area_ft2 || Math.abs(area(a.polygon))).toLocaleString('en-US') + ' ft²']), z = (a.z_ft || r.surface_ft) + .03, holes = [...holesIn(a.polygon), ...(a.holes || [])]; flat('roof', kind + '|' + (a.color || { planted: '#9aa56a', gravel: '#c9c5bb', tile: '#b9b6ae', metal: '#8d9194', paint: '#d8d8d4' }[kind]), o, a.polygon, z, true, holes); if (z > r.surface_ft + .1) [a.polygon, ...(a.holes || [])].forEach(p => skirt('roof', 'steel|#8b8f92', o, p, r.surface_ft, z)); });
     list(r, 'drains').forEach(d => round('roof', 'steel|#55585b', item('Roof drain'), frame(d.at), 0, 0, r.surface_ft, r.surface_ft + .35, .5, .35, 12));
-  }
+  });
   list(architecture, 'monitors').forEach(m => {
     const openTop = !list(m, 'roof_faces').length, owner = item(openTop ? 'Roof screen ' + m.name : 'Roof monitor ' + m.name, [m.walls_finish && 'Walls: ' + m.walls_finish, openTop ? 'Open at the top, around the units on the roof' : 'Daylight from above the roof']), key = finishKey(m.walls_finish, m.color || '#8b8f92', 'metal'), roofVertices = m.roof_vertices, eave = p => { let best = null; roofVertices.forEach(v => { const d = Math.hypot(v[0] - p[0], v[1] - p[1]); if (!best || d < best[0] - .01 || (Math.abs(d - best[0]) <= .01 && v[2] < best[1])) best = [d, v[2]]; }); return best[1]; };
     const polygon = area(m.polygon) < 0 ? [...m.polygon].reverse() : m.polygon, reversed = polygon !== m.polygon, count = polygon.length;
@@ -258,11 +258,14 @@ function makeBuildingViewer(stage, scene, options) {
     if (s.kind === 'tree') { const size = (s.size_ft && (s.size_ft[0] || s.size_ft)) || 16, f = frame(s.at), owner = item('Tree'), tall = size * .95; round('site', 'wood|#6d5643', owner, f, 0, 0, -.8, tall * .5, .45, .28, 8); const c = world([s.at[0], s.at[1], tall * .66]); ball('site', 'grass|#6f8f45', owner, c, size * .36, .9); ball('site', 'grass|#7d9b4f', owner, c.clone().add(new T.Vector3(size * .2, -size * .06, size * .1)), size * .26, .9); ball('site', 'grass|#648440', owner, c.clone().add(new T.Vector3(-size * .19, -size * .04, -size * .13)), size * .27, .9); return; }
     if (!s.polygon || s.polygon.length < 3) return;
     const key = { lawn: 'grass|#7d8f56', 'planting bed': 'planted|#8d9660', drive: 'asphalt|#7b7c7d', parking: 'asphalt|#7b7c7d', sidewalk: 'concrete|#d5d2ca', patio: 'concrete|#cbc7bd', curb: 'concrete|#c4c1b9', 'parking stripe': 'paint|#f4f4f0' }[s.kind] || 'concrete|#d5d2ca';
-    const owner = item(s.kind[0].toUpperCase() + s.kind.slice(1)), z = siteLift[s.kind] == null ? -.6 : siteLift[s.kind];
+    const owner = item(s.kind[0].toUpperCase() + s.kind.slice(1)), z = s.level_ft != null ? s.level_ft : siteLift[s.kind] == null ? -.6 : siteLift[s.kind];
     flat('site', key, owner, s.polygon, z, true); if (/sidewalk|patio|curb/.test(s.kind)) skirt('site', key, owner, s.polygon, -.85, z);
   });
   list(architecture, 'exterior').forEach(e => {
     const owner = item(e.kind[0].toUpperCase() + e.kind.slice(1), [e.material && 'Material: ' + e.material]), key = finishKey(e.material, e.color || '#8d9194', 'metal'), polygon = e.polygon || (Array.isArray(e.vertices) ? e.vertices.map(v => [v[0], v[1]]) : null), z = e.z_ft || 0, h = e.height_ft || .5;
+    if (e.at && /bollard/.test(e.kind) && e.size_ft && e.size_ft[0] > 1.5) { ball('walls', key, owner, world([e.at[0], e.at[1], z + e.size_ft[2] / 2]), e.size_ft[0] / 2, 1, true); return; }
+    if (e.at && /light pole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + e.size_ft[2]; round('walls', key, owner, f, 0, 0, z, top, .28, .2, 10); box('walls', key, owner, f, -.2, 2.2, -.35, .35, top - .1, top + .25); return; }
+    if (e.at && /bike rack/.test(e.kind)) { const a = e.size_ft[0] / 2, up = e.size_ft[2], turn = (e.rotation_deg || 0) * Math.PI / 180, at = (x, h2) => [e.at[0] + x * Math.cos(turn), e.at[1] + x * Math.sin(turn), z + h2]; sweep('walls', key, owner, [at(-a, 0), at(-a, up * .7), at(-a * .7, up), at(a * .7, up), at(a, up * .7), at(a, 0)], .2, .2, 8); return; }
     if (e.path) sweep('walls', key, owner, e.path, e.width_ft || .2, h); else if (polygon && polygon.length > 2) slab('walls', key, key, owner, polygon, z, z + h); else if (e.at && e.size_ft) box('walls', key, owner, frame(e.at, e.rotation_deg), -e.size_ft[0] / 2, e.size_ft[0] / 2, -e.size_ft[1] / 2, e.size_ft[1] / 2, z, z + (e.size_ft[2] || h));
   });
 
@@ -447,8 +450,8 @@ function makeBuildingViewer(stage, scene, options) {
   }
   const shots = { outside: { turn: phone ? -.3 : -.65, tilt: .2, distance: buildingSize * 1.35, target: new T.Vector3(0, 6, 0) }, open: { turn: -.35, tilt: .95, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) }, hvac: { turn: -.45, tilt: .72, distance: buildingSize * 1.35, target: new T.Vector3(0, 8, 0) }, lights: { turn: -.35, tilt: .85, distance: buildingSize * 1.4, target: new T.Vector3(0, 4, 0) }, temperatures: { turn: -.35, tilt: 1, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) } };
   // the distance and the middle of the view so that the building fills the picture, from any side and on any screen
-  const roofHeight = (architecture.roof && architecture.roof.edge_top_ft) || 12;
-  const framePoints = [...((architecture.roof && architecture.roof.deck_polygon) || scene.outside_line).flatMap(p => [world([p[0], p[1], 0]), world([p[0], p[1], roofHeight])]), ...list(architecture, 'monitors').flatMap(m => list(m, 'roof_vertices').map(world))];
+  const roofHeight = Math.min(...roofs.map(r => r.edge_top_ft), 30);
+  const framePoints = [...scene.outside_line.map(p => world([p[0], p[1], 0])), ...roofs.flatMap(r => r.deck_polygon.flatMap(p => [world([p[0], p[1], 0]), world([p[0], p[1], r.edge_top_ft])])), ...list(architecture, 'monitors').flatMap(m => list(m, 'roof_vertices').map(world))];
   const insidePoints = scene.outside_line.flatMap(p => [world([p[0], p[1], 0]), world([p[0], p[1], roofHeight * .8])]);
   function fillView(shot, points) {
     const goal = Object.assign({}, shot, { target: shot.target.clone() }), w = stage.clientWidth || 1, h = stage.clientHeight || 1, aspect = w / h, tall = Math.tan(lens * Math.PI / 360) * .92, wide = tall * aspect;
