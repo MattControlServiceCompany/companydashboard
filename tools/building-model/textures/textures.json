@@ -71,24 +71,10 @@
   "bumps": 1,
   "source": "ambientCG Gravel023 (CC0)"
  },
- "bark": {
-  "feet": [
-   3,
-   3
-  ],
-  "bumps": 1,
-  "source": "ambientCG Bark012 (CC0)"
- },
  "sky": {
   "sun_at": 0.4961,
   "sun_up_deg": 56.2,
   "source": "ambientCG DaySkyHDRI066B (CC0)"
- },
- "leaves": {
-  "source": "ambientCG LeafSet024 (CC0)"
- },
- "tuft": {
-  "source": "drawn by prepare_textures.py"
  },
  "level": 0.35
 }

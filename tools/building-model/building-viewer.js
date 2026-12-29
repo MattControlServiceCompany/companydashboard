@@ -94,10 +94,9 @@ function makeBuildingViewer(stage, scene, options) {
     triangle(b, owner, a, d, e, normals && [normals[0], normals[2], normals[3]], uvs && [uvs[0], uvs[2], uvs[3]]);
   };
   const area = polygon => polygon.reduce((sum, p, i) => { const q = polygon[(i + 1) % polygon.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
-  const grassAreas = [];                                                         // planted areas get long grass
   const flat = (layerName, materialKey, owner, polygon, z, facesUp, holes) => {
-    if (facesUp && materialKey.startsWith('planted')) grassAreas.push({ polygon, holes: holes || [], z, tall: layerName === 'roof' ? 1.3 : 1.7, group: layers[layerName].group });
     const outline = area(polygon) < 0 ? [...polygon].reverse() : polygon, inner = (holes || []).map(h => area(h) > 0 ? [...h].reverse() : h);
+    if (layerName === 'site' && facesUp) { const own = bucket(layerName, materialKey); own.flatLevel = Math.max(own.flatLevel == null ? -9 : own.flatLevel, z); }
     const vectors = p => p.map(q => new T.Vector2(q[0], q[1])), all = [...outline, ...inner.flat()].map(q => world([q[0], q[1], z])), b = bucket(layerName, materialKey);
     T.ShapeUtils.triangulateShape(vectors(outline), inner.map(vectors)).forEach(([i, j, k]) => facesUp ? triangle(b, owner, all[i], all[j], all[k]) : triangle(b, owner, all[i], all[k], all[j]));
   };
@@ -264,17 +263,20 @@ function makeBuildingViewer(stage, scene, options) {
   });
 
   // ---------- outside
-  const siteLift = { pavement: -.83, lawn: -.75, 'planting bed': -.7, drive: -.72, parking: -.72, sidewalk: -.6, patio: -.58, curb: -.55, 'parking stripe': -.66, 'sports field': -.74, track: -.73, playground: -.71 };
-  const around = scene.surroundings || {}, trees = [];
+  const siteLift = { pavement: -.83, lawn: -.75, 'planting bed': -.5, 'street edge': -.76, street: -.72, 'street line': -.68, drive: -.72, parking: -.72, sidewalk: -.6, patio: -.58, curb: -.55, 'parking stripe': -.66, 'field line': -.66, 'sports field': -.74, track: -.73, playground: -.71 };
+  const around = scene.surroundings || {}, trees = [], siteOwner = {};
+  const flatKey = { 'street edge': 'paint|#b9b6ac', street: 'paint|#5b5f63', 'street line': 'paint|#e3c552', sidewalk: 'paint|#c8c4ba', pavement: 'paint|#b4b0a6', 'sports field': 'paint|#6fa04c', track: 'paint|#b8624d', playground: 'paint|#b39a72', 'field line': 'paint|#f1f1ea' };
+  const reach = (around.area_margin_ft || 60) + 25, outlineX = scene.outside_line.map(p => p[0]), outlineY = scene.outside_line.map(p => p[1]), farOut = polygon => polygon.some(p => p[0] < Math.min(...outlineX) - reach || p[0] > Math.max(...outlineX) + reach || p[1] < Math.min(...outlineY) - reach || p[1] > Math.max(...outlineY) + reach);
   [...list(architecture, 'site'), ...list(around, 'site')].forEach(s => {
     if (s.kind === 'tree') { trees.push(s); return; }
-    if (!s.polygon || s.polygon.length < 3) return;
-    const key = { pavement: 'paving|#a9a59b', lawn: 'grass|' + (s.color || '#5f7038'), 'planting bed': 'planted|#6b6440', drive: 'asphalt|' + (s.color || '#6f7071'), parking: 'asphalt|' + (s.color || '#6a6b6c'), sidewalk: 'paving|#b9b5ab', patio: 'paving|#b5b1a7', curb: 'paving|#b3afa5', 'parking stripe': 'paint|' + (s.color || '#dcdcd6'), 'sports field': 'grass|#4f7038', track: 'asphalt|#7a4a3e', playground: 'gravel|#8d7a5f' }[s.kind] || 'paving|#b9b5ab';
-    const owner = item(s.kind[0].toUpperCase() + s.kind.slice(1)), z = s.level_ft != null ? s.level_ft : siteLift[s.kind] == null ? -.6 : siteLift[s.kind];
-    flat('site', key, owner, s.polygon, z, true); if (/sidewalk|patio|curb/.test(s.kind)) skirt('site', key, owner, s.polygon, -.85, z);
+    if (!s.polygon || s.polygon.length < 3 || farOut(s.polygon)) return;                    // only the area around the building
+    const key = flatKey[s.kind] || { lawn: 'grass|' + (s.color || '#5f7038'), 'planting bed': 'planted|#6b6440', drive: 'asphalt|' + (s.color || '#6f7071'), parking: 'asphalt|' + (s.color || '#6a6b6c'), patio: 'paving|#b5b1a7', curb: 'paving|#b3afa5', 'parking stripe': 'paint|' + (s.color || '#dcdcd6') }[s.kind] || 'paving|#b9b5ab';
+    const owner = siteOwner[s.kind] != null && flatKey[s.kind] ? siteOwner[s.kind] : (siteOwner[s.kind] = item(s.kind[0].toUpperCase() + s.kind.slice(1))), z = s.level_ft != null ? s.level_ft : siteLift[s.kind] == null ? -.6 : siteLift[s.kind];
+    flat('site', key + '|flat', owner, s.polygon, z, true, s.holes); if (/sidewalk|patio|curb|planting bed|street|pavement|drive|parking/.test(s.kind) && s.kind !== 'street line') skirt('site', key + '|flat', owner, s.polygon, -.95, z);
   });
   list(architecture, 'exterior').forEach(e => {
     const owner = item(e.kind[0].toUpperCase() + e.kind.slice(1), [e.material && 'Material: ' + e.material]), key = finishKey(e.material, e.color || '#8d9194', 'metal'), polygon = e.polygon || (Array.isArray(e.vertices) ? e.vertices.map(v => [v[0], v[1]]) : null), z = e.z_ft || 0, h = e.height_ft || .5;
+    if ((e.path && farOut(e.path)) || (polygon && farOut(polygon)) || (e.at && farOut([e.at]))) return;                  // only the area around the building
     if (e.at && /bollard/.test(e.kind) && e.size_ft && e.size_ft[0] > 1.5) { ball('site', key, owner, world([e.at[0], e.at[1], z - .65 + e.size_ft[2] / 2]), e.size_ft[0] / 2, 1, true); return; }
     if (e.at && /light pole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + e.size_ft[2]; round('site', key, owner, f, 0, 0, z - .8, top, .28, .2, 10); box('site', key, owner, f, -.2, 2.2, -.35, .35, top - .1, top + .25); return; }
     if (e.at && /flagpole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + ((e.size_ft && e.size_ft[2]) || 25); round('site', 'steel|#c9cdd0', owner, f, 0, 0, z, top, .2, .1, 10); ball('site', 'steel|#c9a94e', owner, world([e.at[0], e.at[1], top + .2]), .25, 1); return; }
@@ -407,7 +409,8 @@ function makeBuildingViewer(stage, scene, options) {
     light.prepare(mesh.material, { glass: isGlass, name: isGlass ? 'glass' : 'part', vary: big ? .3 : /^(brick|plank|panel|block)/.test(b.materialKey) ? .12 : 0, joints: b.materialKey.startsWith('paving') ? 5 : 0 }); if (/^(grass|planted|asphalt|gravel)/.test(b.materialKey)) mesh.material.envMapIntensity = .1;
     if (['walls', 'glazing', 'furniture', 'plumbing'].includes(b.layerName)) mesh.layers.enable(1);
     mesh.castShadow = !isGlass && !isLamp && b.layerName !== 'floor'; mesh.receiveShadow = !isGlass && !isLamp; if (isGlass) mesh.renderOrder = 3;
-    mesh.userData = { owner: b.owner, layerName: b.layerName, solidOpacity: mesh.material.opacity, isGlass, isLamp, color: mesh.material.color.clone() };
+    mesh.userData = { ground: b.flatLevel != null && b.materialKey.endsWith('|flat'), owner: b.owner, layerName: b.layerName, solidOpacity: mesh.material.opacity, isGlass, isLamp, color: mesh.material.color.clone() };
+    if (b.flatLevel != null && b.materialKey.endsWith('|flat')) { mesh.material.depthFunc = T.AlwaysDepth; mesh.renderOrder = -1.4 + (b.flatLevel + 1) * .2; mesh.castShadow = false; }      // ground shapes are drawn first, lowest first, each one over the last and writing its depth: no flicker far away, and everything above the ground hides them
     layers[b.layerName].group.add(mesh); pickable.push(mesh); b.position = b.normal = b.uv = null;
   });
   const zoneMaterials = zones.map(z => { const v = z.polygon, o = area(v) < 0 ? [...v].reverse() : v, g = new T.BufferGeometry().setFromPoints(T.ShapeUtils.triangulateShape(o.map(p => new T.Vector2(p[0], p[1])), []).flat().map(i => world([o[i][0], o[i][1], .12]))), m = new T.MeshBasicMaterial({ transparent: true, opacity: .85, side: T.DoubleSide, toneMapped: false }); g.computeVertexNormals(); layers.temperatures.group.add(new T.Mesh(g, m)); return m; });
@@ -418,7 +421,7 @@ function makeBuildingViewer(stage, scene, options) {
     return new T.Vector3(east, up, -north).normalize();
   };
   signs.forEach(([g, map]) => layers.roof.group.add(new T.Mesh(g, light.prepare(new T.MeshStandardMaterial({ map, alphaTest: .3, roughness: .5 }), { leaves: true, name: 'sign' }))));
-  const outdoors = makeBuildingOutdoors({ group: layers.site.group, world, light, textures: photos, aerial: around.aerial && Object.assign({ image: photos.images.aerial }, around.aerial), near: buildingSize * .5 + 260, trees, grassAreas, neighbors: list(around, 'neighbors'), phone });
+  const outdoors = makeBuildingOutdoors({ group: layers.site.group, world, light, outline: scene.outside_line, margin_ft: around.area_margin_ft, near: buildingSize * .5 + 260, trees, neighbors: list(around, 'neighbors'), phone });
   let time = [5, 14], currentView = 'outside';
   function applyLight() {
     const sun = sunDirection(time[0], time[1]), day = Math.max(0, Math.min(1, (sun.y + .08) / .25)), lamps = time[1] >= scene.light_hours[0] && time[1] < scene.light_hours[1];
@@ -439,7 +442,7 @@ function makeBuildingViewer(stage, scene, options) {
   };
   const applyLayers = () => {
     const v = views[currentView];
-    Object.entries(layers).forEach(([name, l]) => { l.group.visible = l.visible; const ghost = (v.ghost || []).includes(name); l.group.children.forEach(m => { if (!m.userData.owner) return; const glass = m.userData.isGlass; m.material.transparent = ghost || glass; m.material.opacity = ghost ? (glass ? .3 : .13) : m.userData.solidOpacity; m.material.depthWrite = !ghost && !glass; m.castShadow = !ghost && !glass && !m.userData.isLamp && name !== 'floor'; m.renderOrder = ghost ? 4 : glass ? 3 : 0; const tint = v.colors && systemColors[name]; if (tint) m.material.color.copy(paint(tint)); else m.material.color.copy(m.userData.color); m.material.metalness = tint ? .1 : (material_metalness[m.uuid] === undefined ? (material_metalness[m.uuid] = m.material.metalness) : material_metalness[m.uuid]); m.material.needsUpdate = true; }); });
+    Object.entries(layers).forEach(([name, l]) => { l.group.visible = l.visible; const ghost = (v.ghost || []).includes(name); l.group.children.forEach(m => { if (!m.userData.owner) return; const glass = m.userData.isGlass; m.material.transparent = ghost || glass; m.material.opacity = ghost ? (glass ? .3 : .13) : m.userData.solidOpacity; m.material.depthWrite = !ghost && !glass; m.castShadow = !ghost && !glass && !m.userData.isLamp && name !== 'floor'; m.renderOrder = m.userData.ground ? m.renderOrder : ghost ? 4 : glass ? 3 : 0; const tint = v.colors && systemColors[name]; if (tint) m.material.color.copy(paint(tint)); else m.material.color.copy(m.userData.color); m.material.metalness = tint ? .1 : (material_metalness[m.uuid] === undefined ? (material_metalness[m.uuid] = m.material.metalness) : material_metalness[m.uuid]); m.material.needsUpdate = true; }); });
   };
   const material_metalness = {}; pickable.forEach(m => { material_metalness[m.uuid] = m.material.metalness; });
 
@@ -468,7 +471,7 @@ function makeBuildingViewer(stage, scene, options) {
     const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
     camera.aspect = w / h; camera.fov = currentView === 'walk' ? (w < h ? 78 : 62) : lens;
     if (currentView === 'walk') { camera.position.copy(walk.at); camera.lookAt(walk.at.x + Math.sin(walk.turn) * Math.cos(walk.tilt), walk.at.y + Math.sin(walk.tilt), walk.at.z - Math.cos(walk.turn) * Math.cos(walk.tilt)); } else { camera.position.copy(orbit.target).addScaledVector(viewBack(), orbit.distance); camera.lookAt(orbit.target); }
-    camera.near = currentView === 'walk' ? .25 : Math.max(2, orbit.distance * .04); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); outdoors.clearView(camera.position, currentView === 'walk' ? [] : [...clearPoints, ...clearPoints.map(p => p.clone().add(new T.Vector3(camera.position.x - p.x, 0, camera.position.z - p.z).setLength(70)))]); light.draw(w, h); drawLabels();
+    camera.near = currentView === 'walk' ? .25 : Math.max(2, orbit.distance * .04); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); outdoors.clearView(camera.position, currentView === 'walk' ? [] : clearPoints); light.draw(w, h); drawLabels();
   }
   function moveTo(object, goal, milliseconds) {
     cancelAnimationFrame(animation); const start = {}, begin = performance.now(); Object.keys(goal).forEach(k => { start[k] = goal[k].isVector3 ? object[k].clone() : object[k]; });

@@ -163,10 +163,19 @@ check('mean of each month and hour, empty without data', build_model_page.averag
 
 with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(__file__))) as folder:
     os.makedirs(os.path.join(folder, 'site'))
-    square = lambda side: [[0, 0], [side, 0], [side, side], [0, side]]
-    json.dump({'site': [{'kind': 'tree', 'at': [5, 5], 'height_ft': 20, 'source': 'x'}, {'kind': 'sidewalk', 'polygon': square(10)}, {'kind': 'sidewalk', 'polygon': square(40)}, {'kind': 'drive', 'polygon': square(30)}, {'kind': 'track', 'polygon': square(50)}], 'neighbors': [{'polygon': square(20), 'height_ft': 12, 'source': 'x'}]}, open(os.path.join(folder, 'site', '2026-01-01-site.json'), 'w'))
-    found, photo = build_model_page.read_surroundings(folder, {'surroundings': {'skip_kinds': ['track']}})
-    check('trees stay, small spots of the photo and skipped kinds go, no source text', [s['kind'] for s in found['site']] == ['tree', 'sidewalk'] and 'source' not in json.dumps(found) and photo is None, found)
+    import clean_site
+    box = lambda x0, y0, x1, y1: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    json.dump({'outside_line': box(0, 0, 100, 60)}, open(os.path.join(folder, 'building.json'), 'w'))
+    json.dump({'site': [{'kind': 'drive', 'polygon': box(-300, -40, 400, -10)}, {'kind': 'drive', 'polygon': box(-300, 400, 400, 430)}, {'kind': 'tree', 'at': [50, 100], 'height_ft': 20}, {'kind': 'tree', 'at': [50, 300], 'height_ft': 20}, {'kind': 'track', 'polygon': box(0, 100, 30, 130)}],
+               'neighbors': [{'polygon': box(120, 0, 160, 25), 'height_ft': 20, 'roof': 'gable'}, {'polygon': box(300, 0, 340, 25), 'height_ft': 20, 'roof': 'flat'}]}, open(os.path.join(folder, 'site', '2026-01-01-site.json'), 'w'))
+    cleaned = clean_site.clean(folder)
+    streets = [s for s in cleaned['site'] if s['kind'] == 'street']
+    xs = [p[0] for s in streets for p in s['polygon']]
+    check('clean_site: only the area around the building stays (street cut at 60 ft + margin, far street, far tree, far neighbor and the track are gone)', len(streets) == 1 and min(xs) > -90 and max(xs) < 190 and len(cleaned['trees']) == 1 and len(cleaned['neighbors']) == 1 and cleaned['neighbors'][0]['roof'] == 'gable' and all(s['kind'] in ('street', 'street edge', 'sidewalk', 'pavement') for s in cleaned['site']) and cleaned['area_margin_ft'] == 60, [(s['kind'], min(p[0] for p in s['polygon']), max(p[0] for p in s['polygon'])) for s in cleaned['site']])
+    check('without a cleaned file the page gets no surroundings and no aerial photo', build_model_page.read_surroundings(folder, {}) == {})
+    json.dump(cleaned, open(os.path.join(folder, 'site', '2026-02-02-clean-site.json'), 'w'))
+    found = build_model_page.read_surroundings(folder, {})
+    check('the page gets the cleaned site: shapes, the tree, the neighbor and the margin, no source text', any(s['kind'] == 'street' for s in found['site']) and any(s['kind'] == 'tree' for s in found['site']) and found['neighbors'][0]['roof'] == 'gable' and found['area_margin_ft'] == 60 and 'aerial' not in found and 'source' not in json.dumps(found), [s['kind'] for s in found['site']])
 steps = [[x, x % 2] for x in range(0, 41)] + [[40, 40], [0, 40]]
 check('a traced outline with steps gets few points and keeps its area (four corners are cut by 18 ft2 each)', len(build_model_page.smooth(steps)) < 12 and abs(abs(build_model_page.polygon_area(build_model_page.smooth(steps))) - 1600) < 100, build_model_page.smooth(steps))
 
