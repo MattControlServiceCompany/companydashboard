@@ -66,7 +66,7 @@ function makeBuildingViewer(stage, scene, options) {
   };
   const finishKey = (finish, color, otherwise) => {
     const text = String(finish || '').toLowerCase();
-    const kind = /brick/.test(text) ? 'brick' : /cmu|block/.test(text) ? 'block' : /wood|cedar|birch|oak|maple|walnut/.test(text) ? 'wood' : /corrugat|standing seam|ribbed|metal|zinc|steel|alumin/.test(text) ? 'metal' : /panel|cement|stone|acm|composite/.test(text) ? 'panel' : /carpet/.test(text) ? 'carpet' : /tile|porcelain|ceramic/.test(text) ? 'tile' : /concrete/.test(text) ? 'concrete' : (otherwise || 'paint');
+    const kind = /carpet/.test(text) ? 'carpet' : /^paint/.test(text) ? 'paint' : /brick/.test(text) ? 'brick' : /cmu|block/.test(text) ? 'block' : /wood|cedar|birch|oak|maple|walnut/.test(text) ? 'wood' : /corrugat|standing seam|ribbed|metal|zinc|steel|alumin/.test(text) ? 'metal' : /panel|cement|stone|acm|composite/.test(text) ? 'panel' : /tile|porcelain|ceramic/.test(text) ? 'tile' : /concrete/.test(text) ? 'concrete' : (otherwise || 'paint');
     return kind + '|' + (color || '#e8e5dd');
   };
 
@@ -169,12 +169,18 @@ function makeBuildingViewer(stage, scene, options) {
     const half = w.thickness_ft / 2, layerName = 'walls', isGlassWall = /glass/.test(w.kind), leftKey = finishKey(w.finish_a, w.color_a), rightKey = finishKey(w.finish_b, w.color_b);
     const where = (w.room_sides || []).filter(Boolean).map(r => roomNames[r] || r).join(' and ');
     const owner = item(w.kind === 'outside' ? 'Outside wall' : isGlassWall ? 'Glass partition' : 'Inside wall', [where && 'Between ' + where, `${feet(w.length)} long, ${feet(w.top_ft - w.base_ft)} high, ${(w.thickness_ft * 12).toFixed(1)} in. thick`, w.finish_a && 'Finish: ' + [...new Set([w.finish_a, w.finish_b].filter(Boolean))].join(' / ')]);
+    const coreKey = w.kind === 'outside' ? (/^paint/.test(leftKey) ? rightKey : leftKey) : 'paint|#d9d6cd', base = architecture.wall_base, baseKey = base && 'paint|' + base.color;
     const ends = { left: [wallEnd(w, true, true), wallEnd(w, false, true)], right: [wallEnd(w, true, false), wallEnd(w, false, false)] };
     const piece = (s0, s1, z0, z1) => {
       if (s1 - s0 < .01 || z1 - z0 < .01) return;
-      const L0 = s0 <= 0 ? ends.left[0] : s0, L1 = s1 >= w.length ? ends.left[1] : s1, R0 = s0 <= 0 ? ends.right[0] : s0, R1 = s1 >= w.length ? ends.right[1] : s1, P = (s, t, z) => place(w.f, s, t, z), core = bucket(layerName, 'paint|#d9d6cd');
+      const L0 = s0 <= 0 ? ends.left[0] : s0, L1 = s1 >= w.length ? ends.left[1] : s1, R0 = s0 <= 0 ? ends.right[0] : s0, R1 = s1 >= w.length ? ends.right[1] : s1, P = (s, t, z) => place(w.f, s, t, z), core = bucket(layerName, coreKey);
       quad(bucket(layerName, leftKey), owner, P(L1, half, z0), P(L0, half, z0), P(L0, half, z1), P(L1, half, z1));
       quad(bucket(layerName, rightKey), owner, P(R0, -half, z0), P(R1, -half, z0), P(R1, -half, z1), P(R0, -half, z1));
+      if (base && w.base_ft < .5 && z0 <= w.base_ft && !isGlassWall) {                             // rubber base at the foot of each painted face
+        const top = Math.min(z1, z0 + base.height_ft), out = half + .025, strip = bucket(layerName, baseKey);
+        if (/^paint/.test(leftKey)) quad(strip, owner, P(L1, out, z0), P(L0, out, z0), P(L0, out, top), P(L1, out, top));
+        if (/^paint/.test(rightKey)) quad(strip, owner, P(R0, -out, z0), P(R1, -out, z0), P(R1, -out, top), P(R0, -out, top));
+      }
       quad(core, owner, P(L0, half, z1), P(R0, -half, z1), P(R1, -half, z1), P(L1, half, z1)); quad(core, owner, P(L1, half, z0), P(R1, -half, z0), P(R0, -half, z0), P(L0, half, z0));
       quad(core, owner, P(L0, half, z0), P(R0, -half, z0), P(R0, -half, z1), P(L0, half, z1)); quad(core, owner, P(R1, -half, z0), P(L1, half, z0), P(L1, half, z1), P(R1, -half, z1));
     };
@@ -206,7 +212,7 @@ function makeBuildingViewer(stage, scene, options) {
     for (let i = 0; i < count; i++) {
       const fromHinge = count === 2 ? i === 0 : o.hinge !== 'to', hinge = count === 2 ? (i ? s1 - wide : s0 + wide) : fromHinge ? s0 + wide : s1 - wide, sense = fromHinge ? 1 : -1, toLeft = o.swing_side === 'a' ? 1 : -1, open = w.kind === 'outside' || /sliding/.test(o.type) ? 0 : 1.15;
       const along = [w.f.u[0] * sense * Math.cos(open) - w.f.u[1] * toLeft * Math.sin(open), w.f.u[1] * sense * Math.cos(open) + w.f.u[0] * toLeft * Math.sin(open)], f = { origin: [w.f.origin[0] + w.f.u[0] * hinge, w.f.origin[1] + w.f.u[1] * hinge], u: along }, leaf = (key, a, b, c, d, t) => box('glazing', key, owner, f, a, b, -t, t, c, d);
-      if (o.leaf_glass) { const rail = .3; leaf(frameKey, 0, rail, z0 + .03, top, .07); leaf(frameKey, leafWidth - rail, leafWidth, z0 + .03, top, .07); leaf(frameKey, rail, leafWidth - rail, z0 + .03, z0 + .8, .07); leaf(frameKey, rail, leafWidth - rail, top - rail, top, .07); leaf('glass|', rail, leafWidth - rail, z0 + .8, top - rail, .03); } else leaf('wood|' + (o.leaf_color || '#b98d5e'), 0, leafWidth, z0 + .03, top, .073);
+      if (o.leaf_glass) { const rail = .3; leaf(frameKey, 0, rail, z0 + .03, top, .07); leaf(frameKey, leafWidth - rail, leafWidth, z0 + .03, top, .07); leaf(frameKey, rail, leafWidth - rail, z0 + .03, z0 + .8, .07); leaf(frameKey, rail, leafWidth - rail, top - rail, top, .07); leaf('glass|', rail, leafWidth - rail, z0 + .8, top - rail, .03); } else leaf(finishKey(o.leaf_finish || 'wood', o.leaf_color || '#b98d5e'), 0, leafWidth, z0 + .03, top, .073);
       leaf('steel|#c9ccd0', leafWidth - .45, leafWidth - .12, z0 + 3.1, z0 + 3.2, .19);
     }
   }
@@ -217,11 +223,16 @@ function makeBuildingViewer(stage, scene, options) {
   const roofs = list(architecture, 'roofs');
   slab('floor', 'concrete|#c9c6bf', 'concrete|#bdbab3', item('Floor slab'), scene.outside_line, -.6, 0);
   list(architecture, 'ceilings').forEach(c => { const owner = item('Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (!/open/.test(c.type)) flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft, false, c.holes || holesIn(c.polygon)); });
-  list(architecture, 'columns').forEach(c => { const size = [].concat(c.size_ft || .67), owner = item('Column', [c.shape && c.shape[0].toUpperCase() + c.shape.slice(1), size.map(v => (v * 12).toFixed(0) + ' in.').join(' x ')]), f = frame(c.at, c.rotation_deg), a = size[0] / 2, b = (size[1] || size[0]) / 2; c.shape === 'round' ? round('walls', 'steel|#8c9094', owner, f, 0, 0, c.base_ft || 0, c.top_ft, a, a, 16) : box('walls', 'steel|#8c9094', owner, f, -a, a, -b, b, c.base_ft || 0, c.top_ft); });
+  list(architecture, 'columns').forEach(c => { const key = finishKey(c.finish, c.color || '#8c9094', c.finish ? 'paint' : 'steel'), size = [].concat(c.size_ft || .67), owner = item('Column', [c.shape && c.shape[0].toUpperCase() + c.shape.slice(1), size.map(v => (v * 12).toFixed(0) + ' in.').join(' x ')]), f = frame(c.at, c.rotation_deg), a = size[0] / 2, b = (size[1] || size[0]) / 2; c.shape === 'round' ? round('walls', key, owner, f, 0, 0, c.base_ft || 0, c.top_ft, a, a, 16) : box('walls', key, owner, f, -a, a, -b, b, c.base_ft || 0, c.top_ft); });
   roofs.forEach(r => {
     const owner = item(r.name || 'Main roof', [Math.round(Math.abs(area(r.deck_polygon))).toLocaleString('en-US') + ' ft²', r.edge_finish && 'Edge: ' + r.edge_finish]), holes = holesIn(r.deck_polygon), edgeKey = finishKey(r.edge_finish, r.edge_color || '#6a6d6f', 'metal');
     slab('roof', 'concrete|#cfccc4', 'concrete|#d6d3cb', owner, r.deck_polygon, r.underside_ft, r.surface_ft, holes);
-    const pad = r.deck_polygon, wide = .35; pad.forEach((p, i) => { const q = pad[(i + 1) % pad.length], length = Math.hypot(q[0] - p[0], q[1] - p[1]), f = { origin: p, u: [(q[0] - p[0]) / length, (q[1] - p[1]) / length] }, inward = area(pad) > 0 ? 1 : -1; box('roof', edgeKey, owner, f, -.05, length + .05, Math.min(-.05 * inward, wide * inward), Math.max(-.05 * inward, wide * inward), r.underside_ft - .05, r.edge_top_ft); });
+    const pad = r.deck_polygon, wide = .35, others = roofs.filter(o => o !== r && o.surface_ft > r.surface_ft - .3);
+    pad.forEach((p, i) => {                                                      // no raised edge where a roof of the same height or a higher one follows
+      const q = pad[(i + 1) % pad.length], length = Math.hypot(q[0] - p[0], q[1] - p[1]), f = { origin: p, u: [(q[0] - p[0]) / length, (q[1] - p[1]) / length] }, inward = area(pad) > 0 ? 1 : -1, steps = Math.max(1, Math.round(length / 1.5));
+      const free = k => { const s = (k + .5) * length / steps, outer = [p[0] + f.u[0] * s + f.u[1] * inward * 1.2, p[1] + f.u[1] * s - f.u[0] * inward * 1.2]; return !others.some(o => inside(outer, o.deck_polygon)); };
+      for (let from = 0, k = 0; k <= steps; k++) if (k === steps || !free(k)) { if (k > from) box('roof', edgeKey, owner, f, from * length / steps - .05, k * length / steps + .05, Math.min(-.05 * inward, wide * inward), Math.max(-.05 * inward, wide * inward), r.underside_ft - .05, r.edge_top_ft); from = k + 1; }
+    });
     list(r, 'areas').forEach(a => { const kind = /plant|green|sedum/.test(a.surface) ? 'planted' : /gravel|stone|ballast/.test(a.surface) ? 'gravel' : /paver|concrete/.test(a.surface) ? 'tile' : /metal/.test(a.surface) ? 'metal' : 'paint', o = item(kind === 'planted' ? 'Planted roof' : 'Roof: ' + a.surface, [Math.round(a.area_ft2 || Math.abs(area(a.polygon))).toLocaleString('en-US') + ' ft²']), z = (a.z_ft || r.surface_ft) + .03, holes = [...holesIn(a.polygon), ...(a.holes || [])]; flat('roof', kind + '|' + (a.color || { planted: '#9aa56a', gravel: '#c9c5bb', tile: '#b9b6ae', metal: '#8d9194', paint: '#d8d8d4' }[kind]), o, a.polygon, z, true, holes); if (z > r.surface_ft + .1) [a.polygon, ...(a.holes || [])].forEach(p => skirt('roof', 'steel|#8b8f92', o, p, r.surface_ft, z)); });
     list(r, 'drains').forEach(d => round('roof', 'steel|#55585b', item('Roof drain'), frame(d.at), 0, 0, r.surface_ft, r.surface_ft + .35, .5, .35, 12));
   });
@@ -380,7 +391,8 @@ function makeBuildingViewer(stage, scene, options) {
   const skyMaterial = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { top: { value: new T.Color() }, horizon: { value: new T.Color() }, sun: { value: new T.Vector3(0, 1, 0) }, glow: { value: new T.Color() } }, vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 d;uniform vec3 top,horizon,sun,glow;void main(){vec3 n=normalize(d);float h=clamp(n.y,0.,1.);vec3 c=mix(horizon,top,pow(h,.55));float s=max(dot(n,sun),0.);c+=glow*(pow(s,350.)*2.+pow(s,9.)*.22);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}' });
   const sky = new T.Mesh(new T.SphereGeometry(3500, 32, 16), skyMaterial); view.add(sky);
   const ground = new T.Mesh(new T.CircleGeometry(2600, 48), new T.MeshStandardMaterial({ color: paint('#7f8a5e'), roughness: 1, depthWrite: false })); ground.renderOrder = -1; sky.renderOrder = -2; ground.rotation.x = -Math.PI / 2; ground.position.y = -.95; ground.receiveShadow = true; view.add(ground);
-  const skyLight = new T.HemisphereLight('#dfeaf5', '#a79f8c', .6), sunLight = new T.DirectionalLight('#fff4e0', 2.2), roomLight = new T.AmbientLight('#fff3df', 0); view.add(skyLight, sunLight, sunLight.target, roomLight);
+  const skyLight = new T.HemisphereLight('#dfeaf5', '#a79f8c', .6), sunLight = new T.DirectionalLight('#fff4e0', 2.2), roomLight = new T.AmbientLight('#fff3df', 0), sideLight = new T.DirectionalLight('#fff6e8', 0);
+  sideLight.position.set(1, .35, .45); view.add(skyLight, sunLight, sunLight.target, roomLight, sideLight);       // side light: walls of different directions get different shades inside
   sunLight.castShadow = true; sunLight.shadow.mapSize.set(phone ? 2048 : 4096, phone ? 2048 : 4096); const reach = buildingSize * .62; Object.assign(sunLight.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 10, far: buildingSize * 6 }); sunLight.shadow.bias = -.0006; sunLight.shadow.normalBias = .12;
   // the sky that glass and metal reflect: a small picture of the horizon colors, new for each time of day
   const skyPicture = document.createElement('canvas'); skyPicture.width = 64; skyPicture.height = 32;
@@ -399,7 +411,7 @@ function makeBuildingViewer(stage, scene, options) {
     const low = 1 - Math.min(1, Math.max(0, sun.y / .35)), u = skyMaterial.uniforms;
     u.top.value.copy(mix('#0a1224', '#3f78bd', bright)); u.horizon.value.copy(mix('#26314a', '#cfdde8', bright)).lerp(mix('#e8a36b', '#e8a36b', 0), low * day * (1 - (plain ? 1 : 0)) * .55); u.sun.value.copy(sun); u.glow.value.set(sun.y > -.05 && !plain ? '#ffd9a0' : '#000000');
     const from = plain && sun.y < .25 ? new T.Vector3(-.5, .8, .45).normalize() : sun; sunLight.position.copy(from).multiplyScalar(buildingSize * 2.4); sunLight.color.set(low > .5 && !plain ? '#ffd2a0' : '#fff4e2'); sunLight.intensity = plain ? 1.15 : 2.1 * Math.max(0, Math.min(1, (sun.y + .02) / .2));
-    skyLight.intensity = .12 + .42 * bright; const indoors = currentView === 'walk'; roomLight.intensity = lampsOn ? (indoors ? .42 : .1 + .18 * (1 - bright)) : indoors ? .1 : 0; renderer.toneMappingExposure = .98;
+    skyLight.intensity = .12 + .42 * bright; const indoors = currentView === 'walk'; sideLight.intensity = indoors ? (lampsOn ? .34 : .08) : 0; roomLight.intensity = lampsOn ? (indoors ? .32 : .1 + .18 * (1 - bright)) : indoors ? .1 : 0; renderer.toneMappingExposure = .98;
     pickable.forEach(m => { if (m.userData.isLamp) m.material.emissiveIntensity = lampsOn ? 1.6 : 0; if (m.userData.isGlass) { const night = lampsOn && bright < .4 && currentView === 'outside'; m.material.emissive.copy(paint(night ? '#ffcf87' : '#000000')); m.material.emissiveIntensity = night ? .8 : 0; if (night) m.material.opacity = .75; else if (m.material.opacity > .7) m.material.opacity = m.userData.solidOpacity; } });
     if (environment) environment.dispose(); paintSky(u.top.value, u.horizon.value); environment = reflections.fromEquirectangular(skyTexture); view.environment = environment.texture; pickable.forEach(m => { m.material.envMapIntensity = .2 + .4 * bright; });
     renderer.shadowMap.needsUpdate = true; redraw();
