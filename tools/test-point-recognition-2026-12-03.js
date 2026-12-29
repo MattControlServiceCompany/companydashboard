@@ -88,12 +88,12 @@ recognised('"Supply Fan Control Signal" is the speed command', 'ahu', ['Supply F
 recognised('"Heating Signal" is the heating output', 'rtu', ['Heating Signal'], 'htgValve');
 recognised('"Heating Output Signal" is the heating output', 'ahu', ['Heating Output Signal'], 'htgValve');
 recognised('"Outside Temperature"', 'ahu', ['Outside Temperature'], 'oat');
-// one lone speed point is both the speed feedback and the speed command
+// one lone speed point covers one key: a command never counts as its own feedback (2026-12-29)
 {
   const c = comp('Synthetic RTU', 'rtu', ['Supply Fan Speed']);
-  check(covered(c, 'sfSpeed') && covered(c, 'sfSpeedCmd') && !missing(c, 'sfSpeed') && !missing(c, 'sfSpeedCmd'), 'a lone "Supply Fan Speed" covers sfSpeed and sfSpeedCmd');
+  check(covered(c, 'sfSpeed') && !covered(c, 'sfSpeedCmd'), 'a lone "Supply Fan Speed" covers the speed feedback, not the command: ' + JSON.stringify(c.coveredPoints.map((one) => one.categoryKey)));
   const c2 = comp('Synthetic RTU', 'rtu', ['Supply Fan Speed ANI']);
-  check(covered(c2, 'sfSpeedCmd'), 'a lone "Supply Fan Speed ANI" covers sfSpeedCmd');
+  check(covered(c2, 'sfSpeed') && !covered(c2, 'sfSpeedCmd'), 'a lone "Supply Fan Speed ANI" (a network input) covers the speed feedback, not the command: ' + JSON.stringify(c2.coveredPoints.map((one) => one.categoryKey)));
   const c3 = comp('Synthetic RTU', 'rtu', ['Supply Fan VFD Speed']);
   check(covered(c3, 'sfSpeedCmd') && missing(c3, 'sfSpeed'), 'a command-only "Supply Fan VFD Speed" stays a command: the speed feedback is still missing');
 }

@@ -2459,6 +2459,7 @@ function emParseEquipBaseName(nameStr) {
   if (!nameStr) return null;
   var n = nameStr.trim();
   // Guard: compound slash names fall through to type-string classifier
+  if (/^furnace\b(?! (?:rm|room)\b)/i.test(n)) return 'furnace'; // "Furnace-A/C 1 East Locker Room": a furnace with a cooling stage (2026-12-29)
   if (n.indexOf('/') !== -1) return null;
   // Import-time guard: BAS sub-component programs that are NOT real equipment.
   // Must run BEFORE any HVAC prefix checks (AHU, DOAS, CHWP, HWP, CT).
@@ -2517,9 +2518,10 @@ function emParseEquipBaseName(nameStr) {
   if (/\bvav[-\s]?\d/i.test(n)) return 'vav';
   // Priority 10 (2026-12-29, backlog b1ef7486): general words, last, so that every tag above wins. A letter before EF (KEF, LEF, TEF, WEF, FEF,
   // DEF ...) is an exhaust fan of a room use; a hood or a spray booth is served by an exhaust fan; a baseboard heater is a heater;
-  // a reheat program with no tag is a reheat coil.
+  // an electric meter is a meter; a reheat program with no tag is a reheat coil.
   if (/\b[a-z]ef-?\d/i.test(n) || /\b(?:hood|booth)s?\b|\bef$/i.test(n)) return 'ef';
-  if (/\bbaseboard heaters?\b/i.test(n)) return 'heater';
+  if (/\b(?:baseboard|bb) heat(?:ers?|ing)?\b/i.test(n)) return 'heater';
+  if (/\b(?:electric|power) meter\b/i.test(n)) return 'meter';
   if (/\breheat\b/i.test(n)) return 'rhc';
   return null;
 }
@@ -2982,7 +2984,7 @@ function emClassifyMeterSubtype(nameStr, points) {
    outdoor air conditions, the state of its air or heat source, requests, alarms and set points. Those points are the same in many types and
    never decide here. Each rule is a signature proven on the control programs of a full WebCTRL backup. First match wins; null = no rule fits.  */
 var EM_NOT_OWN_POINT =
-  /^(?:schedule|demand level|setpoint|network (?:offline|point)|emergency (?:stop|run)|scheduled on)\b|^outside air (?:dew|dry|wet|enth|humid|temp)|^(?:primary )?(?:air|heat|heating|cool|cooling) source\b|^(?:ei|zone ei)\b|environmental index|alarm|status is|exceeded|^(?:low|high) |limit$|activated$|\binvalid$/i;
+  /^(?:schedule|demand level|setpoint|network (?:offline|point)|emergency (?:stop|run)|scheduled on)\b|^outside air (?:dew|dry|wet|enth|humid|temp)|^(?:primary )?(?:air|heat|heating|cool|cooling) source\b|^(?:ei|zone ei)\b|environmental index|alarm|status is|exceeded|^(?:low|high) |limit$|activated$|\binvalid$|^(?:heating|cooling) set ?point$/i;
 function emOwnPointNames(pointNames) {
   return pointNames.filter(function (name) {
     return !EM_NOT_OWN_POINT.test(name) && !/^[a-z]{2,}(?:[A-Z][a-z0-9]*)+$/.test(name); // the second test: a column key of the matrix ("outdoorAirTemp"), not a BAS name
@@ -3045,13 +3047,16 @@ function emOwnProgramType(nameStr, pointNames, provisional) {
   if (has(/^b(?:oiler )?\d fire rate/i) && has(/^b(?:oiler )?\d (?:outlet|supply) temp/i)) return result('hwp', 'own-boiler-gateway');
   // Kitchen hood panel: exhaust and supply fans with a fire input.
   if (has(/^ef-\d+ fan (?:enable|status)$/i) && has(/^(?:fire detected|hood \d+ temp)/i)) return result('ef', 'own-hood-fans');
+  // Infrared heater of a garage or a dock (the word is often spelled "Infared"): its status, stages or amperage, also with garage door contacts.
+  // Only for a unit whose name gives no type: a generator room program can also run an infrared heater.
+  if (/^(?:other|zone|monitoring|sensor)$/.test(provisional) && has(/^infr?ared heater (?:status|enable$|amperage|stage)/i)) return result('heater', 'own-infrared-heater');
   // Garage ventilation: fans run by carbon monoxide sensors. A unit heater in the same program does not make the program a heater.
   if (has(/^carbon monoxide\b/i) && has(/^\S+\d+ (?:hi|lo) spd enable$/i)) return result('ef', 'own-garage-fans');
   // A lab zone: fume hood face velocity and sash position with a supply valve. A terminal of one lab room, not a variable air volume box.
   if (has(/\bface velocity\b/i) && has(/\bsash\b/i) && has(/^zone airflow\b|\bsupply\b/i)) return result('zone', 'own-lab-zone');
-  // A program that reads only a zone temperature with its alarms and schedule has no equipment: it is a sensor (2026-12-29).
-  // Only when the name gives no type: a unit that a name types as a heater or a coil stays that type.
-  if (!/\b(?:cuh|uh|fcu|vrf|vav|ahu|rtu|erv|hrv|doas|unit heater|heater|fan coil)\b/i.test(name) && has(/^zone temp/i) && allOwn(/^(?:high|low) zone temperature$|^zone temp(?:erature)?$|^virtual zone temperature$|^schedule$|^demand level$/i)) return result('sensor', 'own-zone-temperature-only');
+  // A program that reads only a zone temperature with its alarms and schedule is a room monitor: Monitoring, the same type as the rooms that emVerifyTypeByPoints finds (2026-12-29).
+  // Only when the name gives no type: a unit that a name types as a heater, a coil or an air conditioner ("Telecom - AC-2A") stays that type.
+  if (!/\b(?:cuh|uh|fcu|vrf|vav|ahu|rtu|erv|hrv|doas|unit heater|heater|fan coil)\b|\bac-?\d/i.test(name) && has(/^zone temp/i) && allOwn(/^(?:high|low) zone temperature$|^zone temp(?:erature)?$|^virtual zone temperature$|^schedule$|^demand level$/i)) return result('monitoring', 'own-zone-temperature-only');
   // A ventilation unit of one zone: supply fan control, supply air temperature, zone temperature, a ventilation enable (and a radiant heat enable).
   if (has(/^supply fan control/i) && has(/^supply air temp/i) && has(/^zone temp/i) && has(/^ventilation enable$/i)) return result('ahu', 'own-ventilation-unit', 'sz');
   // A cooling only unit: two cooling stages and a supply fan; no heat, damper, valve, economizer, mixed air or compressor point.
@@ -3441,8 +3446,8 @@ function emVerifyTypeByPoints(group) {
   // 12. RTU (name-only AHU with DX cooling): supply fan + DX staging + zone temp, no VVT
   // 9018b1c6: this signature matches a single-zone RTU → assign sz subtype
   // Keep provisional category so 'rtu' rows stay 'rtu', 'ahu' rows stay 'ahu'.
-  // A tag that says fan coil keeps the unit a fan coil (2026-12-29).
-  if (hasSupplyFan && hasPoint(/cooling stage 1/) && hasZoneTemp && !hasPoint(/vvt mode/) && !/\bfcu\b/i.test(group.equipName || ''))
+  // A tag that says fan coil keeps the unit a fan coil; a furnace with a cooling stage stays a furnace (2026-12-29).
+  if (hasSupplyFan && hasPoint(/cooling stage 1/) && hasZoneTemp && !hasPoint(/vvt mode/) && provisional !== 'furnace' && !/\bfcu\b/i.test(group.equipName || ''))
     return { category: provisional === 'rtu' ? 'rtu' : 'ahu', subtype: emAirUnitSubtype(ptKeys) || 'sz', rule: '12', confidence: 'strong' };
 
   // 12b-12e and 11b: zone units found by their points. Only rows the name pass left as other, or filed as a room monitor
@@ -4437,10 +4442,14 @@ function emLoadMatrix(projId) {
       // so the 'meter' branch (emClassifyMeterSubtype) can read the name on already-imported
       // rows, not just fresh imports — otherwise stored 'meter' rows would only ever get a
       // subtype from the points-only fallback.
-      if (_bcrow && _bcrow.category && _bcrow.points && Object.keys(_bcrow.points).length > 0) {
+      // 2026-12-29: a point with no value yet (added from the WebCTRL backup) is a point of the unit: it lives in pointsRaw only, and it is type evidence like the others.
+      var _bcPoints = {};
+      if (_bcrow) Object.assign(_bcPoints, Array.isArray(_bcrow.pointsRaw) ? null : _bcrow.pointsRaw, _bcrow.points);
+      var _bcPointNames = Object.keys(_bcPoints);
+      if (_bcrow && _bcrow.category && _bcPointNames.length > 0) {
         var _ptGroupAll = {
           category: _bcrow.category,
-          pointValues: _bcrow.points,
+          pointValues: _bcPoints,
           equipName: _bcrow.equipType || _bcrow.equipName,
         };
         var _ptResultAll = emVerifyTypeByPoints(_ptGroupAll); // returns { category, subtype, rule, confidence }
@@ -4468,11 +4477,11 @@ function emLoadMatrix(projId) {
       // data gets subtypes without requiring a re-import.  Only runs when subtype is not
       // already set (preserves any future manual override).
       if (_bcrow && (_bcrow.category === 'ahu' || _bcrow.category === 'rtu') && !_bcrow.subtype) {
-        if (_bcrow.points && Object.keys(_bcrow.points).length > 0) {
+        if (_bcPointNames.length > 0) {
           var _stGroup = {
             category: _bcrow.category,
             equipTypeStr: _bcrow.equipType || '',
-            pointValues: _bcrow.points,
+            pointValues: _bcPoints,
           };
           var _stResult = emVerifyTypeByPoints(_stGroup);
           if (_stResult.subtype) {
@@ -4482,14 +4491,14 @@ function emLoadMatrix(projId) {
       }
 
       // b1ef7486: the unit's own points win over a subtype stored by an older import.
-      if (_bcrow && (_bcrow.category === 'ahu' || _bcrow.category === 'rtu') && _bcrow.points) {
-        var _ownSubtype = emAirUnitSubtype(Object.keys(_bcrow.points));
+      if (_bcrow && (_bcrow.category === 'ahu' || _bcrow.category === 'rtu') && _bcPointNames.length) {
+        var _ownSubtype = emAirUnitSubtype(_bcPointNames);
         if (_ownSubtype) _bcrow.subtype = _ownSubtype;
       }
 
       // 2026-12-29: exhaust fan 'pressurization' and dual duct 'zonedamper' subtypes come from the unit's own name and points, every load.
-      if (_bcrow && _bcrow.points && (_bcrow.category === 'ef' || _bcrow.category === 'ddvav')) {
-        _bcrow.subtype = emOtherSubtype(_bcrow.category, _bcrow.equipName || _bcrow.equipType, Object.keys(_bcrow.points));
+      if (_bcrow && _bcPointNames.length && (_bcrow.category === 'ef' || _bcrow.category === 'ddvav')) {
+        _bcrow.subtype = emOtherSubtype(_bcrow.category, _bcrow.equipName || _bcrow.equipType, _bcPointNames);
       }
 
       // c8e86985 — Pass D: a VRF outdoor / condenser unit is the 'vrf' category (not scored), never a
@@ -24863,6 +24872,35 @@ function emFallbackPointType(rawName, equipCategory, sampleValue) {
 /* Reviewed point types (2026-12-08, item de0d49e5): names the word rules cannot type from the name alone. A person read each name with its row type and sample value and chose its type.
    Key = the words of the name without digits + '|' + the row type ('*' = every row type). The word rules never read this list for a name they can type themselves; this list is read FIRST so a reviewed type is never overridden. */
 var EM_REVIEWED_POINT_TYPES = {
+  // 2026-12-29 (b1ef7486): points of the WebCTRL backup refresh and of rows that got their right type; each read with its program object (kind and value).
+  'reheat valve|erv': 'Reheat Valve Position',
+  'preheat valve|erv': 'Preheat Valve Position',
+  'inlet damper|erv': 'Inlet Damper Command',
+  'evening schedule|*': 'Evening Schedule Status / State',
+  'emergency|zone': 'Emergency Alarm / Fault Flag',
+  'control override|zone': 'Control Override Status / State',
+  'control disk position|*': 'Diffuser Disk Position',
+  'mod gas furnace output|mau': 'Modulating Gas Furnace Output',
+  'manager run on|*': 'Manager Run',
+  'manager run off|*': 'Manager Run',
+  'fire detected|*': 'Fire Detected Flag',
+  'heat enabled|rhc': 'Heating Enable Command',
+  'heating valve floating close|heater': 'Heating Valve Close Command',
+  'system return|controls': 'Heat Source Return Temperature',
+  'mode command|*': 'Mode Command',
+  'equipment out of service|*': 'Equipment Out of Service Alarm / Fault Flag',
+  'garage door contact|*': 'Garage Door Contact Status / State',
+  'garage door contact door bv|*': 'Garage Door Contact Status / State',
+  'roll up door open|*': 'Roll Up Door Status / State',
+  'doors closed|*': 'Door Status / State',
+  'cooling range|*': 'Cooling Range',
+  'remote cooling range|*': 'Remote Cooling Range',
+  'fcu mode|*': 'Fan Coil Unit Mode',
+  'keyed override|*': 'Keyed Override Switch Status / State',
+  'particulate matter sensor|*': 'Particulate Matter Level',
+  'cool coil|rtu': 'Cooling Coil Status / State',
+  'channel reading|monitoring': 'Gas Monitor Channel Reading',
+  'binary|*': 'Unnamed Binary Point Status / State',
   'abb vfd in hand|*': 'In Hand Status / State',
   'accumulated reset|*': 'Accumulated Reset Status / State',
   'active cycling code|*': 'Safety Code Status Code',
@@ -27233,6 +27271,16 @@ function emShowsSecondaryPump(pointNames) {
   for (var i = 0; i < pointNames.length; i++) if (/\b(?:secondary|schwp|shwp|distribution|sec)\b/i.test(pointNames[i])) return true;
   return false;
 }
+/* An exhaust air box ("Autopsy 108 - VAVE-109-1") moves air out of a room and follows the airflow of the supply box ("Associated Zone CFM"): it has no zone temperature, no zone set points, no
+   coil and no carbon dioxide control, and a report never calls them missing. Proof: the tag or a point says it, and the unit has an airflow and no zone temperature point. '' = no proof. */
+function emExhaustTerminalEvidence(equipRow, rawNames) {
+  var names = rawNames;
+  if (names.some(function (name) { return /\b(?:zone|room|space)\b.*\btemp/i.test(name); })) return '';
+  if (!names.some(function (name) { return /air ?flow|\bcfm\b/i.test(name); })) return '';
+  var tagged = /\bVAVE-?\w*\d/i.test((equipRow && equipRow.equipName) || '');
+  var follows = names.some(function (name) { return /associated zone (?:cfm|air ?flow)|exhaust (?:cfm|air ?flow)/i.test(name); });
+  return tagged || follows ? 'exhaust air box: it controls airflow only' : '';
+}
 // The one place that says a point category is not applicable to a unit on positive evidence (round 1b items 2, 5, 7; 2026-11-14):
 //   dampCmd / coldDampCmd / hotDampCmd: a zone damper position point or an airflow control loop (the damper actuator exists, positioned by
 //     the loop); reheatValve: electric (SCR) reheat, or a building with no hot water plant; clgValve: a building with no chilled water
@@ -27242,6 +27290,10 @@ function emShowsSecondaryPump(pointNames) {
 function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
   var why = '';
   var source = '';
+  if ((category === 'vav' || category === 'fpb' || category === 'ddvav') && /^(?:zoneTemp|coolSP|htgSP|dat|co2)$/.test(catKey)) {
+    why = emExhaustTerminalEvidence(equipRow, rawNames);
+    if (why) return { reason: why, source: 'exhaustTerminal' };
+  }
   if ((category === 'vav' || category === 'fpb' || category === 'ddvav') && (catKey === 'dampCmd' || catKey === 'coldDampCmd' || catKey === 'hotDampCmd')) {
     why = emDamperEvidence(rawNames);
     source = 'damperEvidence';
@@ -27315,7 +27367,7 @@ var EM_NA_SATISFIES_SEQUENCE = { coilType: true, noWaterCoil: true, noPlant: tru
 // A source of N/A below makes the sequence that needs the category N/A for the unit: a terminal with no heating device (or fed hot deck air)
 // has no reheat to control (round 7 R1). A unit whose points show no water coil has no coil for freeze protection to protect (2026-12-07, H-10: the
 // Freeze Protection sequence is not counted for it). The other sources above only count the category as satisfied.
-var EM_NA_ENDS_SEQUENCE = { noHeat: true, hotDeck: true, noWaterCoil: true };
+var EM_NA_ENDS_SEQUENCE = { noHeat: true, hotDeck: true, noWaterCoil: true, exhaustTerminal: true }; // exhaustTerminal: an exhaust air box has no zone temperature or ventilation sequence (2026-12-29)
 
 function emSingleZoneStagePoints(pointNames) {
   var out = { cool: false, heat: false };
@@ -27754,6 +27806,15 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
   var _normKeys = Object.keys(_normPts);
   for (var _ni = 0; _ni < _normKeys.length; _ni++) {
     _allPointNames[_normKeys[_ni]] = true;
+  }
+  // Source 4 (2026-12-29): the column of a real point that has no value yet ("Heating Set Point" that the program trends). emGetNormalizedPoints leaves such a point out because it has no value
+  // to show; the audit asks whether the point exists, so it counts with or without a value.
+  if (!Array.isArray(_rawPtsObj)) {
+    _rawKeys.forEach(function (rawName) {
+      if (_rawPtsObj[rawName] != null && _rawPtsObj[rawName] !== '') return;
+      var columnKey = (_emAliasCache || {})[emNormalizePointName(rawName)] || emMapPointToColumn(rawName, null, undefined, category);
+      if (columnKey) _allPointNames[columnKey] = true;
+    });
   }
   var rawNames = Object.keys(_allPointNames);
 

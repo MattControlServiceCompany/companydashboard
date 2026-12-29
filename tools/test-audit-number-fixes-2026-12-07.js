@@ -44,7 +44,8 @@ const ok = (c, m) => {
         heating: hit('Heating Enable'),
         heat: hit('Heat Enable'),
         fan: hit('Supply Fan Enable'),
-        notValve: hit('Heating Valve Signal'),
+        valve: hit('Heating Valve Signal'),
+        valveStatus: hit('Heating Valve Status'),
         notRequest: hit('Heat Request'),
         notSource: hit('Heating Source Run'),
         notEnableLimit: hit('Heating Lockout Setpoint'),
@@ -54,7 +55,8 @@ const ok = (c, m) => {
       };
     });
     ok(r1.heating && r1.heat && r1.fan, 'FIX 1: the enable rule matches "Heating Enable", "Heat Enable", "Supply Fan Enable"');
-    ok(!r1.notValve && !r1.notRequest && !r1.notSource && !r1.notEnableLimit, 'FIX 1: it does not match "Heating Valve Signal", "Heat Request", "Heating Source Run", "Heating Lockout Setpoint"');
+    ok(r1.valve, 'FIX 1: the heating valve command ("Heating Valve Signal") is the enable of a hot water heater (2026-12-29: 15 fintubes with only a valve were counted as lacking an enable)');
+    ok(!r1.valveStatus && !r1.notRequest && !r1.notSource && !r1.notEnableLimit, 'FIX 1: it does not match "Heating Valve Status", "Heat Request", "Heating Source Run", "Heating Lockout Setpoint"');
     ok(r1.withHeating.indexOf('enable') === -1 && r1.withStatus.indexOf('enable') === -1 && r1.withNone.indexOf('enable') > -1, 'FIX 1: a heater with "Heating Enable" or a status point is not missing the enable point; one with only a request and an amperage is: ' + JSON.stringify([r1.withHeating, r1.withStatus, r1.withNone]));
 
     // ---- synthetic project ----

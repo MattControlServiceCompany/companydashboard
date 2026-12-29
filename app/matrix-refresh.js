@@ -41,6 +41,25 @@
   var NETWORK_INPUT = { 'm$gaix1': true, 'm$gai2x1': true, 'm$gbix1': true, 'm$gbi2x1': true };
   var STATUS_BLOCK = { 'm$bavsx1': true, 'm$bbvsx1': true, 'm$bmsvsx1': true, 'm$bmsvsx2': true, 'm$bavpx1': true, 'm$bmsvpx1': true, 'm$bmsvpx2': true };
 
+  // The heating and the cooling set point that a zone program works to. In the standard zone programs they are internal values (zonehtsp, zoneclsp) with a trend log (htsptrend, clsptrend) and no
+  // point of their own, so a point list never shows them. The two blocks together prove that the zone has the set point: it is a point of the unit, with no value.
+  var ZONE_SET_POINTS = [
+    { name: 'Heating Set Point', value: 'zonehtsp', trend: 'htsptrend', side: /\bheat/ },
+    { name: 'Cooling Set Point', value: 'zoneclsp', trend: 'clsptrend', side: /\bcool/ },
+  ];
+  /** The set points that the blocks prove and that no point of the program names (an adjustment, a lockout, a limit or an offset is not the set point): [{ name, ref }]. blockRefs = the reference names of all blocks. */
+  function provenSetPoints(blockRefs, pointNames) {
+    var refs = {};
+    (blockRefs || []).forEach(function (ref) { refs[String(ref).toLowerCase()] = ref; });
+    return ZONE_SET_POINTS.filter(function (one) {
+      if (!refs[one.value] || !refs[one.trend]) return false;
+      return !(pointNames || []).some(function (name) {
+        var text = norm(name);
+        return one.side.test(text) && /set ?point/.test(text) && !/adjust|lockout|limit|offset/.test(text);
+      });
+    }).map(function (one) { return { name: one.name, ref: refs[one.trend] }; });
+  }
+
   /**
    * The points a program gives a unit: [{ name, refs, kinds, keys }]. A point is one block, or a network input and a status block of the same display name (one point, both refs kept).
    * repeatedName(stored, name, path) names the second block of one name like the point list import does ("Mode {modeani}").
@@ -109,8 +128,17 @@
         out.push({ name: name, refs: blocks.map(function (block) { return block[0]; }), kinds: blocks.map(function (block) { return block[1]; }), keys: Object.keys(keys), shown: norm(plain) });
       });
     });
+    var setPointTrends = {};
+    provenSetPoints((others || []).map(function (block) { return block[0]; }), out.map(function (entry) { return entry.name; })).forEach(function (one) {
+      var trend = others.filter(function (block) { return block[0] === one.ref; })[0];
+      setPointTrends[one.ref] = true;
+      var keys = {};
+      keysOf(trend).concat(one.name).forEach(function (text) { if (norm(text)) keys[norm(text)] = true; });
+      out.push({ name: one.name, refs: [one.ref], kinds: [trend[1]], keys: Object.keys(keys), shown: norm(one.name) });
+    });
     // Blocks that are not points (a trend log, a PID loop ...) can give a point its name ("<PID loop> / Input"): they cover a row point, and are never added.
     (others || []).forEach(function (block) {
+      if (setPointTrends[block[0]]) return;
       var keys = {};
       keysOf(block).forEach(function (text) { if (norm(text)) keys[norm(text)] = true; });
       out.push({ name: block[2], refs: [block[0]], kinds: [block[1]], keys: Object.keys(keys), shown: norm(block[2]), matchOnly: true });
@@ -529,6 +557,20 @@
       if (!program || program.error || !program.points) {
         out.lists.programMissing.push({ row: row.id, program: unit.program, why: program && program.error ? program.error : 'The backup holds no point list for this program.' });
         if (row.program !== unit.program && unit.program) patch.program = unit.program;
+        // The logic page of the backup lists the blocks of a program file that cannot be read: the zone set points it proves are added, nothing else changes.
+        var pageRaw = row.pointsRaw && typeof row.pointsRaw === 'object' ? row.pointsRaw : {};
+        provenSetPoints(program && program.logicBlocks, Object.keys(pageRaw)).forEach(function (one) {
+          if (!patch.pointsRaw) {
+            patch.pointsRaw = Object.assign({}, pageRaw);
+            patch.pointsAdded = Object.assign({}, row.pointsAdded || {});
+            patch.pointRefs = Object.assign({}, row.pointRefs || {});
+          }
+          patch.pointsRaw[one.name] = '';
+          patch.pointsAdded[one.name] = input.backupDate;
+          patch.pointRefs[one.name] = [one.ref];
+          summary.pointsAdded++;
+          out.lists.pointsAdded.push({ row: row.id, building: row.building, name: one.name, kinds: ['m$batx1'], similarTo: [] });
+        });
         return;
       }
       var expected = expectedPoints(program.points, repeatedName, program.others, unit.names, earlierNamesOf(unit));
@@ -635,7 +677,7 @@
       var unit = item.unit;
       var building = targetOfUnit(unit);
       var program = input.programs && input.programs[unit.program];
-      var expected = program && program.points ? expectedPoints(program.points, repeatedName, null, unit.names, earlierNamesOf(unit)) : []; // a new row gets the points only, never a block that is not a point
+      var expected = program && program.points ? expectedPoints(program.points, repeatedName, program.others, unit.names, earlierNamesOf(unit)).filter(function (entry) { return !entry.matchOnly; }) : []; // a new row gets the points only, never a block that is not a point
       var id = building + '||' + unit.name;
       if (existingIds[id]) id = id + '||@' + unit.ref;
       for (var number = 2; existingIds[id]; number++) id = building + '||' + unit.name + '||@' + unit.ref + '|' + number;

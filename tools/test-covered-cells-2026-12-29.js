@@ -90,12 +90,12 @@ check(out.some((r) => r.equipName === 'Multistack Chiller Interface'), '9: a par
 out = sandbox.a36AuditableRows([row('Chiller Plant A - Site', 'chwp', plantNames), row('Chiller Plant B - Site', 'chwp', plantNames), row('Chiller Plant A Chiller 1', 'chwp', ['Chiller 1 Enable'])]);
 check(!out.some((r) => r.equipName === 'Chiller Plant A Chiller 1') && out.length === 2, '9 near miss: a part with an owner folds into it (' + out.map((r) => r.equipName).join(' | ') + ')');
 
-// 10: open types (synthetic names): a zone-temperature-only program is a sensor; a security system is security; a glycol feeder is plumbing
+// 10: open types (synthetic names): a zone-temperature-only program is a room monitor; a security system is security; a glycol feeder is plumbing
 const typeOf = (name, points) => sandbox.emOwnProgramType(name, points, '');
 let kind = typeOf('Room 1', ['High Zone Temperature', 'Low Zone Temperature', 'Schedule', 'Zone Temp', 'Virtual Zone Temperature', 'Demand Level']);
-check(kind && kind.category === 'sensor', '10: a program that reads only the zone temperature is a sensor (' + (kind && kind.category) + ')');
+check(kind && kind.category === 'monitoring', '10: a program that reads only the zone temperature is a room monitor (' + (kind && kind.category) + ')');
 kind = typeOf('Room 2', ['Zone Temp', 'Schedule', 'Supply Fan Enable']);
-check(!kind || kind.category !== 'sensor', '10 near miss: a zone temperature program with a supply fan is not a sensor (' + (kind && kind.category) + ')');
+check(!kind || kind.category !== 'monitoring', '10 near miss: a zone temperature program with a supply fan is not a room monitor (' + (kind && kind.category) + ')');
 kind = typeOf('Security System - Alpha', ['Binary Input Is On', 'Binary Input']);
 check(kind && kind.category === 'security', '10: a security system is security (' + (kind && kind.category) + ')');
 kind = typeOf('Glycol Feeder 2', ['Glycol Feeder 1 Low Level Alarm', 'Alarm']);

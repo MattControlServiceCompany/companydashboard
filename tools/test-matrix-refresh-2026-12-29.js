@@ -453,5 +453,54 @@ section('M a unit name in an inline handler', () => {
   check(!/String\(row(\.id|Id)\)\.replace\(\/'\/g/.test(source), 'M3 no row id goes into a handler by another way');
 });
 
+section('S the zone set points that a program trends', () => {
+  const internal = [['zonehtsp', 'm$stata$ieee', 'ZoneHtsp', 'ZoneHtsp'], ['zoneclsp', 'm$stata$ieee', 'ZoneClsp', 'ZoneClsp'], ['htsptrend', 'm$batx1', 'Heating Set Point', ''], ['clsptrend', 'm$batx1', 'Cooling Set Point', ''], ['nsutrend', 'm$bdtx1', 'Night Setup Cool', '']];
+  const zoneUnits = [unit('101 Lobby - VAV-1', '#u1')];
+  const refreshed = (program, storedPoints) => {
+    const rows = [row('101 Lobby - VAV-1', { pointsRaw: storedPoints, points: Object.assign({}, storedPoints) })];
+    const result = run({ rows, deletedRows: [], units: zoneUnits, programs: { prog_vav: program } });
+    return apply(rows, [], result).rows.filter((one) => one.equipName === '101 Lobby - VAV-1')[0];
+  };
+  const stored = { 'Zone Temperature': '71.0', Airflow: '200' };
+  const plain = refreshed(Object.assign({}, PROG_VAV, { others: internal }), stored);
+  eq([plain.pointsRaw['Heating Set Point'], plain.pointsRaw['Cooling Set Point']], ['', ''], 'S1 both set points are points of the unit, with no value');
+  eq(plain.pointRefs['Cooling Set Point'], ['clsptrend'], 'S2 the trend log is the reference');
+  check(!('Night Setup Cool' in plain.pointsRaw), 'S3 another trend log is never added');
+  const again = refreshed(Object.assign({}, PROG_VAV, { others: internal }), plain.pointsRaw);
+  eq(Object.keys(again.pointsRaw).filter((name) => /Set Point/.test(name)), ['Heating Set Point', 'Cooling Set Point'], 'S4 a second refresh adds nothing');
+  const named = refreshed(Object.assign({}, PROG_VAV, { points: PROG_VAV.points.concat([block('osp', 'm$bavpx1', 'Occupied Heating Set Point'), block('adj', 'm$bavpx1', 'Cooling Set Point Adjustment')]), others: internal }), stored);
+  eq(['Heating Set Point' in named.pointsRaw, 'Cooling Set Point' in named.pointsRaw], [false, true], 'S5 a program that names the set point gets no second one; an adjustment is not the set point');
+  const trendOnly = refreshed(Object.assign({}, PROG_VAV, { others: internal.slice(2) }), stored);
+  check(!('Heating Set Point' in trendOnly.pointsRaw), 'S6 a trend log with no internal value proves nothing');
+  const unreadable = refreshed({ program: 'prog_vav', error: 'the program file holds no program xml', logicBlocks: ['zonetemp', 'zonehtsp', 'htsptrend', 'zoneclsp', 'clsptrend'] }, stored);
+  eq([unreadable.pointsRaw['Heating Set Point'], unreadable.pointsRaw['Zone Temperature'], Object.keys(unreadable.pointsRaw).length], ['', '71.0', 4], 'S7 a program file that cannot be read: the logic page proves the set points and every stored point stays');
+  const compliance = sandbox.emComputeCompliance(Object.assign({}, plain, { id: '' }));
+  check(!compliance.missingPoints.some((one) => one.categoryKey === 'coolSP' || one.categoryKey === 'htgSP'), 'S8 the audit does not call the set points missing');
+});
+
+section('Y a point with no value is type evidence', () => {
+  const typeOf = (name, stored, pointNames) => {
+    const pointsRaw = {}; pointNames.forEach((one) => { pointsRaw[one] = ''; });
+    sandbox.sget = (key, fallback) => (/^en_eqmatrix_y/.test(key) ? { rows: [row(name, { category: stored, points: {}, pointsRaw })] } : fallback);
+    return sandbox.emLoadMatrix('y' + name).rows[0].category;
+  };
+  check(typeOf('Dock 1 | IRH-1', 'other', ['schedule', 'Zone Temp', 'Setpoint', 'Infared Heater Status', 'Infared Heater Amperage', 'Garage Door Contact']) === 'heater', 'Y1 a new infrared heater row is a heater');
+  check(typeOf('Emergency Generator - 1', 'power', ['Emer Generator Status', 'Zone Temperature', 'Infrared Heater Enable']) === 'power', 'Y1b a generator program that also runs an infrared heater stays power');
+  check(typeOf('Open Meeting Room', 'other', ['Air Flow', 'Air Flow Set Point', 'Flow Control', 'Zone Temp', 'Supply Temperature', 'Air Source Supply Temp', 'Air Source Minimum', 'Heat Source Status', 'Heating Valve', 'Air Source Status', 'Air Source Mode', 'Primary Air Source Cool Request']) === 'vav', 'Y2 a new air volume box with no tag is a variable air volume box');
+  check(typeOf('Mechanical Room - AHU-3', 'ahu', ['Schedule', 'Zone Temp', 'EF-21 Request', 'Outside Air Damper', 'Cooling Set Point']) === 'damper', 'Y3 a zone set point never makes a damper program an air handler');
+  check(typeOf('Telecom 1 | AC-2A', 'ac', ['Setpoint', 'Zone Temp', 'Low Zone Temperature']) === 'ac', 'Y4 an air conditioner that is only monitored stays an air conditioner');
+  check(typeOf('Data Room Monitoring 1', 'monitoring', ['Setpoint', 'Zone Temp', 'Low Zone Temperature']) === 'monitoring', 'Y5 a room with only a temperature is monitoring');
+  check(typeOf('Furnace-A/C 1 Locker Room', 'ahu', ['Zone Temp', 'Cooling Stage 1', 'Heating Stage 1', 'Supply Fan Enable', 'Supply Fan Status', 'Supply Air Temperature']) === 'furnace', 'Y6 a furnace with a cooling stage is a furnace');
+});
+
+section('X an exhaust air box', () => {
+  const missingOf = (name, points) => sandbox.emComputeCompliance(row(name, { id: '', pointsRaw: points, points })).missingPoints.map((one) => one.categoryKey);
+  const exhaust = { 'Air Flow': '600', 'Air Flow Set Point': '600', 'Damper Position': '35', 'Associated Zone CFM': '700' };
+  eq(missingOf('Lab 108 - VAVE-109-1', exhaust).filter((key) => /zoneTemp|coolSP|htgSP|dat|co2/.test(key)), [], 'X1 no zone temperature, set point, discharge temperature or carbon dioxide point is missing');
+  check(missingOf('Lab 108 - VAV-109', { 'Air Flow': '600', 'Air Flow Set Point': '600' }).indexOf('zoneTemp') >= 0, 'X2 a supply box with no zone temperature still lacks it');
+  const withZone = { 'Zone Temperature': '70', 'Air Flow': '600' };
+  eq(sandbox.emComputeCompliance(row('Lab 108 - VAVE-109-1', { id: '', pointsRaw: withZone, points: withZone })).naPoints.filter((one) => one.source === 'exhaustTerminal'), [], 'X3 a box with a zone temperature is no exhaust box');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed' + (NOOP ? ' (NOOP=1: the refresh changes nothing, failures are expected)' : ''));
 process.exit(NOOP ? 0 : fail ? 1 : 0);

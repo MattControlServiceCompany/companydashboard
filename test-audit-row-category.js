@@ -9,10 +9,16 @@ function fnSource(name) {
   return src.slice(start, end + 1);
 }
 // emParseEquipBaseName calls emDamperCategory (the one damper rule): load both real functions
-const ctx = {}; vm.createContext(ctx); vm.runInContext(fnSource('emDamperCategory') + '\n' + fnSource('emParseEquipBaseName'), ctx);
+const ctx = {}; vm.createContext(ctx); vm.runInContext(src.slice(src.indexOf('var EM_PROGRAM_NAME_TYPES'), src.indexOf('];', src.indexOf('var EM_PROGRAM_NAME_TYPES')) + 2) + '\n' + fnSource('emProgramNameType') + '\n' + fnSource('emDamperCategory') + '\n' + fnSource('emParseEquipBaseName'), ctx);
 const cat = (n) => ctx.emParseEquipBaseName(n);
-// the stored category rule must NOT move these rows (pricing = origin/main)
-['Baseboard Heaters Zone 1-1', 'Book Drop Heaters', 'First Floor Perimeter Heat', 'Aerco Integration', 'Hot Water - Site 1']
+// the name rule of the Equipment Matrix (2026-12-29: a baseboard heater is typed by its name; the other names say no type)
+assert.strictEqual(cat('Baseboard Heaters Zone 1-1'), 'heater');
+assert.strictEqual(cat('Area 7 Baseboard Heat'), 'heater');
+assert.strictEqual(cat('Area 7 BB Heat 101'), 'heater');
+assert.strictEqual(cat('Furnace-A/C 1 East Locker Room'), 'furnace');
+assert.strictEqual(cat('Furnace Room 12'), null);
+assert.strictEqual(cat('Site 1 Electric Meter'), 'meter');
+['Book Drop Heaters', 'First Floor Perimeter Heat', 'Aerco Integration', 'Hot Water - Site 1']
   .forEach((n) => assert.strictEqual(cat(n), null, n));
 // audit-only unit rule: heating / plant rows are counted with the closest category
 const unit = require('./tools/lib/em-point-kind.js');

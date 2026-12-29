@@ -180,7 +180,8 @@ check(t('fcu', UH).category === 'fcu', 'a row typed fcu is not re-typed to heate
   const enableDef = sandbox.EM_POINT_CATEGORIES.heater.find((d) => d.key === 'enable');
   check(enableDef.patterns.some((re) => re.test('Heat Enable')), 'heater enable pattern matches "Heat Enable"');
   check(enableDef.patterns.some((re) => re.test('Supply Fan Enable')), 'heater enable pattern still matches "Supply Fan Enable"');
-  check(!enableDef.patterns.some((re) => re.test('Heating Valve Signal')), 'heater enable pattern does not match "Heating Valve Signal"');
+  check(enableDef.patterns.some((re) => re.test('Heating Valve Signal')), 'the heating valve command enables a hot water heater (2026-12-29)');
+  check(!enableDef.patterns.some((re) => re.test('Heating Valve Status')), 'heater enable pattern does not match "Heating Valve Status"');
 }
 
 // ---- the stored-row path (emLoadMatrix self-heal) ----

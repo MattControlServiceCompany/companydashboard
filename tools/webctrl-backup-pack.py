@@ -713,9 +713,20 @@ def read_member(zip_file, name):
     return data
 
 
+def logic_page_blocks(z, members, pname):
+    """The reference names of the blocks that the logic page of a program draws (logic/lvl<n>/<name>.jsp: mbRenderer<n>("<reference name>", x, y)). The page is a plain
+    file of the backup; it names the blocks and holds no display name. [] with no page."""
+    page = 'logic/lvl5/%s.jsp' % pname
+    if page not in members:
+        return []
+    text = read_member(z, page).decode('utf-8', 'replace')
+    return sorted(set(re.findall(r'mbRenderer\d*\("([\w-]+)"', text)))
+
+
 def write_program_points(z, out, ctx):
     """program-points.jsonl: for each program that a unit uses, its file date and its list of real points. A program file that cannot be read gets an
-    "error" text and no list: the import then keeps every point of the units of that program and says so."""
+    "error" text and no list: the import then keeps every point of the units of that program and says so. A program file with no readable xml also gets
+    logicBlocks, the reference names on its logic page."""
     members = set(z.namelist())
     records = []
     for pname in sorted(ctx['defaults']):
@@ -728,7 +739,7 @@ def write_program_points(z, out, ctx):
             # the program xml is the biggest xml at the top of the file (its name is not always the program name)
             xml_names = [n for n in zz.namelist() if n.endswith('.xml') and '/' not in n]
             if not xml_names:
-                records.append({'program': pname, 'error': 'the program file holds no program xml'})
+                records.append({'program': pname, 'error': 'the program file holds no program xml', 'logicBlocks': logic_page_blocks(z, members, pname)})
                 continue
             xml_name = max(xml_names, key=lambda n: zz.getinfo(n).file_size)
             points, others = program_points(read_member(zz, xml_name))

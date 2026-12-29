@@ -135,7 +135,7 @@ check(r.category === 'vav', 'R7 near miss: a row typed vav stays vav');
 
 // ---- R8: emergency air distribution shutoff ----
 r = run('other', 'Emergency Air Shutoff', ['Emergency Air Distribution Shutoff Activated', 'Emergency Shutdown', 'Network Offline']);
-check(r.category === 'lifesafety' && r.rule === 'R8', 'R8: emergency air distribution shutoff, few points, is lifesafety (got ' + r.category + ', ' + r.rule + ')');
+check(r.category === 'lifesafety' && /^(?:R8|name-life-safety)$/.test(r.rule), 'R8 (or the name "emergency shutoff", 2026-12-29): emergency air distribution shutoff, few points, is lifesafety (got ' + r.category + ', ' + r.rule + ')');
 r = run('other', 'Emergency Air Shutoff', ['Emergency Shutdown', 'Zone Temperature']);
 check(r.rule !== 'R8', 'R8 near miss: a zone temperature stops R8 (got ' + r.rule + ')');
 const MANY = ['Emergency Shutdown'];

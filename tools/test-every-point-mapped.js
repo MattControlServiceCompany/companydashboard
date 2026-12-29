@@ -100,6 +100,14 @@ const RULES = [
   ['Electric Power ANI', 'vrf', '0.7', 'Electric Power'],
   ['SZ3 Dmprs OK BV', 'fire', 'Off', 'Smoke Damper Status / State'],
   ['Tower Makeup Water Valve', 'chwp', 'Off', 'Makeup Water Valve Command'],
+  // 2026-12-29: points that a WebCTRL backup adds to a row, and points of rows that got their right type (an energy recovery unit stored as an air handler)
+  ['Mode Command', 'vav', '', 'Mode Command'],
+  ['Equipment Out of Service', 'vav', '', 'Equipment Out of Service Alarm / Fault Flag'],
+  ['Garage Door Contact {door1_bv}', 'heater', '', 'Garage Door Contact Status / State'],
+  ['Reheat Valve', 'erv', '0.0 V', 'Reheat Valve Position'],
+  ['Preheat Valve', 'erv', '0.0 V', 'Preheat Valve Position'],
+  ['Heat Enable', 'rhc', 'Off', 'Heating Enable Command'],
+  ['Mod Gas Furnace Output', 'mau', '0.0', 'Modulating Gas Furnace Output'],
 ];
 RULES.forEach(([name, cat, val, label]) => {
   const n = vm.runInContext('emNormalizePoint', sandbox)(name, cat, val === null ? undefined : val);
