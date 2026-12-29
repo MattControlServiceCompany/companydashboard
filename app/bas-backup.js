@@ -715,6 +715,7 @@
   function withBackup(record, args) {
     var servers = {};
     var earlier = heldServerOf(record, args.header.server, args.file);
+    if (earlier && record.servers[earlier].backupDate > args.header.backupDate) return record; // a newer backup of this server is held: an older one never replaces it
     Object.keys((record && record.servers) || {}).forEach(function (name) { if (name !== earlier) servers[name] = record.servers[name]; });
     var programs = [];
     var controllers = [];
@@ -2059,6 +2060,12 @@
     var pid = session.pid;
     var data = emLoadMatrix(pid);
     session.stage = 'review'; // a save that fails shows the review again, with its reason and the button "Import"
+    // The files took minutes: another user can have imported a newer backup of this server meanwhile. The same stop as before the files, now on the current record. Nothing is written.
+    var stop = importStop(session);
+    if (stop) {
+      session.message = stop;
+      return renderReview();
+    }
     if (!data) {
       session.message = 'The Equipment Matrix is not loaded. Press Import again in a moment.';
       return renderReview();

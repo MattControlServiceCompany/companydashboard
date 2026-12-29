@@ -11,7 +11,8 @@ const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
 const BasBackup = require('../app/bas-backup.js');
-const MatrixRefreshReal = require('../app/matrix-refresh.js');
+// MATRIX_REFRESH_PATH: another copy of the module (the proof that a test fails on the code before a change).
+const MatrixRefreshReal = require(process.env.MATRIX_REFRESH_PATH || '../app/matrix-refresh.js');
 
 const NOOP = process.env.NOOP === '1';
 const MatrixRefresh = NOOP
@@ -55,7 +56,7 @@ const M1 = 'Test Building 1'; // the building in the matrix
 const unit = (name, ref, extra) => Object.assign({ id: 1, ref, name, area: 'First Floor', tag: name.split(' - ')[1] || name, path: [SITE, B1, 'First Floor'], program: 'prog_vav', site: SITE, building: B1, device: 'link1', notes: '', controller: '#ctl_1', airHandlers: [], airHandlerAgree: false, occupancySources: [], ownCount: 5 }, extra || {});
 const block = (ref, kind, name) => [ref, kind, name, name, '', ''];
 const PROG_VAV = { program: 'prog_vav', modified: '2020-01-01', points: [block('zt', 'm$baix1', 'Zone Temperature'), block('dp', 'm$baox1', 'Damper Position'), block('fl', 'm$baix1', 'Airflow'), block('asnet', 'm$gaix1', 'Air Source Status'), block('asmsv', 'm$bmsvsx1', 'Air Source Status')], others: [block('hdflow', 'm$baf', 'Flow Control')] };
-const row = (name, extra) => Object.assign({ id: M1 + '||' + name, building: M1, equipName: name, equipType: name, category: 'vav', subtype: '', bacnetLocation: '', notes: '', serial: '', checks: {}, points: {}, pointsRaw: { 'Zone Temperature': '71.5', 'Damper Position': '40' }, schema: 2, location: '' }, extra || {});
+const row = (name, extra) => Object.assign({ id: M1 + '||' + name, building: M1, equipName: name, equipType: name, category: 'vav', subtype: '', bacnetLocation: '/Test Site/TST Test Building 1/First Floor', notes: '', serial: '', checks: {}, points: {}, pointsRaw: { 'Zone Temperature': '71.5', 'Damper Position': '40' }, schema: 2, location: '' }, extra || {});
 const depsFor = (map) => ({
   matchByName: (units, rows) => BasBackup.plan({ units, rows, buildingMap: map, airStore: null, fromText: '' }),
   buildRow: (u, names, building, id) => MatrixRefresh.buildRowThroughImport(matrixFunctions, u, names, building, id),
@@ -162,6 +163,62 @@ section('E', () => {
   const back = run({ rows: after.rows, deletedRows: after.deletedRows, units: [unit('Room 106 - VAV-6', '#vav_6'), unit('Room 107 - VAV-7', '#vav_7')], changes: log });
   const again = apply(after.rows, after.deletedRows, back);
   check(again.rows.some((r) => r.id === 'Test Building 1||Room 106 - VAV-6' && !r.webctrlDeleted) && again.deletedRows.length === 0, 'E5 a unit that is in a later backup takes its row back (the mark is cleared)');
+});
+
+// ---- E3. a deletion line proves a deletion only for the one row it names (area or reference, date, server, one row)
+section('E3', () => {
+  const AREA1 = '/Test Site/TST Test Building 1/First Floor';
+  const AREA2 = '/Test Site/TST Test Building 1/Second Floor';
+  const keep = unit('Room 150 - VAV-50', '#vav_50');
+  const mapTwo = { [B1]: M1, 'TST Test Building 2': 'Test Building 2' };
+  const keepOther = unit('Room 151 - VAV-51', '#vav_51', { building: 'TST Test Building 2', path: [SITE, 'TST Test Building 2', 'First Floor'] });
+  const line = (text, date, ref) => ({ kind: 'deleted', text, date: date || '2026-10-26', ref });
+  const deletedNames = (result) => result.lists.deleted.map((x) => x.row);
+
+  // same name in two areas: the area text of the line picks the one row
+  const inFirst = row('Room 140 - VAV-40', { bacnetLocation: AREA1 });
+  const inSecond = row('Room 140 - VAV-40', { bacnetLocation: AREA2, id: M1 + '||Room 140 - VAV-40||@b' });
+  const byArea = run({ rows: [inFirst, inSecond, row('Room 150 - VAV-50')], units: [keep], changes: [line('First Floor / Room 140 - VAV-40')] });
+  eq(deletedNames(byArea), [inFirst.id], 'E3a same name in two areas: only the row of the area in the line is moved to deleted');
+
+  // same name in two buildings, same area text: two rows match the line, so no row is moved
+  const inB1 = row('Room 141 - VAV-41', { bacnetLocation: AREA1 });
+  const inB2 = row('Room 141 - VAV-41', { bacnetLocation: '/Test Site/TST Test Building 2/First Floor', building: 'Test Building 2', id: 'Test Building 2||Room 141 - VAV-41' });
+  const byBuilding = run({ rows: [inB1, inB2], units: [keep, keepOther], changes: [line('First Floor / Room 141 - VAV-41')], buildingMap: mapTwo });
+  eq([byBuilding.lists.deleted.length, byBuilding.lists.notInBackup.length], [0, 2], 'E3b same name in two buildings: two rows match one line, no row is moved; both are listed "not in the backup"');
+
+  // a row with no stored area: proof only when its name occurs once everywhere
+  const bare = row('Room 145 - VAV-45', { bacnetLocation: '' });
+  const once = run({ rows: [bare, row('Room 150 - VAV-50')], units: [keep], changes: [line('First Floor / Room 145 - VAV-45')] });
+  eq(deletedNames(once), [bare.id], 'E3j a row with no area and a name that occurs once: moved to deleted');
+  const bareTwin = row('Room 145 - VAV-45', { bacnetLocation: '', building: 'Test Building 2', id: 'Test Building 2||Room 145 - VAV-45' });
+  const twice = run({ rows: [bare, bareTwin], units: [keep, keepOther], changes: [line('First Floor / Room 145 - VAV-45')], buildingMap: mapTwo });
+  eq(twice.lists.deleted.length, 0, 'E3k two rows of that name with no area: no row is moved');
+  const twoLines = run({ rows: [bare, row('Room 150 - VAV-50')], units: [keep], changes: [line('First Floor / Room 145 - VAV-45'), line('Roof / Room 145 - VAV-45')] });
+  eq(twoLines.lists.deleted.length, 0, 'E3l two deletion lines of that name in two areas: no row is moved');
+
+  // the log line of a date before the matrix import is no proof
+  const old = run({ rows: [row('Room 142 - VAV-42', { bacnetLocation: AREA1 })], units: [keep], changes: [line('First Floor / Room 142 - VAV-42', '2026-05-01')] });
+  eq([old.lists.deleted.length, old.lists.notInBackup.length], [0, 1], 'E3c a deletion dated before the matrix import is no proof: the row stays, listed');
+  const afterRefresh = run({ rows: [row('Room 142 - VAV-42', { bacnetLocation: AREA1, refresh: { server: SERVER, backupDate: '2026-12-10' } })], units: [keep], changes: [line('First Floor / Room 142 - VAV-42', '2026-12-05')], backupDate: '2026-12-28' });
+  eq(afterRefresh.lists.deleted.length, 0, 'E3d a deletion dated before the last refresh of the row is no proof');
+
+  // the reference in the line proves it without the area
+  const byRef = run({ rows: [row('Room 143 - VAV-43', { bacnetLocation: '', unitRef: '#gone_43' })], units: [keep], changes: [line('Room 143 - VAV-43', '2026-10-26', '#gone_43')] });
+  eq(byRef.lists.deleted.length, 1, 'E3e the reference of the line equals the reference of the row: proof');
+
+  // a row of another server, or a row that follows a newer backup
+  const otherServer = run({ rows: [row('Room 144 - VAV-44', { bacnetLocation: AREA1, serverName: 'other_server' })], units: [keep], changes: [line('First Floor / Room 144 - VAV-44')] });
+  eq(otherServer.lists.deleted.length, 0, 'E3f a row that follows another server is not moved');
+  const newerRow = run({ rows: [row('Room 145 - VAV-45', { bacnetLocation: AREA1, refresh: { server: SERVER, backupDate: '2027-01-05' } })], units: [keep], changes: [line('First Floor / Room 145 - VAV-45', '2026-12-20')] });
+  eq(newerRow.lists.deleted.length, 0, 'E3g a row that follows a newer backup is not moved');
+
+  // revive: a mark from a newer backup is not undone by an older backup
+  const marked = row('Room 146 - VAV-46', { webctrlDeleted: { date: '2026-12-20', seenInBackup: '2027-01-05', server: SERVER, text: 'x' } });
+  const noRevive = run({ rows: [row('Room 150 - VAV-50')], deletedRows: [marked], units: [unit('Room 146 - VAV-46', '#vav_46'), keep] });
+  eq([noRevive.revivedIds.length, noRevive.lists.skipped.length], [0, 1], 'E3h a row marked deleted from a newer backup is not revived by an older one');
+  const doRevive = run({ rows: [row('Room 150 - VAV-50')], deletedRows: [marked], units: [unit('Room 146 - VAV-46', '#vav_46'), keep], backupDate: '2027-02-01' });
+  eq(doRevive.revivedIds.length, 1, 'E3i a later backup revives it');
 });
 
 // ---- E2. a point list import brings back a row with the id of a deleted row: the live row wins, no user data is lost

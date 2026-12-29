@@ -202,6 +202,10 @@
     var shorter = a.length > b.length ? b : a;
     return longer.slice(0, i) + longer.slice(i + 1) === shorter && !isDigit(longer[i]); // one letter more
   }
+  // The nodes of a WebCTRL path after the site and the building (the form of BasDiff.areaParts).
+  function areaParts(location) {
+    return String(location || '').split('/').filter(Boolean).slice(2);
+  }
   function withoutProjectNumber(name) {
     return norm(String(name).replace(/^\s*p\d{5}\s*-\s*/i, ''));
   }
@@ -302,7 +306,10 @@
     // The rows of the buildings of this server, and the units that have a building of the project.
     var targets = {};
     Object.keys(map).forEach(function (backupBuilding) { if (map[backupBuilding]) targets[map[backupBuilding]] = true; });
-    var eligibleRows = allRows.filter(function (row) { return targets[row.building]; });
+    // A row that was marked deleted from a NEWER backup is not revived by this one (the age check of the revive step); it stays as it is, listed.
+    var newerMark = function (row) { return !!(row.webctrlDeleted && row.webctrlDeleted.seenInBackup && row.webctrlDeleted.seenInBackup > input.backupDate); };
+    var eligibleRows = allRows.filter(function (row) { return targets[row.building] && !newerMark(row); });
+    allRows.filter(function (row) { return targets[row.building] && newerMark(row); }).forEach(function (row) { out.lists.skipped.push({ row: row.id, why: 'The row was marked deleted from the backup of ' + row.webctrlDeleted.seenInBackup + ', which is newer than this one.' }); });
     eligibleRows.forEach(function (row) {
       var summary = summaryOf(row.building);
       if (!row.webctrlDeleted) {
@@ -395,13 +402,43 @@
       function (row, unit) { return withoutProjectNumber(row.equipName) === withoutProjectNumber(unit.name); }
     );
     // Deleted in WebCTRL: the log line "Deleting control program - <area> / <name>" ends with the name of the row.
-    var deletionOf = function (row) {
+    // A line proves the deletion of a row only when ALL of these hold (a unit of the same name in another building or area is not this row):
+    //   the area of the line is the end of the area of the row, or the line holds the reference of the row (unitRef or the one of the earlier import);
+    //   or the row has no stored area and its name occurs once everywhere (one row of the project, no unit of the backup, one deletion line);
+    //   the date is later than the day of the matrix import and than the last refresh of the row; the row follows this server or none; the row does not follow a newer backup.
+    // Exactly one row may match the line. Everything else stays: "not in the backup", listed.
+    var areaOfRow = function (row) { return norm(areaParts(row.bacnetLocation).join(' / ')); };
+    var endsWithName = function (text, name) { return text === name || text.slice(-(name.length + 3)) === ' / ' + name; };
+    var nameOccursOnce = function (name) {
+      return allRows.filter(function (row) { return norm(row.equipName) === name; }).length === 1
+        && !units.some(function (unit) { return norm(unit.name) === name; })
+        && deletions.filter(function (line) { return endsWithName(norm(line.text), name); }).length === 1;
+    };
+    var lineMatchesRow = function (line, row) {
       var name = norm(row.equipName);
-      var found = deletions.filter(function (line) { var text = norm(line.text); return text === name || text.slice(-(name.length + 3)) === ' / ' + name; });
-      return found.length ? found[found.length - 1] : null;
+      var text = norm(line.text);
+      if (!endsWithName(text, name)) return false;
+      var lineArea = text === name ? '' : text.slice(0, text.length - name.length - 3);
+      var rowArea = areaOfRow(row);
+      var sameArea = !!lineArea && !!rowArea && (rowArea === lineArea || rowArea.slice(-(lineArea.length + 3)) === ' / ' + lineArea);
+      var ref = row.unitRef || input.priorRefs[row.id] || '';
+      var sameRef = !!line.ref && !!ref && line.ref === ref;
+      if (!sameArea && !sameRef && !(name && !rowArea && nameOccursOnce(name))) return false;
+      var floor = [matrixDay, row.refresh && row.refresh.backupDate].filter(Boolean).sort().pop() || '';
+      if (floor && !(line.date > floor)) return false;
+      if (row.serverName && row.serverName !== input.server) return false;
+      if (row.refresh && row.refresh.backupDate > input.backupDate) return false;
+      return true;
     };
     var provenDeleted = {};
-    leftover().rows.forEach(function (row) { var line = deletionOf(row); if (line && !row.webctrlDeleted) provenDeleted[row.id] = line; });
+    var candidateRows = leftover().rows.filter(function (row) { return !row.webctrlDeleted; });
+    var lineOf = {}; // row id -> the newest line that proves it
+    deletions.forEach(function (line) {
+      var hits = candidateRows.filter(function (row) { return lineMatchesRow(line, row); });
+      if (hits.length === 1 && (!lineOf[hits[0].id] || line.date >= lineOf[hits[0].id].date)) lineOf[hits[0].id] = line;
+    });
+    // a row that two lines of different units claim is not proven by either one: a line that matches two rows was dropped above
+    Object.keys(lineOf).forEach(function (rowId) { provenDeleted[rowId] = lineOf[rowId]; });
     pairBy(
       function (row, unit) { return 'one letter differs (' + row.equipName + ' -> ' + unit.name + ')'; },
       function (row, unit) { return !provenDeleted[row.id] && editDistanceOne(norm(row.equipName), norm(unit.name)); },

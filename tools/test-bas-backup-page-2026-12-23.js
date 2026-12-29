@@ -309,6 +309,30 @@ async function main(srv, readerPort, work) {
   check(/^The import stopped after 5 files: the shared file store answered network-error\. Nothing is saved/.test(stopText), '3a: an upload that fails three times stops the import and the window says why (' + stopText + ')');
   check(stopped.writes.length === 0 && stopped.changed.length === 0, '3a: nothing is saved by an import that stopped (' + stopped.writes.length + ' writes)');
   store.failAfter = Infinity;
+  // A newer backup of this server is saved by another user while the files are sent: the save stops and writes nothing (backlog b1ef7486).
+  await S.page.evaluate((pid) => {
+    window.__origCommit = window._pdfUploadCommit;
+    window.__raceDone = false;
+    window._pdfUploadCommit = async (key, base64) => {
+      if (!window.__raceDone) {
+        window.__raceDone = true;
+        await sset('en_bas_backup_' + pid, { servers: { test_server_one: { backupDate: '2026-12-15', units: {}, buildingMap: {} } } });
+      }
+      return window.__origCommit(key, base64);
+    };
+  }, PID);
+  await S.takeWrites();
+  await S.page.click('[data-bk-import]');
+  await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review' && /follows the backup of/.test(BasBackup._state.session.message || ''), null, { timeout: 60000 });
+  const raced = (await S.takeWrites()).data.map((w) => String(w.k).replace(/^.*::/, ''));
+  check(raced.indexOf('en_eqmatrix_' + PID) === -1 && raced.indexOf('en_bas_airsource_' + PID) === -1, '3a2: a newer backup saved by another user during the import: the matrix and the air links are not written (' + raced.join(', ') + ')');
+  check(JSON.stringify(await S.page.evaluate((pid) => JSON.parse(JSON.stringify(emLoadMatrix(pid).rows)), PID)) === JSON.stringify(rowsBefore), '3a2: the matrix has the same rows as before')
+  check(/follows the backup of December 15, 2026/.test(await S.page.evaluate(() => document.querySelector('#bk-dialog [data-bk-message]').textContent)), '3a2: the window says which backup is held');
+  await S.page.evaluate((pid) => { window._pdfUploadCommit = window.__origCommit; return sset('en_bas_backup_' + pid, null); }, PID); // the other user's record goes away again, so the test goes on
+  await sleep(300);
+  await S.page.selectOption('select[data-bk-building="' + BACKUP_BUILDING + '"]', ''); // the review is drawn again, with the record as it is now
+  await S.page.selectOption('select[data-bk-building="' + BACKUP_BUILDING + '"]', BUILDING);
+  await sleep(300);
   // The second try: minutes pass while the files are sent (the clock of the page jumps 5 minutes). The saves must still go to all users.
   await S.page.evaluate(() => { const put = window._pdfUploadCommit; const real = Date.now.bind(Date); window._pdfUploadCommit = (key, base64) => { Date.now = () => real() + 300000; return put(key, base64); }; });
   await S.takeWrites();

@@ -951,7 +951,7 @@ def write_unit_changes(events, ubr, out):
     """unit-changes.jsonl: the operator changes of the audit log that tell the Equipment Matrix what happened to a unit after its matrix row was made.
       { kind:'definition', ref, date (YYYY-MM-DD), from, to }   the newest change of the control program of a unit ("Changed the definition for this control program from A to B")
       { kind:'name', ref, date, from, to }                      each change of the display name of a unit ("#ref.display-name_en changed from "A" to "B"")
-      { kind:'deleted', text, date }                            each "Delete Equipment: Deleting control program - <area> / <name>"
+      { kind:'deleted', text, date, ref (when the log has it) }  each "Delete Equipment: Deleting control program - <area> / <name>"
     The import marks a matrix point as "not in the present program" only for a unit whose program changed after the matrix was imported; a rename
     joins the unit to its old row; a deletion is the proof that a row has left WebCTRL."""
     newest = {}
@@ -975,7 +975,10 @@ def write_unit_changes(events, ubr, out):
             records.append({'kind': 'name', 'ref': n.group(1), 'date': day, 'from': n.group(2), 'to': n.group(3)})
         d = re.match(r'Deleting control program - (.+)', det.split('\n')[0]) if 'Delete Equipment' in summary else None
         if d:
-            records.append({'kind': 'deleted', 'text': d.group(1).strip(), 'date': day})
+            gone = {'kind': 'deleted', 'text': d.group(1).strip(), 'date': day}
+            if ref:  # the reference of the log line: the import proves a deletion by it when the row holds the same reference
+                gone['ref'] = ref
+            records.append(gone)
     records.sort(key=lambda r: (r['kind'], r['date'], r.get('ref', ''), r.get('text', '')))
     out.jsonl_file('unit-changes.jsonl', [newest[k] for k in sorted(newest)] + records)
 
