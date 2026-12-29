@@ -9,7 +9,9 @@ import twin_data
 import tune_zones
 import build_model
 import extract_floorplans
-import build_from_description as described
+import description_tools as described
+import system_rooftop
+import build_model_page
 
 failed = []
 
@@ -143,6 +145,20 @@ loads = {'staff_hours_before_after': [1, 1], 'business_hours': {'mon': [9, 17]},
 is_open, staff, lit = described.business_hours(loads, [at(2026, 1, 5, h) for h in range(24)] + [at(2026, 1, 6, h) for h in range(24)])
 check('open, staff and light hours of an open day and a closed day', [is_open[:24].sum(), staff[:24].sum(), lit[:24].sum(), is_open[24:].sum(), staff[24:].sum(), lit[24:].sum()] == [8, 10, 16, 0, 0, 16])
 check('it is dark at midnight and light at noon, in June and in December', [described.is_dark(at(2026, m, 21, h), 39.0, -94.7, -6) for m, h in ((6, 0), (6, 12), (12, 0), (12, 12))] == [True, False, True, False])
+
+edges = described.zone_edges({'left': left, 'right': right})
+check('each part of a zone edge knows the zone behind it', sorted(n or 'outdoors' for _, _, n in edges['left']) == ['outdoors'] * 3 + ['right'] and abs(sum(described.math.dist(p, q) for p, q, _ in edges['left']) - 80.0) < 0.01)
+check('the compass direction of a wall', [round(described.azimuth(p, q)) for p, q in (((0, 0), (20, 0)), ((20, 0), (20, 20)), ((20, 20), (0, 20)), ((0, 20), (0, 0)))] == [180, 90, 0, 270])
+shares = {kind: {'people': [v] * 24} for kind, v in (('school', 1.0), ('work', 0.4), ('closed', 0.0))}
+days = described.day_profiles({'closed': ['2026-01-07'], 'no_school': ['2026-01-06'], 'school': [('2026-01-05', '2026-05-20')]}, shares, [at(2026, 1, d, 12) for d in (5, 6, 7, 10)])
+check('school day, day without school, closed day and Saturday use their own load profile', list(days['people']) == [1.0, 0.4, 0.0, 0.0])
+schedule, fan = np.array([0, 0, 0, 0, 0, 1, 1, 0.0]), np.array([0, 1, 0, 1, 1, 1, 1, 0.0])
+check('the hours of an early fan start use the occupied set points, a night cycle does not', list(system_rooftop.occupied_hours(schedule, fan)) == [0, 0, 0, 1, 1, 1, 1, 0])
+check('a box of two zones is divided by floor area', [[share for _, share in v] for v in system_rooftop.zone_boxes([{'zones': ['a', 'b']}], {'a': 300.0, 'b': 100.0}).values()] == [[0.75], [0.25]])
+check('the efficiency without the supply fan is higher than the printed efficiency', 11.0 / 3.412142 < system_rooftop.cooling_cop(11.0) < 4.5)
+check('a name with a comma stops the program', stops(lambda: build_model.Model.add(build_model.Model.__new__(build_model.Model), 'Zone', 'Room 1, north')))
+check('the page gets short numbers and no source text', build_model_page.round_off({'at': [1.23456, 2], 'source': 'sheet', 'class': 'drawing', 'cfm': None, 'kind': 'duct'}) == {'at': [1.23, 2], 'kind': 'duct'})
+check('mean of each month and hour, empty without data', build_model_page.average_days(np.array([70.0, 71.0, np.nan]), np.array([1, 1, 2]), np.array([0, 0, 5]))[0:2] == [705, None])
 
 print('RESULT  %d failed' % len(failed))
 sys.exit(1 if failed else 0)

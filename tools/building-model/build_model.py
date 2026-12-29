@@ -67,6 +67,8 @@ class Model(object):
         self.errors = []
 
     def add(self, kind, name, **fields):
+        if any(sign in name for sign in ',;!'):
+            raise SystemExit('STOP: the name "%s" has a comma, a semicolon or an exclamation mark; the input file cannot hold it' % name)
         if kind not in self.schema:
             self.errors.append('object type %s is not in the schema' % kind)
             return

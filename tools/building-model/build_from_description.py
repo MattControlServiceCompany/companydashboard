@@ -1,143 +1,30 @@
 #!/usr/bin/env python
 """
-EnergyPlus input of one building from its one description file (building.json). For a building with a variable refrigerant flow
-system, a dedicated outdoor air unit, split units and electric heaters. All facts of the building are in the description file.
+EnergyPlus input of one building from its one description file (building.json). All facts of the building are in that file.
+Heating and cooling systems: system_vrf.py (variable refrigerant flow, outdoor air unit, split units, electric heaters) and
+system_rooftop.py (packaged rooftop units, VAV boxes with electric reheat).
 
 Usage : python build_from_description.py <data folder> <energyplus folder> <run name> [--tuning tuning.json] [--label "text"]
         what-if options: --unoccupied-setback-f N, --fan-auto, --outdoor-air-with-staff
 Reads : <data>/building.json, <data>/trends (measured set points and run hours), optional tuning file (path of a value -> value)
 Writes: <data>/model/runs/<run name>/in.epJSON, schedules.csv, model-inputs.csv, run.json, expanded-edits.json (run_model.py runs it)
 """
-import sys, os, json, csv, math, argparse, datetime
+import sys, os, json, csv, math, argparse, types
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import twin_data
+import system_vrf
+import system_rooftop
 from build_model import Model, typical_week_fill, f_to_c, FT, FT2, CFM
-
-BTUH = 0.29307107                    # W for one Btu/h
-R_IP = 0.176110                      # m2K/W for one h ft2 F/Btu
-DAYS = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
-ON_WALL_FT = 0.6                     # a zone edge is an outside wall when both ends are this near to one side of the outside line
+from description_tools import val, BTUH, R_IP, polygon_area, counterclockwise, outside_walls, shared_length, business_hours, is_dark, zone_edges, azimuth, day_profiles
 
 
-def val(x):
-    return x['value'] if isinstance(x, dict) and 'value' in x else x
-
-
-def polygon_area(p):
-    return sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1] for i in range(len(p))) / 2.0
-
-
-def counterclockwise(p):
-    return p if polygon_area(p) > 0 else p[::-1]
-
-
-def distance_to_segment(p, a, b):
-    L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
-    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L2))
-    return math.hypot(p[0] - a[0] - t * (b[0] - a[0]), p[1] - a[1] - t * (b[1] - a[1]))
-
-
-def outside_walls(polygon, line):
-    """Edges of a counterclockwise zone polygon that are on the outside line of the building."""
-    out = []
-    for i, a in enumerate(polygon):
-        b = polygon[(i + 1) % len(polygon)]
-        if any(distance_to_segment(a, line[k], line[(k + 1) % len(line)]) < ON_WALL_FT and distance_to_segment(b, line[k], line[(k + 1) % len(line)]) < ON_WALL_FT for k in range(len(line))):
-            out.append((a, b))
-    return out
-
-
-def shared_length(p, q):
-    """Length that two zone polygons share (edges on the same line)."""
-    total = 0.0
-    for i, a in enumerate(p):
-        b = p[(i + 1) % len(p)]
-        L = math.hypot(b[0] - a[0], b[1] - a[1])
-        n = max(2, int(L))
-        hit = 0
-        for k in range(n):
-            x = (a[0] + (b[0] - a[0]) * (k + 0.5) / n, a[1] + (b[1] - a[1]) * (k + 0.5) / n)
-            hit += min(distance_to_segment(x, q[j], q[(j + 1) % len(q)]) for j in range(len(q))) < 0.45      # the first point is 0.5 ft from the corner, so an edge at an angle does not count
-        total += L * hit / n
-    return total
-
-
-def dst(t):
-    """Daylight saving time of the United States, for a time in standard time."""
-    t = t.replace(tzinfo=None)
-    march = datetime.datetime(t.year, 3, 8) + datetime.timedelta(days=(6 - datetime.date(t.year, 3, 8).weekday()) % 7, hours=2)
-    november = datetime.datetime(t.year, 11, 1) + datetime.timedelta(days=(6 - datetime.date(t.year, 11, 1).weekday()) % 7, hours=1)
-    return march <= t < november
-
-
-def business_hours(loads, hours):
-    """1 in the hours when the building is open to the public, the same with the staff hours before and after, and the hours with lights."""
-    before, after = loads['staff_hours_before_after']
-    is_open, staff, lit = np.zeros(len(hours)), np.zeros(len(hours)), np.zeros(len(hours))
-    for i, t in enumerate(hours):
-        t = t + datetime.timedelta(hours=1) if dst(t) else t      # the clock of the building has daylight saving time, the model year is in standard time
-        first, last = loads['business_hours'].get(DAYS[t.weekday()], [0, 0])
-        is_open[i] = first <= t.hour < last
-        staff[i] = last > first and first - before <= t.hour < last + after
-        lit[i] = val(loads['light_hours'])[0] <= t.hour < val(loads['light_hours'])[1]
-    return is_open, staff, lit
-
-
-def is_dark(t, latitude, longitude, utc_offset):
-    """True when the sun is below the horizon in the middle of the hour (declination and equation of time, short form)."""
-    n = t.timetuple().tm_yday
-    b = 2 * math.pi * (n - 81) / 364.0
-    solar = t.hour + 0.5 + (4 * (longitude - 15 * utc_offset) + 9.87 * math.sin(2 * b) - 7.53 * math.cos(b) - 1.5 * math.sin(b)) / 60.0
-    decl = math.radians(23.45) * math.sin(2 * math.pi * (284 + n) / 365.0)
-    lat = math.radians(latitude)
-    return math.sin(lat) * math.sin(decl) + math.cos(lat) * math.cos(decl) * math.cos(math.radians(15 * (solar - 12))) < 0
-
-
-# curves of the HVACTemplate outdoor unit (ExpandObjects 26.2), used to fit the printed efficiency
-COOL_CAP_LOW, COOL_CAP_HIGH = (0.576856477, 0.017450222, 0.00058326, 1.15563e-07, 7.61504e-09, -1.1503e-08), (0.6861551, 0.0207869, 0.0005445, -0.0016098, -6.254e-07, -0.000339)
-COOL_EIR_LOW, COOL_EIR_HIGH = (0.989010541, -0.02347967, 0.000199711, 0.005968336, -1.0289e-07, -0.00015686), (0.18293171, 0.01635442, -0.0003505, 0.02375694, 0.00017854, -0.0006177)
-COOL_LIMIT = (25.73473775, -0.03150043, -0.01416595)
-HEAT_EIR_LOW = (0.87465501, -0.01319754, 0.00110307, -0.0133118, 0.00089017, -0.00012766)
-
-
-def biquadratic(c, x, y):
-    return c[0] + c[1] * x + c[2] * x * x + c[3] * y + c[4] * y * y + c[5] * x * y
-
-
-def part_load_curve(cop, ieer, standby):
-    """Power ratio of the outdoor unit by load ratio, standby + b x + c x2 (1 at full load), so that the integrated efficiency (AHRI 1230) is the printed one."""
-    indoor_wet_bulb = 19.4
-    limit = COOL_LIMIT[0] + COOL_LIMIT[1] * indoor_wet_bulb + COOL_LIMIT[2] * indoor_wet_bulb ** 2
-
-    def integrated(c):
-        total = 0.0
-        for weight, load, outdoor_f in ((0.020, 1.0, 95.0), (0.617, 0.75, 81.5), (0.238, 0.50, 68.0), (0.125, 0.25, 65.0)):
-            t = float(f_to_c(outdoor_f))
-            capacity = biquadratic(COOL_CAP_LOW if t <= limit else COOL_CAP_HIGH, indoor_wet_bulb, t)
-            eir = biquadratic(COOL_EIR_LOW if t <= limit else COOL_EIR_HIGH, indoor_wet_bulb, t)
-            x = min(1.0, load / capacity)
-            total += weight * 3.412142 * cop * load / (capacity * eir * (standby + (1 - standby - c) * x + c * x * x))
-        return total
-    low, high = 0.0, 1.0 - standby
-    if not integrated(low) <= ieer <= integrated(high):
-        raise SystemExit('STOP: no part load curve gives the printed IEER %.1f (range %.1f to %.1f)' % (ieer, integrated(low), integrated(high)))
-    for _ in range(60):
-        mid = (low + high) / 2.0
-        low, high = (mid, high) if integrated(mid) < ieer else (low, mid)
-    return standby, 1 - standby - low, low
-
-
-def heating_outdoor_curve(cop_47, cop_17):
-    """The heating efficiency curve of the template with the outdoor part made steeper or flatter, so that the efficiency at 17 F is the printed one."""
-    room, warm, cold = 21.1, 6.1, -9.4          # C, wet bulb outdoors at the two rating points
-    c = HEAT_EIR_LOW
-    outdoor = lambda y: c[3] * y + c[4] * y * y + c[5] * room * y
-    k = (cop_47 / cop_17 - 1.0) / (outdoor(cold) - outdoor(warm))
-    base = 1.0 - c[1] * room - c[2] * room ** 2 - k * outdoor(warm)
-    return base, c[1], c[2], k * c[3], k * c[4], k * c[5]
+def weather_f(data, column):
+    """One temperature column of the weather table for each hour of the model year."""
+    with open(os.path.join(data, 'weather', 'weather-hourly.csv'), encoding='utf-8', newline='') as f:
+        return np.array([float(r[column]) for r in csv.DictReader(f)]) * 1.8 + 32.0
 
 
 def main():
@@ -210,26 +97,38 @@ def main():
     r = lambda key: rec('construction: ' + key, c[key]) * R_IP
     m.add('Material', 'Panel', roughness='Smooth', thickness=0.0127, conductivity=0.5, density=1900.0, specific_heat=840.0)
     m.add('Material', 'Gypsum board', roughness='Smooth', thickness=0.0159, conductivity=0.16, density=784.9, specific_heat=830.0)
-    m.add('Material', 'Soil', roughness='Rough', thickness=rec('green roof soil', c['green_roof_soil_in'], 'in') * 0.0254, conductivity=0.6, density=1200.0, specific_heat=1200.0, solar_absorptance=0.75)
-    m.add('Material', 'Roof concrete', roughness='MediumRough', thickness=rec('roof concrete', c['roof_concrete_in'], 'in') * 0.0254, conductivity=1.7, density=2300.0, specific_heat=880.0)
+    green = 'green_roof_insulation_r_ip' in c
+    if green:
+        m.add('Material', 'Soil', roughness='Rough', thickness=rec('green roof soil', c['green_roof_soil_in'], 'in') * 0.0254, conductivity=0.6, density=1200.0, specific_heat=1200.0, solar_absorptance=0.75)
+        m.add('Material', 'Roof concrete', roughness='MediumRough', thickness=rec('roof concrete', c['roof_concrete_in'], 'in') * 0.0254, conductivity=1.7, density=2300.0, specific_heat=880.0)
     m.add('Material', 'Slab', roughness='MediumRough', thickness=0.1524, conductivity=1.7, density=2300.0, specific_heat=880.0)
     m.add('Material', 'Metal roof', roughness='Smooth', thickness=0.001, conductivity=45.0, density=7680.0, specific_heat=418.0)
+    m.add('Material', 'Concrete block 0.1 m', roughness='MediumRough', thickness=0.1, conductivity=0.6, density=1200.0, specific_heat=840.0)
     m.add('Material', 'Wood 0.05 m', roughness='MediumSmooth', thickness=0.05, conductivity=0.12, density=600.0, specific_heat=1300.0)
     m.add('Material:NoMass', 'Wall insulation', roughness='MediumRough', thermal_resistance=r('wall_r_ip'))
-    m.add('Material:NoMass', 'Green roof insulation', roughness='MediumRough', thermal_resistance=r('green_roof_insulation_r_ip'))
-    m.add('Material:NoMass', 'Monitor roof insulation', roughness='MediumRough', thermal_resistance=r('monitor_roof_r_ip'))
+    if green:
+        m.add('Material:NoMass', 'Green roof insulation', roughness='MediumRough', thermal_resistance=r('green_roof_insulation_r_ip'))
+        m.add('Material:NoMass', 'Monitor roof insulation', roughness='MediumRough', thermal_resistance=r('monitor_roof_r_ip'))
+        roofs = (('Green roof', ('Soil', 'Green roof insulation', 'Roof concrete')), ('Monitor roof', ('Metal roof', 'Monitor roof insulation', 'Gypsum board')))
+    else:
+        m.add('Material', 'Roof membrane', roughness='Smooth', thickness=0.0015, conductivity=0.16, density=1120.0, specific_heat=1460.0, solar_absorptance=rec('roof membrane, share of the sun that it absorbs', c['roof_solar_absorptance']))
+        m.add('Material:NoMass', 'Roof insulation', roughness='MediumRough', thermal_resistance=r('roof_insulation_r_ip'))
+        roofs = (('Membrane roof', ('Roof membrane', 'Roof insulation', 'Metal roof')),)
+    if 'wall_brick_in' in c:
+        m.add('Material', 'Brick', roughness='MediumRough', thickness=rec('face brick', c['wall_brick_in'], 'in') * 0.0254, conductivity=0.9, density=1920.0, specific_heat=790.0)
     m.add('Material:NoMass', 'Carpet', roughness='MediumRough', thermal_resistance=0.2165)
     m.add('WindowMaterial:SimpleGlazingSystem', 'Glass', u_factor=rec('glass U-factor', c['glass_u_ip'], 'Btu/h ft2 F') * 5.678263, solar_heat_gain_coefficient=rec('glass solar heat gain coefficient', c['glass_shgc']))
-    for name, layers in (('Outside wall', ('Panel', 'Wall insulation', 'Gypsum board')), ('Green roof', ('Soil', 'Green roof insulation', 'Roof concrete')), ('Monitor roof', ('Metal roof', 'Monitor roof insulation', 'Gypsum board')),
-                         ('Floor', ('Slab', 'Carpet')), ('Window', ('Glass',)), ('Inside mass', ('Wood 0.05 m',))):
+    for name, layers in (('Outside wall', ('Brick' if 'wall_brick_in' in c else 'Panel', 'Wall insulation', 'Gypsum board')),) + roofs + (
+                         ('Floor', ('Slab', 'Carpet')), ('Window', ('Glass',)), ('Inside mass', ({'wood': 'Wood 0.05 m', 'concrete block': 'Concrete block 0.1 m'}[B['inside_mass']['material']],))):
         m.add('Construction', name, outside_layer=layers[0], **{'layer_%d' % (i + 2): x for i, x in enumerate(layers[1:])})
 
+    mass_area = rec('inside walls and furniture: area for one square foot of floor', B['inside_mass']['area_share'])
     # ---------------- zones
     height = rec('zone height', B['zone_height_ft'], 'ft')
-    line = counterclockwise(B['outside_line'])
-    plan_area = polygon_area(line)
+    line = counterclockwise(B['outside_line']) if 'outside_line' in B else None
+    plan_area = polygon_area(line) if line else sum(polygon_area(counterclockwise(z['polygon'])) for z in B['zones'])
     area_scale = rec('floor area', B['floor_area_ft2'], 'ft2') / plan_area
-    rows.append(['floor area of the zone polygons', round(plan_area), 'ft2', 'calculated', 'each zone gets %.3f x its polygon, because the polygons leave out the small window nooks' % area_scale])
+    rows.append(['floor area of the zone polygons', round(plan_area), 'ft2', 'calculated', 'each zone gets %.3f x its polygon, so that the total is the floor area of the building' % area_scale])
 
     def vertices(pts):
         return [{'vertex_x_coordinate': round(x * FT, 3), 'vertex_y_coordinate': round(y * FT, 3), 'vertex_z_coordinate': round(z * FT, 3)} for x, y, z in pts]
@@ -253,15 +152,44 @@ def main():
         near = lambda s, t: math.hypot(s[0] - t[0], s[1] - t[1]) < 1.0
         return (near(p, w['from']) and near(q, w['to'])) or (near(p, w['to']) and near(q, w['from']))
 
+    def walls_and_windows(zid, parts, wanted, placed):
+        """Outside walls of a zone from its edges; a wall above a lower neighbor starts at the roof of the neighbor. Windows go to the wall with the nearest direction."""
+        walls, glass = [], 0.0
+        for p, q, neighbor in parts:
+            bottom = zone_height(neighbor) if neighbor else 0.0
+            if zone_height(zid) - bottom < 0.5:
+                continue
+            name = '%s wall %d' % (zid, len(walls) + 1)
+            surface(name, 'Wall', 'Outside wall', zid, [(p[0], p[1], zone_height(zid)), (p[0], p[1], bottom), (q[0], q[1], bottom), (q[0], q[1], zone_height(zid))])
+            walls.append(dict(name=name, p=p, q=q, length=math.hypot(q[0] - p[0], q[1] - p[1]), azimuth=azimuth(p, q), ground=not neighbor, items=[]))
+        for i, w in wanted:
+            for _ in range(w['count']):
+                fits = [x for x in walls if x['ground'] and x['length'] - sum(k['width_ft'] for k in x['items']) > w['width_ft'] + 0.03 * (len(x['items']) + 2)]
+                if not fits:
+                    raise SystemExit('STOP: no outside wall of %s has space for a window of %.1f ft' % (zid, w['width_ft']))
+                turn = lambda x: abs((x['azimuth'] - w['azimuth_deg'] + 180.0) % 360.0 - 180.0)
+                min(fits, key=lambda x: (round(turn(x)), -x['length']))['items'].append(w)
+            placed.add(i)
+        for x in walls:
+            gap = left = (x['length'] - sum(w['width_ft'] for w in x['items'])) / (len(x['items']) + 1)
+            for n, w in enumerate(x['items'], 1):
+                window('%s window %d' % (x['name'], n), x['name'], x['p'], x['q'], left, w['width_ft'], w['sill_ft'], w['sill_ft'] + w['height_ft'])
+                left += w['width_ft'] + gap
+                glass += w['width_ft'] * w['height_ft']
+        return glass
+
     zones = {z['id']: dict(z, polygon=counterclockwise(z['polygon'])) for z in B['zones']}
     monitors = {}
-    for x in B['roof_monitors']:
+    for x in B.get('roof_monitors', []):
         monitors.setdefault(x['zone'], []).append(x)
     glass_total = 0.0
     placed = set()
+    edges = None if line else zone_edges({k: z['polygon'] for k, z in zones.items()})
+    zone_height = lambda k: zones[k].get('height_ft', height)
     for zid, z in zones.items():
         z['area_ft2'] = polygon_area(z['polygon']) * area_scale
-        volume = z['area_ft2'] * height + sum(x['width_ft'] * x['length_ft'] * x['wall_height_ft'] for x in monitors.get(zid, []))
+        top = zone_height(zid)
+        volume = z['area_ft2'] * top + sum(x['width_ft'] * x['length_ft'] * x['wall_height_ft'] for x in monitors.get(zid, []))
         m.add('Zone', zid, volume=round(volume * FT ** 3, 2), floor_area=round(z['area_ft2'] * FT2, 2))
         surface(zid + ' floor', 'Floor', 'Floor', zid, [(x, y, 0.0) for x, y in z['polygon'][::-1]])
         # the roof of a zone with a monitor is smaller by the area of the monitor (same shape, smaller sides)
@@ -271,8 +199,10 @@ def main():
             rows.append(['zone %s: roof opening of the monitor' % z['name'], round(opening), 'ft2', 'model rule', 'the monitor is larger than 90 % of the zone polygon, so it also covers other rooms'])
         k = math.sqrt(1.0 - opening / polygon_area(z['polygon']))
         cx, cy = (sum(p[i] for p in z['polygon']) / len(z['polygon']) for i in (0, 1))
-        surface(zid + ' roof', 'Roof', 'Green roof', zid, [(cx + (x - cx) * k, cy + (y - cy) * k, height) for x, y in z['polygon']])
-        for wi, (p, q) in enumerate(outside_walls(z['polygon'], line)):
+        surface(zid + ' roof', 'Roof', roofs[0][0], zid, [(cx + (x - cx) * k, cy + (y - cy) * k, top) for x, y in z['polygon']])
+        if edges:
+            glass_total += walls_and_windows(zid, edges[zid], [(i, w) for i, w in enumerate(B['windows']) if w['zone'] == zid], placed)
+        for wi, (p, q) in enumerate(outside_walls(z['polygon'], line) if line else []):
             wall = '%s wall %d' % (zid, wi + 1)
             surface(wall, 'Wall', 'Outside wall', zid, [(p[0], p[1], height), (p[0], p[1], 0.0), (q[0], q[1], 0.0), (q[0], q[1], height)])
             L = math.hypot(q[0] - p[0], q[1] - p[1])
@@ -310,12 +240,12 @@ def main():
                     wide = min(0.95 * L, x['glass_ft2'] / high)
                     window(wall + ' glass', wall, p, q, (L - wide) / 2.0, wide, z0 + 0.5, z0 + 0.5 + high)
                     glass_total += wide * high
-        m.add('InternalMass', zid + ' inside mass', construction_name='Inside mass', zone_or_zonelist_name=zid, surface_area=round(z['area_ft2'] * FT2 * 2.0, 1))
+        m.add('InternalMass', zid + ' inside mass', construction_name='Inside mass', zone_or_zonelist_name=zid, surface_area=round(z['area_ft2'] * FT2 * mass_area, 1))
     missing = [w['zone'] for i, w in enumerate(B['windows']) if i not in placed]
     if missing:
         raise SystemExit('STOP: no outside wall found for the windows of: %s' % ', '.join(missing))
     rows.append(['glass area', round(glass_total), 'ft2', 'drawing', 'windows of the outside walls and of the roof monitors'])
-    mix = rec('air exchange between open zones', B['open_mixing_cfm_per_ft'], 'cfm/ft')
+    mix = rec('air exchange between open zones', B['open_mixing_cfm_per_ft'], 'cfm/ft') if B['open_between'] else 0.0
     for p, q in B['open_between']:
         L = shared_length(zones[p]['polygon'], zones[q]['polygon'])
         if L < 1.0:
@@ -325,130 +255,71 @@ def main():
 
     # ---------------- people, lights, equipment
     loads = B['loads']
-    is_open, staff, lit = business_hours(loads, hours)
-    add_schedule('Open', is_open)
-    add_schedule('Lights on', lit)
-    rows.append(['hours with inside lights', '%d to %d o\'clock' % tuple(val(loads['light_hours'])), '', loads['light_hours']['class'], loads['light_hours']['source']])
     add_schedule('Dark', np.array([is_dark(t, B['latitude'], B['longitude'], B['utc_offset']) for t in hours], dtype=float))
-    total = sum(z['area_ft2'] for z in zones.values())
-    base, extra = rec('equipment at all hours', loads['equipment_base_w'], 'W'), rec('equipment, more in business hours', loads['equipment_open_w'], 'W')
-    add_schedule('Equipment', (base + extra * is_open) / (base + extra))
-    public = set(z['id'] for z in B['zones'] if z['public'])
-    public_area = sum(z['area_ft2'] for k, z in zones.items() if k in public)
-    lights = {k: rec('lights: ' + k.replace('_', ' '), v, 'W') for k, v in loads['lights_w'].items()}
-    light_use = rec('inside lights, share of the connected load', loads['light_use'])
-    people = rec('people in business hours', loads['people_open'], 'people')
     leak = rec('outside air leak', B['infiltration_ach'], 'air changes per hour')
-    for zid, z in zones.items():
-        w = lights['public_areas'] * z['area_ft2'] / public_area if zid in public else lights['staff_areas'] * z['area_ft2'] / (total - public_area)
-        m.add('Lights', zid + ' lights', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Lights on', design_level_calculation_method='LightingLevel', lighting_level=round(w * light_use, 1), fraction_radiant=0.4, fraction_visible=0.2)
-        m.add('ElectricEquipment', zid + ' equipment', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Equipment', design_level_calculation_method='EquipmentLevel', design_level=round((base + extra) * z['area_ft2'] / total, 1), fraction_radiant=0.3)
-        m.add('People', zid + ' people', zone_or_zonelist_or_space_or_spacelist_name=zid, number_of_people_schedule_name='Open', number_of_people_calculation_method='People', number_of_people=round(people * z['area_ft2'] / total, 3), fraction_radiant=0.3, activity_level_schedule_name='People heat')
-        m.add('ZoneInfiltration:DesignFlowRate', zid + ' outside air leak', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Always on', design_flow_rate_calculation_method='AirChanges/Hour', air_changes_per_hour=leak,
-              constant_term_coefficient=0.606, temperature_term_coefficient=0.03636, velocity_term_coefficient=0.1177, velocity_squared_term_coefficient=0.0)      # BLAST coefficients of the EnergyPlus reference
-    for x in B['roof_monitors']:
-        m.add('Lights', 'monitor lights ' + x['name'], zone_or_zonelist_or_space_or_spacelist_name=x['zone'], schedule_name='Dark', design_level_calculation_method='LightingLevel', lighting_level=round(lights['monitor_lights'] / len(B['roof_monitors']), 1), fraction_radiant=0.4, fraction_visible=0.2)
+    profiles = {}
+    if 'zone_types' in loads:
+        # each kind of room has its own loads for one square foot; the shares by hour are from the day types of the calendar
+        profiles = day_profiles(loads['calendar'], loads['profiles'], hours)
+        staff = (profiles['lights'] > 0.3).astype(float)
+        for load, shares in profiles.items():
+            add_schedule('Share ' + load, shares)
+        kinds = loads['zone_types']
+        light_use = rec('inside lights, share of the connected load', loads['light_use'])
+        plug_use = rec('equipment, share of the assumed load', loads['equipment_use'])
+        for kind, x in kinds.items():
+            rows.append(['room kind ' + kind, '%.2f lights, %.2f equipment, %s ft2 for one person' % (x['lights_w_ft2'], x['equipment_w_ft2'], x['ft2_per_person'] or 'no'), 'W/ft2', x['class'], x['source']])
+        for zid, z in zones.items():
+            x = kinds[z['kind']]
+            m.add('Lights', zid + ' lights', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Share lights', design_level_calculation_method='LightingLevel', lighting_level=round(x['lights_w_ft2'] * z['area_ft2'] * light_use, 1), fraction_radiant=0.4, fraction_visible=0.2)
+            m.add('ElectricEquipment', zid + ' equipment', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Share equipment', design_level_calculation_method='EquipmentLevel', design_level=round(x['equipment_w_ft2'] * z['area_ft2'] * plug_use, 1), fraction_radiant=0.3)
+            if x['ft2_per_person']:
+                m.add('People', zid + ' people', zone_or_zonelist_or_space_or_spacelist_name=zid, number_of_people_schedule_name='Share people', number_of_people_calculation_method='People', number_of_people=round(z['area_ft2'] / x['ft2_per_person'], 2), fraction_radiant=0.3, activity_level_schedule_name='People heat')
+            m.add('ZoneInfiltration:DesignFlowRate', zid + ' outside air leak', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Always on', design_flow_rate_calculation_method='AirChanges/Hour', air_changes_per_hour=leak,
+                  constant_term_coefficient=0.606, temperature_term_coefficient=0.03636, velocity_term_coefficient=0.1177, velocity_squared_term_coefficient=0.0)
+        lights = {'outside_lights': rec('lights: outside lights', loads['outside_lights_w'], 'W')}
+    else:
+        is_open, staff, lit = business_hours(loads, hours)
+        add_schedule('Open', is_open)
+        add_schedule('Lights on', lit)
+        rows.append(['hours with inside lights', '%d to %d o\'clock' % tuple(val(loads['light_hours'])), '', loads['light_hours']['class'], loads['light_hours']['source']])
+        total = sum(z['area_ft2'] for z in zones.values())
+        base, extra = rec('equipment at all hours', loads['equipment_base_w'], 'W'), rec('equipment, more in business hours', loads['equipment_open_w'], 'W')
+        add_schedule('Equipment', (base + extra * is_open) / (base + extra))
+        public = set(z['id'] for z in B['zones'] if z['public'])
+        public_area = sum(z['area_ft2'] for k, z in zones.items() if k in public)
+        lights = {k: rec('lights: ' + k.replace('_', ' '), v, 'W') for k, v in loads['lights_w'].items()}
+        light_use = rec('inside lights, share of the connected load', loads['light_use'])
+        people = rec('people in business hours', loads['people_open'], 'people')
+        for zid, z in zones.items():
+            w = lights['public_areas'] * z['area_ft2'] / public_area if zid in public else lights['staff_areas'] * z['area_ft2'] / (total - public_area)
+            m.add('Lights', zid + ' lights', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Lights on', design_level_calculation_method='LightingLevel', lighting_level=round(w * light_use, 1), fraction_radiant=0.4, fraction_visible=0.2)
+            m.add('ElectricEquipment', zid + ' equipment', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Equipment', design_level_calculation_method='EquipmentLevel', design_level=round((base + extra) * z['area_ft2'] / total, 1), fraction_radiant=0.3)
+            m.add('People', zid + ' people', zone_or_zonelist_or_space_or_spacelist_name=zid, number_of_people_schedule_name='Open', number_of_people_calculation_method='People', number_of_people=round(people * z['area_ft2'] / total, 3), fraction_radiant=0.3, activity_level_schedule_name='People heat')
+            m.add('ZoneInfiltration:DesignFlowRate', zid + ' outside air leak', zone_or_zonelist_or_space_or_spacelist_name=zid, schedule_name='Always on', design_flow_rate_calculation_method='AirChanges/Hour', air_changes_per_hour=leak,
+                  constant_term_coefficient=0.606, temperature_term_coefficient=0.03636, velocity_term_coefficient=0.1177, velocity_squared_term_coefficient=0.0)      # BLAST coefficients of the EnergyPlus reference
+        for x in B['roof_monitors']:
+            m.add('Lights', 'monitor lights ' + x['name'], zone_or_zonelist_or_space_or_spacelist_name=x['zone'], schedule_name='Dark', design_level_calculation_method='LightingLevel', lighting_level=round(lights['monitor_lights'] / len(B['roof_monitors']), 1), fraction_radiant=0.4, fraction_visible=0.2)
     m.add('Exterior:Lights', 'outside lights', schedule_name='Dark', design_level=round(lights['outside_lights'] * rec('outside lights, share of the connected load', loads['outside_light_use']), 1), control_option='ScheduleNameOnly', end_use_subcategory='General')
     for x in loads['constant_loads']:
-        m.add('ElectricEquipment', x['name'], zone_or_zonelist_or_space_or_spacelist_name=x['zone'], schedule_name='Always on', design_level_calculation_method='EquipmentLevel', design_level=rec(x['name'], x['w'], 'W'), fraction_radiant=0.1, fraction_lost=x['share_lost_to_drain'])
+        m.add('ElectricEquipment', x['name'], zone_or_zonelist_or_space_or_spacelist_name=x['zone'], schedule_name='Share ' + x['profile'] if 'profile' in x else 'Always on', design_level_calculation_method='EquipmentLevel', design_level=rec(x['name'], x['w'], 'W'), fraction_radiant=0.1, fraction_lost=x['share_lost_to_drain'])
 
-    # ---------------- outdoor unit and indoor units
-    v = B['vrf']['outdoor']
+    # ---------------- heating and cooling systems
     sizing = dict(humidity_condition_type='WetBulb', barometric_pressure=98000.0, solar_model_indicator='ASHRAEClearSky')
     m.add('SizingPeriod:DesignDay', 'Cold day', month=1, day_of_month=21, day_type='WinterDesignDay', maximum_dry_bulb_temperature=-17.0, daily_dry_bulb_temperature_range=0.0, wetbulb_or_dewpoint_at_maximum_dry_bulb=-17.0, wind_speed=5.0, wind_direction=0.0, sky_clearness=0.0, **sizing)
     m.add('SizingPeriod:DesignDay', 'Hot day', month=7, day_of_month=21, day_type='SummerDesignDay', maximum_dry_bulb_temperature=36.0, daily_dry_bulb_temperature_range=11.0, wetbulb_or_dewpoint_at_maximum_dry_bulb=24.5, wind_speed=4.0, wind_direction=180.0, sky_clearness=1.0, **sizing)
-    v_cop = val(v['cooling_cop'])
-    units = B['vrf']['units']
-    system = 'VRF outdoor unit'
-    m.add('HVACTemplate:System:VRF', system, gross_rated_total_cooling_capacity=rec('outdoor unit: cooling', v['cooling_btuh'], 'Btu/h') * BTUH, gross_rated_cooling_cop=rec('outdoor unit: cooling COP', v['cooling_cop']),
-          minimum_outdoor_temperature_in_cooling_mode=-23.0, maximum_outdoor_temperature_in_cooling_mode=round(float(f_to_c(v['cooling_oat_f'][1])), 1),
-          gross_rated_heating_capacity=rec('outdoor unit: heating', v['heating_btuh'], 'Btu/h') * BTUH, gross_rated_heating_cop=rec('outdoor unit: heating COP', v['heating_cop']),
-          minimum_outdoor_temperature_in_heating_mode=-25.0, maximum_outdoor_temperature_in_heating_mode=30.0,
-          minimum_heat_pump_part_load_ratio=v['min_part_load'], heat_pump_waste_heat_recovery='Yes' if v['heat_recovery'] else 'No',
-          master_thermostat_priority_control_type='LoadPriority')
-    setback = a.unoccupied_setback_f * (1.0 - staff)
-    out_air = B['outdoor_air_unit']
-    vent_cfm = rec('outdoor air unit: supply airflow', out_air['supply_cfm'], 'cfm')
-    vent_name = out_air['unit']
-    flow_sum = sum(u['high_cfm'] for u in units)
-    fan_schedule = add_schedule('Fan with staff', staff) if a.fan_auto else 'Always on'
-    rec('indoor fans', B['vrf']['fan_mode'])
-    for u in units:
-        zid = u['zone']
-        cool = series(u['unit_ref'], u['trend']['cooling_setpoint'], u['unit'] + ': cooling set point') + setback
-        heat = series(u['unit_ref'], u['trend']['heating_setpoint'], u['unit'] + ': heating set point') - setback
-        cool = np.maximum(cool, heat + 1.0)
-        m.add('HVACTemplate:Thermostat', zid + ' thermostat', heating_setpoint_schedule_name=add_schedule(zid + ' heat', f_to_c(heat), 'Temperature'), cooling_setpoint_schedule_name=add_schedule(zid + ' cool', f_to_c(cool), 'Temperature'))
-        efficiency = 0.5              # only pressure / efficiency has an effect on the fan energy
-        # the fan object has power in proportion to airflow; the power is correct at low speed, the speed of most hours in the trends
-        low_kw = u['fan_kw_high'] * (u['low_cfm'] / u['high_cfm']) ** val(B['vrf']['low_speed_fan_exponent'])
-        pressure = low_kw * 1000.0 * efficiency / (u['low_cfm'] * CFM)
-        high, low = round(u['high_cfm'] * CFM, 5), round(u['low_cfm'] * CFM, 5)
-        m.add('HVACTemplate:Zone:VRF', zid + ' unit', zone_name=zid, template_vrf_system_name=system, template_thermostat_name=zid + ' thermostat',
-              cooling_supply_air_flow_rate=high, heating_supply_air_flow_rate=high, no_cooling_supply_air_flow_rate=low, no_heating_supply_air_flow_rate=low,
-              cooling_outdoor_air_flow_rate=0.0, heating_outdoor_air_flow_rate=0.0, no_load_outdoor_air_flow_rate=0.0,
-              outdoor_air_method='Flow/Zone', outdoor_air_flow_rate_per_zone=round(vent_cfm * u['high_cfm'] / flow_sum * CFM, 5), dedicated_outdoor_air_system_name=vent_name,
-              supply_fan_operating_mode_schedule_name=fan_schedule, supply_fan_total_efficiency=efficiency, supply_fan_motor_efficiency=0.8, supply_fan_delta_pressure=round(pressure, 1),
-              cooling_coil_gross_rated_total_capacity=round(u['cooling_btuh'] * BTUH, 1), cooling_coil_gross_rated_sensible_heat_ratio='Autosize', heat_pump_heating_coil_gross_rated_capacity=round(u['heating_btuh'] * BTUH, 1))
-        rows.append(['%s: airflow, fan power, size' % u['unit'], '%d / %d cfm, %.2f / %.2f kW, %d / %d Btu/h' % (u['high_cfm'], u['low_cfm'], u['fan_kw_high'], low_kw, u['cooling_btuh'], u['heating_btuh']), '', 'submittal', u['model']])
-
-    # ---------------- outdoor air unit
-    on = (series(out_air['unit_ref'], out_air['trend']['on'], vent_name + ': run hours') >= 0.5).astype(float)
-    if a.outdoor_air_with_staff:
-        on = on * staff
-    supply = series(out_air['unit_ref'], out_air['trend']['supply_temp'], vent_name + ': supply air temperature')
-    supply = np.clip(np.where(on > 0, supply, np.median(supply[on > 0])), 45.0, 80.0)
-    target = f_to_c(supply)
-    fan_w = rec(vent_name + ': supply fan', out_air['supply_fan_kw'], 'kW') * 1000.0
-    m.add('HVACTemplate:System:DedicatedOutdoorAir', vent_name, system_availability_schedule_name=add_schedule(vent_name + ' on', on), supply_fan_flow_rate=round(vent_cfm * CFM, 5),
-          supply_fan_total_efficiency=0.6, supply_fan_motor_efficiency=0.88, supply_fan_motor_in_air_stream_fraction=0.5, supply_fan_delta_pressure=round(fan_w * 0.6 / (vent_cfm * CFM), 1), supply_fan_placement='BlowThrough',
-          cooling_coil_type='TwoSpeedDX', cooling_coil_setpoint_control_type='Scheduled', cooling_coil_setpoint_schedule_name=add_schedule(vent_name + ' supply cool', target, 'Temperature'), cooling_coil_design_setpoint=13.0,
-          dx_cooling_coil_gross_rated_total_capacity=rec(vent_name + ': cooling', out_air['cooling_btuh'], 'Btu/h') * BTUH, dx_cooling_coil_gross_rated_sensible_heat_ratio='Autosize', dx_cooling_coil_gross_rated_cop=rec(vent_name + ': cooling COP', out_air['cooling_cop']),
-          heating_coil_type='Electric', heating_coil_setpoint_control_type='Scheduled', heating_coil_setpoint_schedule_name=add_schedule(vent_name + ' supply heat', target - 0.3, 'Temperature'), heating_coil_design_setpoint=18.0,
-          heat_recovery_type='Enthalpy', heat_recovery_heat_exchanger_type='Rotary', heat_recovery_sensible_effectiveness=rec(vent_name + ': wheel, sensible', out_air['wheel_sensible']), heat_recovery_latent_effectiveness=rec(vent_name + ': wheel, latent', out_air['wheel_latent']),
-          heat_recovery_frost_control_type='MinimumExhaustTemperature')
-
-    # the exhaust fan is after the building, so its heat does not come into the building
-    m.add('Exterior:FuelEquipment', vent_name + ' exhaust fan', fuel_use_type='Electricity', schedule_name=vent_name + ' on', design_level=rec(vent_name + ': exhaust fan', out_air['exhaust_fan_kw'], 'kW') * 1000.0, end_use_subcategory='Exhaust fan')
-
-    # ---------------- values that the templates cannot hold
-    curve_ab = part_load_curve(v_cop, rec('outdoor unit: cooling IEER', v['cooling_ieer']), rec('outdoor unit: standby share', v['standby_share']))
-    curve_h = heating_outdoor_curve(val(v['heating_cop']), rec('outdoor unit: heating COP at 17 F', v['heating_cop_17f']))
-    rows.append(['outdoor unit: cooling power by load ratio x', '%.3f + %.3f x + %.3f x2' % curve_ab, '', 'calculated', 'fits the printed EER and IEER'])
-    labels = ('Coefficient1 Constant', 'Coefficient2 x', 'Coefficient3 x**2', 'Coefficient4 y', 'Coefficient5 y**2', 'Coefficient6 x*y')
-    edits = [['Curve:Cubic', system + ' CoolingEIRLowPLR', label, '%.7g' % x] for label, x in zip(labels[:3] + ('Coefficient4 x**3',), curve_ab + (0.0,))]
-    edits += [['Curve:Biquadratic', system + ' VRFHeatEIRFT', label, '%.7g' % x] for label, x in zip(labels, curve_h)]
-    if val(out_air['wheel_always_on']):
-        # in the building the wheel runs with the fans, also when it heats air that the coil must cool again
-        edits.append(['HeatExchanger:AirToAir:SensibleAndLatent', vent_name + ' Heat Recovery', 'Supply Air Outlet Temperature Control', 'No'])
-    rec(vent_name + ': wheel runs with the fans', out_air['wheel_always_on'])
-    edits.append(['HeatExchanger:AirToAir:SensibleAndLatent', vent_name + ' Heat Recovery', 'Threshold Temperature', '%.2f' % float(f_to_c(rec(vent_name + ': wheel, lowest exhaust temperature', out_air['wheel_min_exhaust_f'], 'F')))])
-
-    # ---------------- split units and electric heaters
-    for s in B['split_units']:
-        zid = s['zone']
-        m.add('Schedule:Constant', zid + ' cool', schedule_type_limits_name='Temperature', hourly_value=round(float(f_to_c(s['cooling_setpoint_f'])), 2))
-        m.add('Schedule:Constant', zid + ' heat', schedule_type_limits_name='Temperature', hourly_value=10.0)
-        m.add('Schedule:Constant', zid + ' fan', schedule_type_limits_name='Fraction', hourly_value=0.0)
-        m.add('HVACTemplate:Thermostat', zid + ' thermostat', heating_setpoint_schedule_name=zid + ' heat', cooling_setpoint_schedule_name=zid + ' cool')
-        flow = round(s['cfm'] * CFM, 5)
-        m.add('HVACTemplate:Zone:PTHP', zid + ' unit', zone_name=zid, template_thermostat_name=zid + ' thermostat', cooling_supply_air_flow_rate=flow, heating_supply_air_flow_rate=flow, outdoor_air_method='Flow/Zone', outdoor_air_flow_rate_per_zone=0.0,
-              supply_fan_operating_mode_schedule_name=zid + ' fan', cooling_coil_gross_rated_total_capacity=round(s['cooling_btuh'] * BTUH, 1), cooling_coil_gross_rated_sensible_heat_ratio='Autosize', cooling_coil_gross_rated_cop=s['cop'],
-              heat_pump_heating_coil_gross_rated_capacity=round(s['cooling_btuh'] * BTUH, 1), supplemental_heating_coil_capacity=0.0)
-        rows.append([s['unit'], '%d Btu/h, COP %.2f, set point %.0f F' % (s['cooling_btuh'], s['cop'], s['cooling_setpoint_f']), '', 'drawing', s['source']])
-    for s in B['electric_heaters']:
-        zid = s['zone']
-        m.add('Schedule:Constant', zid + ' heat', schedule_type_limits_name='Temperature', hourly_value=round(float(f_to_c(s['setpoint_f'])), 2))
-        m.add('Schedule:Constant', zid + ' cool', schedule_type_limits_name='Temperature', hourly_value=60.0)
-        m.add('HVACTemplate:Thermostat', zid + ' thermostat', heating_setpoint_schedule_name=zid + ' heat', cooling_setpoint_schedule_name=zid + ' cool')
-        m.add('HVACTemplate:Zone:BaseboardHeat', zid + ' heater', zone_name=zid, template_thermostat_name=zid + ' thermostat', baseboard_heating_type='Electric', baseboard_heating_capacity=s['kw'] * 1000.0, outdoor_air_method='Flow/Zone', outdoor_air_flow_rate_per_zone=0.0)
-        rows.append([s['unit'], '%.1f kW, set point %.0f F' % (s['kw'], s['setpoint_f']), '', 'drawing', s['source']])
+    ctx = types.SimpleNamespace(m=m, B=B, zones=zones, rows=rows, rec=rec, series=series, add_schedule=add_schedule, options=a, staff=staff, profiles=profiles, H=H, model_series=lambda v: twin_data.model_series(H, v), outdoor_f=weather_f(data, 'dry_bulb_c'), dew_point_f=weather_f(data, 'dew_point_c'))
+    edits = []
+    if 'vrf' in B:
+        edits += system_vrf.add(ctx)
+    if 'rooftop_units' in B:
+        edits += system_rooftop.add(ctx)
 
     # ---------------- outputs
     m.add('Output:SQLite', 'Output:SQLite 1', option_type='SimpleAndTabular')
     m.add('Output:Table:SummaryReports', 'Reports', reports=[{'report_name': 'AnnualBuildingUtilityPerformanceSummary'}])
     n = 0
-    for meter in ('Electricity:Facility', 'InteriorLights:Electricity', 'ExteriorLights:Electricity', 'ExteriorEquipment:Electricity', 'InteriorEquipment:Electricity', 'Fans:Electricity', 'Heating:Electricity', 'Cooling:Electricity', 'HeatRecovery:Electricity', 'Pumps:Electricity'):
+    for meter in ('Electricity:Facility', 'InteriorLights:Electricity', 'ExteriorLights:Electricity', 'ExteriorEquipment:Electricity', 'InteriorEquipment:Electricity', 'Fans:Electricity', 'Heating:Electricity', 'Heating:NaturalGas', 'Cooling:Electricity', 'HeatRecovery:Electricity', 'Pumps:Electricity'):
         for f in ('Hourly', 'Monthly'):
             n += 1
             m.add('Output:Meter', 'meter %d' % n, key_name=meter, reporting_frequency=f)
