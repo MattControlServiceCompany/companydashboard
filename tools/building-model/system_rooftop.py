@@ -112,7 +112,7 @@ def add(ctx):
             x = np.array(ctx.model_series(measured), dtype=float)
             known = np.isfinite(x) & (occupied > 0.5)
             supply = np.where(known, x, supply)
-        supply = np.where((schedule < 0.5) & (outdoor_f < val(warm_up['below_outdoor_f'])), val(warm_up['supply_f']), supply)
+        supply = np.where((occupied > 0.5) & (schedule < 0.5) & (outdoor_f < val(warm_up['below_outdoor_f'])), val(warm_up['supply_f']), supply)
         supply = f_to_c(np.clip(supply, 50.0, 95.0))
         served = [z for z, items in by_zone.items() if any(b['unit'] == name for b, _ in items)]
         usual = sum(b['usual_cfm'] for b in B['vav_boxes'] if b['unit'] == name)

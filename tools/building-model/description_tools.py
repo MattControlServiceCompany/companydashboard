@@ -187,5 +187,5 @@ def day_profiles(calendar, profiles, hours):
         else:
             kind = 'work'
         for load, shares in profiles[kind].items():
-            out[load][i] = shares[t.hour]
+            out[load][i] = val(shares)[t.hour]
     return out
