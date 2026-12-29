@@ -17,6 +17,7 @@ Needs: Python with numpy, scipy, Pillow and defusedxml, and EnergyPlus 26.2.0. C
 7. `calibrate.py`: model against measured data by month (ASHRAE Guideline 14: NMBE within 5 %, CV(RMSE) within 15 %).
 8. `tune_zones.py <data> update <run>`: next round of zone values, from the even weeks only. The odd weeks are the check. Stop when a round makes the reheat heat worse, and use the round before it (or a half step).
 9. `gas_account.py`, then `build_viewer.py`: gas account and the page.
+10. `build_model_page.py`: one file with the full-screen 3D view (`building-light.js` light, `building-outdoors.js` surroundings, `building-viewer.js` building and movement). `textures/` holds CC0 pictures of ambientCG, made by `prepare_textures.py`. Optional `<data>/site/*-site.json` and `*-aerial.json` + `.jpg` give the streets, trees, houses and the ground.
 
 ## A building with one description file (`building.json`)
 

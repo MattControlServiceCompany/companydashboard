@@ -7,7 +7,7 @@ Reads : <data>/building.json, the newest <data>/scene/*scene-architecture.json a
         <data>/model/runs/<run>/hourly.npz, meter-calibration.json, meter-by-month.csv
 The page shows only values from these files. It holds no user data and no BAS address.
 """
-import sys, os, csv, json
+import sys, os, csv, json, glob, base64, io
 from html import escape
 import numpy as np
 
@@ -60,8 +60,63 @@ def read_scene(load, data, B, page):
     for part in scene.values():
         part.pop('notes', None)
         part.pop('frames', None)
+    for s in scene['architecture'].get('site', []):
+        if s['kind'] == 'sidewalk' and s.get('polygon'):
+            s['polygon'] = smooth(s['polygon'], 1.5)
     outside_line = scene['architecture'].pop('outside_line', None) or B['outside_line']
     return round_off(dict(scene, outside_line=outside_line, latitude=B['latitude'], longitude=B['longitude'], utc_offset=B['utc_offset'], **page.get('scene', {})))
+
+
+def data_address(path):
+    kind = {'.jpg': 'jpeg', '.webp': 'webp'}[os.path.splitext(path)[1]]
+    return 'data:image/%s;base64,%s' % (kind, base64.b64encode(open(path, 'rb').read()).decode())
+
+
+def smooth(polygon, near=3):
+    """An outline traced from a photo or a hatch has steps: leave out points nearer than `near` ft to the line, then round the corners."""
+    def thin(p):
+        if len(p) < 3:
+            return p
+        (x0, y0), (x1, y1) = p[0], p[-1]
+        long = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** .5
+        away = [abs((x1 - x0) * (y0 - y) - (x0 - x) * (y1 - y0)) / long if long else ((x - x0) ** 2 + (y - y0) ** 2) ** .5 for x, y in p[1:-1]]
+        far = max(away)
+        i = away.index(far) + 1
+        return [p[0], p[-1]] if far < near else thin(p[:i + 1])[:-1] + thin(p[i:])
+    half = len(polygon) // 2
+    p = thin(polygon[:half + 1])[:-1] + thin(polygon[half:] + polygon[:1])[:-1]
+    if len(p) < 4 or len(polygon) < 10:
+        return polygon
+    out = []
+    for (x0, y0), (x1, y1) in zip(p, p[1:] + p[:1]):
+        cut = min(.25, 6 / max(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** .5, .1))
+        out += [[x0 + (x1 - x0) * cut, y0 + (y1 - y0) * cut], [x1 - (x1 - x0) * cut, y1 - (y1 - y0) * cut]]
+    return out
+
+
+def read_surroundings(data, page):
+    """Streets, trees and houses around the building from <data>/site (newest *site.json and *aerial.json), and the aerial photo. No folder: only the site parts of the drawings."""
+    newest = lambda name: (sorted(glob.glob(os.path.join(data, 'site', '*' + name))) or [None])[-1]
+    site_file, photo_file = newest('-site.json'), newest('-aerial.json')
+    use = page.get('surroundings', {})                      # tree_distance_ft, skip_kinds, aerial_pixels
+    out, picture = {}, None
+    if site_file:
+        site = json.load(open(site_file, encoding='utf-8'))
+        keep = lambda s: {k: s[k] for k in ('kind', 'polygon', 'at', 'size_ft', 'height_ft', 'type', 'level_ft', 'color') if s.get(k) is not None}
+        car = lambda s: 'polygon' in s and abs(polygon_area(s['polygon'])) < {'sidewalk': 700, 'drive': 1500}.get(s['kind'], 0)        # small spots of an aerial photo are mostly cars, buses and shadows
+        out['site'] = [keep(s) for s in site['site'] if s['kind'] not in use.get('skip_kinds', []) and not car(s)]
+        for s in out['site']:
+            if s['kind'] in ('drive', 'parking', 'lawn', 'sidewalk'):
+                s['polygon'] = smooth(s['polygon'])
+        out['neighbors'] = [{k: n[k] for k in ('polygon', 'height_ft', 'wall', 'wall_color', 'roof_color') if n.get(k) is not None} for n in site.get('neighbors', [])]
+    if photo_file:
+        from PIL import Image
+        box = json.load(open(photo_file, encoding='utf-8'))
+        out['aerial'] = {k: box[k] for k in ('x0', 'y0', 'x1', 'y1')}
+        photo, size, memory = Image.open(photo_file[:-5] + '.jpg').convert('RGB'), use.get('aerial_pixels', 2048), io.BytesIO()
+        photo.resize((size, size), Image.LANCZOS).save(memory, 'JPEG', quality=80, optimize=True)
+        picture = 'data:image/jpeg;base64,' + base64.b64encode(memory.getvalue()).decode()
+    return round_off(out), picture
 
 
 def main():
@@ -101,7 +156,13 @@ def main():
          'zones': zones, 'scene': read_scene(load, data, B, page), 'months': [[int(r['measured kWh']), int(r['model kWh'])] for r in rows], 'uses': [{'t': k, 'v': round(v)} for k, v in sorted(uses.items(), key=lambda x: -x[1]) if v >= 1], 'year': year, 'whats': whats}
     html = open(os.path.join(HERE, 'model-page-template.html'), encoding='utf-8').read()
     html = html.replace('<title>Building model</title>', '<title>%s</title>' % escape(page['title'])).replace('SEARCH_TEXT', escape(page['search'], quote=True))
-    html = html.replace('/*VIEWER*/', open(os.path.join(HERE, 'building-viewer.js'), encoding='utf-8').read())
+    html = html.replace('/*VIEWER*/', ''.join(open(os.path.join(HERE, f), encoding='utf-8').read() for f in ('building-light.js', 'building-outdoors.js', 'building-viewer.js')))
+    folder = os.path.join(HERE, 'textures')
+    files = {os.path.splitext(f)[0]: data_address(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if not f.endswith('.json')}
+    D['scene']['surroundings'], aerial = read_surroundings(data, page)
+    if aerial:
+        files['aerial'] = aerial
+    html = html.replace('/*PICTURES*/null', json.dumps({'facts': json.load(open(os.path.join(folder, 'textures.json'), encoding='utf-8')), 'files': files}, separators=(',', ':')))
     html = html.replace('/*DATA*/null', json.dumps(D, separators=(',', ':'), ensure_ascii=False).replace('</', '<\\/'))
     open(out, 'w', encoding='utf-8', newline='\n').write(html)
     print('written', out, '%.0f KB' % (os.path.getsize(out) / 1e3), [(w['t'], w['v'], w['d']) for w in whats], uses)

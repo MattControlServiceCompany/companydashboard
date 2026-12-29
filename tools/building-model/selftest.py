@@ -1,5 +1,5 @@
 """Tests of the building model scripts with made-up data (no building data, no EnergyPlus). Run by tools/test-building-model-scripts-2026-12-25.js"""
-import sys, os, io, zipfile
+import sys, os, io, json, tempfile, zipfile
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -160,6 +160,15 @@ check('the efficiency without the supply fan is higher than the printed efficien
 check('a name with a comma stops the program', stops(lambda: build_model.Model.add(build_model.Model.__new__(build_model.Model), 'Zone', 'Room 1, north')))
 check('the page gets short numbers and no source text', build_model_page.round_off({'at': [1.23456, 2], 'source': 'sheet', 'class': 'drawing', 'cfm': None, 'kind': 'duct'}) == {'at': [1.23, 2], 'kind': 'duct'})
 check('mean of each month and hour, empty without data', build_model_page.average_days(np.array([70.0, 71.0, np.nan]), np.array([1, 1, 2]), np.array([0, 0, 5]))[0:2] == [705, None])
+
+with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(__file__))) as folder:
+    os.makedirs(os.path.join(folder, 'site'))
+    square = lambda side: [[0, 0], [side, 0], [side, side], [0, side]]
+    json.dump({'site': [{'kind': 'tree', 'at': [5, 5], 'height_ft': 20, 'source': 'x'}, {'kind': 'sidewalk', 'polygon': square(10)}, {'kind': 'sidewalk', 'polygon': square(40)}, {'kind': 'drive', 'polygon': square(30)}, {'kind': 'track', 'polygon': square(50)}], 'neighbors': [{'polygon': square(20), 'height_ft': 12, 'source': 'x'}]}, open(os.path.join(folder, 'site', '2026-01-01-site.json'), 'w'))
+    found, photo = build_model_page.read_surroundings(folder, {'surroundings': {'skip_kinds': ['track']}})
+    check('trees stay, small spots of the photo and skipped kinds go, no source text', [s['kind'] for s in found['site']] == ['tree', 'sidewalk'] and 'source' not in json.dumps(found) and photo is None, found)
+steps = [[x, x % 2] for x in range(0, 41)] + [[40, 40], [0, 40]]
+check('a traced outline with steps gets few points and keeps its area (four corners are cut by 18 ft2 each)', len(build_model_page.smooth(steps)) < 12 and abs(abs(build_model_page.polygon_area(build_model_page.smooth(steps))) - 1600) < 100, build_model_page.smooth(steps))
 
 print('RESULT  %d failed' % len(failed))
 sys.exit(1 if failed else 0)

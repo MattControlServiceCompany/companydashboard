@@ -1,0 +1,94 @@
+{
+ "brick": {
+  "feet": [
+   5.33,
+   5.33
+  ],
+  "bumps": 1,
+  "source": "ambientCG Bricks101 (CC0)"
+ },
+ "grass": {
+  "feet": [
+   4.6,
+   4.6
+  ],
+  "bumps": 1,
+  "source": "ambientCG Grass004 (CC0)"
+ },
+ "asphalt": {
+  "feet": [
+   7,
+   7
+  ],
+  "bumps": 0.8,
+  "source": "ambientCG Asphalt031 (CC0)"
+ },
+ "concrete": {
+  "feet": [
+   3.6,
+   1.8
+  ],
+  "bumps": 0.5,
+  "source": "ambientCG Concrete034 (CC0)"
+ },
+ "carpet": {
+  "feet": [
+   5.6,
+   5.6
+  ],
+  "bumps": 0.8,
+  "source": "ambientCG Carpet016 (CC0)"
+ },
+ "fabric": {
+  "feet": [
+   1.3,
+   1.3
+  ],
+  "bumps": 0.8,
+  "source": "ambientCG Fabric061 (CC0)"
+ },
+ "wood": {
+  "feet": [
+   3.3,
+   3.3
+  ],
+  "bumps": 0.5,
+  "source": "ambientCG Wood094 (CC0)"
+ },
+ "woodfloor": {
+  "feet": [
+   6,
+   6
+  ],
+  "bumps": 0.6,
+  "source": "ambientCG WoodFloor062 (CC0)"
+ },
+ "gravel": {
+  "feet": [
+   5,
+   5
+  ],
+  "bumps": 1,
+  "source": "ambientCG Gravel023 (CC0)"
+ },
+ "bark": {
+  "feet": [
+   3,
+   3
+  ],
+  "bumps": 1,
+  "source": "ambientCG Bark012 (CC0)"
+ },
+ "sky": {
+  "sun_at": 0.4961,
+  "sun_up_deg": 56.2,
+  "source": "ambientCG DaySkyHDRI066B (CC0)"
+ },
+ "leaves": {
+  "source": "ambientCG LeafSet024 (CC0)"
+ },
+ "tuft": {
+  "source": "drawn by prepare_textures.py"
+ },
+ "level": 0.35
+}

@@ -1,11 +1,11 @@
 /*
  * 3D view of a real building: walls with their windows and doors, roof, roof monitors, furniture, HVAC units, ducts, air outlets,
  * pipes, lights and panels. It draws only what the scene files hold (scene-architecture.json and scene-services.json, feet,
- * x = east, y = north, z = up from the first floor). Needs three.js r128 as the global THREE.
+ * x = east, y = north, z = up from the first floor). Needs three.js r128 as the global THREE, building-light.js and building-outdoors.js.
  *
- * const viewer = makeBuildingViewer(stageElement, scene, { onPick(item), onView(name) });
+ * const viewer = makeBuildingViewer(stageElement, scene, { textures, onPick(item), onView(name) });   // textures: { facts, images } from loadBuildingImages
  * viewer.setTime(month 0-11, hour 0-23), viewer.setView(name), viewer.setLayer(name, visible), viewer.setTemperatures([F or null per zone]),
- * viewer.selectItem(index), viewer.goToRoom(index), viewer.items, viewer.layers
+ * viewer.selectItem(index), viewer.goToRoom(index), viewer.hold(movement, true or false), viewer.items, viewer.layers
  */
 function makeBuildingViewer(stage, scene, options) {
   const T = THREE, architecture = scene.architecture, services = scene.services, zones = scene.zones;
@@ -34,39 +34,36 @@ function makeBuildingViewer(stage, scene, options) {
   const white = (pen, size) => { pen.fillStyle = '#fff'; pen.fillRect(0, 0, size, size); };
   const textures = {
     paint: null,
-    carpet: () => canvasTexture(4, 256, (pen, n) => { white(pen, n); for (const [x, y, s] of [[0, 0, .93], [1, 0, 1], [0, 1, 1], [1, 1, .93]]) { pen.fillStyle = `rgba(0,0,0,${1 - s})`; pen.fillRect(x * n / 2, y * n / 2, n / 2, n / 2); } speckle(pen, n, 9000, .22, .2, 2); }),
-    concrete: () => canvasTexture(10, 512, (pen, n) => { white(pen, n); speckle(pen, n, 9000, .07, .1, 3); pen.strokeStyle = 'rgba(0,0,0,.22)'; pen.lineWidth = 2; pen.strokeRect(0, 0, n, n); }),
+    plank: () => canvasTexture(16, 1024, (pen, n) => { white(pen, n); const rows = 21, h = n / rows; for (let r = 0; r < rows; r++) { let x = -n * .3 * random(), first = x; while (x < n) { const w = n * (.14 + .34 * random()); pen.fillStyle = `rgba(0,0,0,${.02 + .34 * random() ** 1.6})`; pen.fillRect(x, r * h, w, h); pen.fillStyle = 'rgba(0,0,0,.6)'; pen.fillRect(x, r * h, 1.5, h); x += w; } pen.fillStyle = 'rgba(0,0,0,.65)'; pen.fillRect(0, r * h, n, 3); pen.fillStyle = 'rgba(255,255,255,.35)'; pen.fillRect(0, r * h + 3, n, 1.5); } speckle(pen, n, 9000, .05, .06, 3); }),
     tile: () => canvasTexture(2, 256, (pen, n) => { white(pen, n); speckle(pen, n, 1500, .05, .05, 3); pen.strokeStyle = 'rgba(0,0,0,.28)'; pen.lineWidth = 3; for (const x of [0, n / 2]) for (const y of [0, n / 2]) pen.strokeRect(x, y, n / 2, n / 2); }),
     ceiling: () => canvasTexture(2, 256, (pen, n) => { white(pen, n); speckle(pen, n, 2600, .13, .05, 2); pen.strokeStyle = '#cfcfca'; pen.lineWidth = 12; pen.strokeRect(0, 0, n, n); pen.strokeStyle = 'rgba(0,0,0,.18)'; pen.lineWidth = 2; pen.strokeRect(6, 6, n - 12, n - 12); }),
-    wood: () => canvasTexture(4, 256, (pen, n) => { white(pen, n); for (let i = 0; i < 8; i++) { pen.fillStyle = `rgba(60,30,0,${.03 + .1 * random()})`; pen.fillRect(i * n / 8, 0, n / 8 - 1.5, n); } for (let i = 0; i < 240; i++) { pen.fillStyle = `rgba(60,30,0,${.12 * random()})`; pen.fillRect(random() * n, random() * n, 1, 20 + 90 * random()); } }),
-    brick: () => canvasTexture(2.67, 256, (pen, n) => { white(pen, n); const rows = 12, h = n / rows; for (let r = 0; r < rows; r++) for (let c = -1; c < 4; c++) { pen.fillStyle = `rgba(0,0,0,${.02 + .13 * random()})`; pen.fillRect((c + (r % 2) / 2) * n / 4 + 1, r * h + 1, n / 4 - 2, h - 2); } pen.fillStyle = 'rgba(255,255,255,.45)'; for (let r = 0; r <= rows; r++) pen.fillRect(0, r * h - 1, n, 2); }),
     block: () => canvasTexture(5.33, 256, (pen, n) => { white(pen, n); speckle(pen, n, 4000, .1, .1, 2); const rows = 8, h = n / rows; pen.fillStyle = 'rgba(0,0,0,.2)'; for (let r = 0; r < rows; r++) { pen.fillRect(0, r * h, n, 1.5); for (let c = 0; c < 4; c++) pen.fillRect((c + (r % 2) / 2) * n / 4, r * h, 1.5, h); } }),
     metal: () => canvasTexture(4, 256, (pen, n) => { white(pen, n); for (let i = 0; i < 4; i++) { pen.fillStyle = 'rgba(0,0,0,.2)'; pen.fillRect(i * n / 4, 0, 3, n); pen.fillStyle = 'rgba(255,255,255,.6)'; pen.fillRect(i * n / 4 + 3, 0, 3, n); } }),
     panel: () => canvasTexture(8, 256, (pen, n) => { white(pen, n); speckle(pen, n, 2000, .04, .05, 2); pen.fillStyle = 'rgba(0,0,0,.32)'; pen.fillRect(0, 0, n, 2); pen.fillRect(0, n / 2, n, 2); pen.fillRect(0, 0, 2, n); }),
-    planted: () => canvasTexture(12, 512, (pen, n) => { white(pen, n); for (let i = 0; i < 5200; i++) { pen.fillStyle = ['rgba(60,80,20,.4)', 'rgba(150,160,70,.4)', 'rgba(120,70,40,.28)', 'rgba(200,205,140,.4)', 'rgba(40,70,30,.4)'][i % 5]; pen.beginPath(); pen.arc(random() * n, random() * n, 1 + 5 * random(), 0, 7); pen.fill(); } }),
-    gravel: () => canvasTexture(4, 256, (pen, n) => { white(pen, n); for (let i = 0; i < 2600; i++) { const g = Math.round(110 + 140 * random()); pen.fillStyle = `rgba(${g},${g},${g - 8},.8)`; pen.beginPath(); pen.arc(random() * n, random() * n, 2 + 3 * random(), 0, 7); pen.fill(); } }),
-    grass: () => canvasTexture(14, 512, (pen, n) => { white(pen, n); for (let i = 0; i < 15000; i++) { pen.fillStyle = ['rgba(40,70,10,.24)', 'rgba(190,210,120,.24)', 'rgba(90,110,40,.24)'][i % 3]; pen.fillRect(random() * n, random() * n, 1.5, 2 + 5 * random()); } }),
-    asphalt: () => canvasTexture(8, 256, (pen, n) => { white(pen, n); speckle(pen, n, 9000, .35, .3, 2); }),
     duct: () => canvasTexture(4, 256, (pen, n) => { white(pen, n); for (let i = 0; i < 900; i++) { pen.fillStyle = `rgba(${random() < .5 ? '0,0,0' : '255,255,255'},${.035 * random()})`; const s = 8 + 26 * random(); pen.fillRect(random() * n, random() * n, s, s * .7); } }),
     books: () => canvasTexture(3, 512, (pen, n) => { pen.fillStyle = '#2b2520'; pen.fillRect(0, 0, n, n); let x = 0; const covers = ['#8d2f2b', '#23476b', '#d8cba8', '#2f5d46', '#c98a2b', '#5b3a63', '#e9e4d6', '#33383d', '#a8583a', '#4f7c8a', '#b9b1a0', '#6d1f33']; while (x < n) { const w = 9 + 17 * random(), h = n * (.62 + .3 * random()); pen.fillStyle = covers[Math.floor(random() * covers.length)]; pen.fillRect(x, n - h, w - 1, h); pen.fillStyle = 'rgba(255,255,255,.5)'; pen.fillRect(x + 2, n - h * .8, w - 5, 4); pen.fillRect(x + 2, n - h * .3, w - 5, 9); x += w; } }),
     louver: () => canvasTexture(.5, 64, (pen, n) => { white(pen, n); pen.fillStyle = 'rgba(0,0,0,.72)'; pen.fillRect(0, 0, n, n * .52); }),
     coil: () => canvasTexture(.5, 64, (pen, n) => { white(pen, n); pen.fillStyle = 'rgba(0,0,0,.6)'; for (let i = 0; i < 4; i++) { pen.fillRect(i * n / 4, 0, n / 11, n); pen.fillRect(0, i * n / 4, n, n / 11); } }),
   };
-  const surface = { paint: [.9, 0], carpet: [1, 0], concrete: [.85, 0], tile: [.45, 0], ceiling: [1, 0], wood: [.6, 0], brick: [.95, 0], block: [.95, 0], metal: [.45, .45], panel: [.7, .1], planted: [1, 0], gravel: [1, 0], grass: [1, 0], asphalt: [1, 0], duct: [.42, .72], books: [.85, 0], louver: [.5, .3], coil: [.6, .4], steel: [.35, .75], plastic: [.5, 0] };
+  // parts with a photo: name of the photo, the real color comes from the building description
+  const photoOf = { carpet: 'carpet', fabric: 'fabric', concrete: 'concrete', paving: 'concrete', wood: 'wood', woodfloor: 'woodfloor', brick: 'brick', gravel: 'gravel', grass: 'grass', planted: 'grass', asphalt: 'asphalt' }, photos = options.textures;
+  const photo = (name, bumps) => { const t = new T.Texture(photos.images[bumps ? name + '-bumps' : name]), size = photos.facts[name].feet; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / size[0], 1 / size[1]); t.anisotropy = 8; if (!bumps) t.encoding = T.sRGBEncoding; t.needsUpdate = true; return t; };
+  const surface = { plank: [.75, 0], fabric: [1, 0], woodfloor: [.38, 0], paint: [.9, 0], carpet: [1, 0], concrete: [.85, 0], tile: [.45, 0], ceiling: [1, 0], wood: [.6, 0], brick: [.95, 0], block: [.95, 0], metal: [.45, .45], panel: [.7, .1], planted: [1, 0], gravel: [1, 0], grass: [1, 0], asphalt: [1, 0], duct: [.42, .72], books: [.85, 0], louver: [.5, .3], coil: [.6, .4], steel: [.35, .75], plastic: [.5, 0] };
   const paint = css => new T.Color(css).convertSRGBToLinear();                    // colors are written as on a screen, the light is calculated in linear values
   const textureCache = {}, materialCache = {};
   const material = key => {
     if (materialCache[key]) return materialCache[key];
     const [name, color] = key.split('|');
-    if (name === 'glass') return materialCache[key] = new T.MeshStandardMaterial({ color: paint(color || '#9fc3cf'), transparent: true, opacity: .3, roughness: .06, metalness: .35, side: T.DoubleSide, depthWrite: false });
+    if (name === 'glass') return materialCache[key] = new T.MeshStandardMaterial({ color: paint(color || '#9fc3cf'), transparent: true, opacity: 1, roughness: .04, metalness: 0, side: T.DoubleSide, depthWrite: false });
     if (name === 'lamp') return materialCache[key] = new T.MeshStandardMaterial({ color: '#ffffff', emissive: paint('#fff1d6'), emissiveIntensity: .1, roughness: .7 });
+    const [roughness, metalness] = surface[name] || [.8, 0], picture = photoOf[name], brighter = name === 'plank' ? 1.75 : 1;       // the drawn boards are darker than their color
+    if (picture) { if (!textureCache[picture]) textureCache[picture] = [photo(picture), photo(picture, true)]; const bump = photos.facts[picture].bumps; return materialCache[key] = new T.MeshStandardMaterial({ color: paint(color || '#ffffff').multiplyScalar(1 / photos.facts.level), map: textureCache[picture][0], normalMap: textureCache[picture][1], normalScale: new T.Vector2(bump, bump), roughness, metalness, side: T.DoubleSide }); }
     if (!(name in textureCache)) textureCache[name] = textures[name] ? textures[name]() : null;
-    const [roughness, metalness] = surface[name] || [.8, 0];
-    return materialCache[key] = new T.MeshStandardMaterial({ color: paint(color || '#ffffff'), map: textureCache[name], roughness, metalness, side: T.DoubleSide });
+    return materialCache[key] = new T.MeshStandardMaterial({ color: paint(color || '#ffffff').multiplyScalar(brighter), map: textureCache[name], roughness, metalness, side: T.DoubleSide });
   };
   const finishKey = (finish, color, otherwise) => {
     const text = String(finish || '').toLowerCase();
-    const kind = /carpet/.test(text) ? 'carpet' : /^paint/.test(text) ? 'paint' : /brick/.test(text) ? 'brick' : /cmu|block/.test(text) ? 'block' : /wood|cedar|birch|oak|maple|walnut/.test(text) ? 'wood' : /corrugat|standing seam|ribbed|metal|zinc|steel|alumin/.test(text) ? 'metal' : /panel|cement|stone|acm|composite/.test(text) ? 'panel' : /tile|porcelain|ceramic/.test(text) ? 'tile' : /concrete|topping|terrazzo|epoxy|sealed/.test(text) ? 'concrete' : (otherwise || 'paint');
+    const kind = /board|plank|siding/.test(text) ? 'plank' : /carpet/.test(text) ? 'carpet' : /(wood|maple|gym|athletic).*floor/.test(text) ? 'woodfloor' : /^paint/.test(text) ? 'paint' : /brick/.test(text) ? 'brick' : /cmu|block/.test(text) ? 'block' : /wood|cedar|birch|oak|maple|walnut/.test(text) ? 'wood' : /corrugat|standing seam|ribbed|metal|zinc|steel|alumin/.test(text) ? 'metal' : /panel|cement|stone|acm|composite/.test(text) ? 'panel' : /tile|porcelain|ceramic/.test(text) ? 'tile' : /concrete|topping|terrazzo|epoxy|sealed/.test(text) ? 'concrete' : (otherwise || 'paint');
     return kind + '|' + (color || '#e8e5dd');
   };
 
@@ -97,7 +94,9 @@ function makeBuildingViewer(stage, scene, options) {
     triangle(b, owner, a, d, e, normals && [normals[0], normals[2], normals[3]], uvs && [uvs[0], uvs[2], uvs[3]]);
   };
   const area = polygon => polygon.reduce((sum, p, i) => { const q = polygon[(i + 1) % polygon.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+  const grassAreas = [];                                                         // planted areas get long grass
   const flat = (layerName, materialKey, owner, polygon, z, facesUp, holes) => {
+    if (facesUp && materialKey.startsWith('planted')) grassAreas.push({ polygon, holes: holes || [], z, tall: layerName === 'roof' ? 1.3 : 1.7, group: layers[layerName].group });
     const outline = area(polygon) < 0 ? [...polygon].reverse() : polygon, inner = (holes || []).map(h => area(h) > 0 ? [...h].reverse() : h);
     const vectors = p => p.map(q => new T.Vector2(q[0], q[1])), all = [...outline, ...inner.flat()].map(q => world([q[0], q[1], z])), b = bucket(layerName, materialKey);
     T.ShapeUtils.triangulateShape(vectors(outline), inner.map(vectors)).forEach(([i, j, k]) => facesUp ? triangle(b, owner, all[i], all[j], all[k]) : triangle(b, owner, all[i], all[k], all[j]));
@@ -223,7 +222,7 @@ function makeBuildingViewer(stage, scene, options) {
   list(architecture, 'rooms').forEach((r, i) => { const owner = item((r.name + ' ' + (r.number || '')).trim(), [Math.round(Math.abs(area(r.polygon))).toLocaleString('en-US') + ' ft²', r.floor_finish && 'Floor: ' + r.floor_finish], { room: i }); flat('floor', finishKey(r.floor_finish, r.floor_color || '#b9b4aa', 'carpet'), owner, r.polygon, .02, true); });
   const roofs = list(architecture, 'roofs');
   slab('floor', 'concrete|#c9c6bf', 'concrete|#bdbab3', item('Floor slab'), scene.outside_line, -.6, 0);
-  list(architecture, 'ceilings').forEach(c => { const owner = item('Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (/open/.test(c.type)) return; skirt('ceiling', 'paint|#e6e3dc', owner, c.polygon, c.height_ft, c.height_ft + .8); flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft, false, c.holes || holesIn(c.polygon)); });
+  list(architecture, 'ceilings').forEach(c => { const owner = item(c.name || 'Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (/open/.test(c.type)) return; if (!c.name) skirt('ceiling', 'paint|#e6e3dc', owner, c.polygon, c.height_ft, c.height_ft + .8); flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft, false, c.holes || holesIn(c.polygon)); });
   list(architecture, 'columns').forEach(c => { const key = finishKey(c.finish, c.color || '#8c9094', c.finish ? 'paint' : 'steel'), size = [].concat(c.size_ft || .67), owner = item('Column', [c.shape && c.shape[0].toUpperCase() + c.shape.slice(1), size.map(v => (v * 12).toFixed(0) + ' in.').join(' x ')]), f = frame(c.at, c.rotation_deg), a = size[0] / 2, b = (size[1] || size[0]) / 2; c.shape === 'round' ? round('walls', key, owner, f, 0, 0, c.base_ft || 0, c.top_ft, a, a, 16) : box('walls', key, owner, f, -a, a, -b, b, c.base_ft || 0, c.top_ft); });
   roofs.forEach(r => {
     const owner = item(r.name || 'Main roof', [Math.round(Math.abs(area(r.deck_polygon))).toLocaleString('en-US') + ' ft²', r.edge_finish && 'Edge: ' + r.edge_finish]), holes = holesIn(r.deck_polygon), edgeKey = finishKey(r.edge_finish, r.edge_color || '#6a6d6f', 'metal');
@@ -232,7 +231,7 @@ function makeBuildingViewer(stage, scene, options) {
     pad.forEach((p, i) => {                                                      // no raised edge where a roof of the same height or a higher one follows
       const q = pad[(i + 1) % pad.length], length = Math.hypot(q[0] - p[0], q[1] - p[1]), f = { origin: p, u: [(q[0] - p[0]) / length, (q[1] - p[1]) / length] }, inward = area(pad) > 0 ? 1 : -1, steps = Math.max(1, Math.round(length / 1.5));
       const free = k => { const s = (k + .5) * length / steps, outer = [p[0] + f.u[0] * s + f.u[1] * inward * 1.2, p[1] + f.u[1] * s - f.u[0] * inward * 1.2]; return !others.some(o => inside(outer, o.deck_polygon)); };
-      for (let from = 0, k = 0; k <= steps; k++) if (k === steps || !free(k)) { if (k > from) box('roof', edgeKey, owner, f, from * length / steps - .05, k * length / steps + .05, Math.min(-.05 * inward, wide * inward), Math.max(-.05 * inward, wide * inward), r.underside_ft - .05, r.edge_top_ft); from = k + 1; }
+      for (let from = 0, k = 0; k <= steps; k++) if (k === steps || !free(k)) { if (k > from) box('roof', edgeKey, owner, f, from * length / steps - .05, k * length / steps + .05, Math.min(-.05 * inward, wide * inward), Math.max(-.05 * inward, wide * inward), r.edge_base_ft || r.underside_ft - .05, r.edge_top_ft); from = k + 1; }
     });
     list(r, 'areas').forEach(a => { const kind = /plant|green|sedum/.test(a.surface) ? 'planted' : /gravel|stone|ballast/.test(a.surface) ? 'gravel' : /paver|concrete/.test(a.surface) ? 'tile' : /metal/.test(a.surface) ? 'metal' : 'paint', o = item(kind === 'planted' ? 'Planted roof' : 'Roof: ' + a.surface, [Math.round(a.area_ft2 || Math.abs(area(a.polygon))).toLocaleString('en-US') + ' ft²']), z = (a.z_ft || r.surface_ft) + .03, holes = [...holesIn(a.polygon), ...(a.holes || [])]; flat('roof', kind + '|' + (a.color || { planted: '#9aa56a', gravel: '#c9c5bb', tile: '#b9b6ae', metal: '#8d9194', paint: '#d8d8d4' }[kind]), o, a.polygon, z, true, holes); if (z > r.surface_ft + .1) [a.polygon, ...(a.holes || [])].forEach(p => skirt('roof', 'steel|#8b8f92', o, p, r.surface_ft, z)); });
     list(r, 'drains').forEach(d => round('roof', 'steel|#55585b', item('Roof drain'), frame(d.at), 0, 0, r.surface_ft, r.surface_ft + .35, .5, .35, 12));
@@ -265,21 +264,32 @@ function makeBuildingViewer(stage, scene, options) {
   });
 
   // ---------- outside
-  const siteLift = { lawn: -.75, 'planting bed': -.7, drive: -.72, parking: -.72, sidewalk: -.6, patio: -.58, curb: -.55, 'parking stripe': -.68 };
-  list(architecture, 'site').forEach(s => {
-    if (s.kind === 'tree') { const size = (s.size_ft && (s.size_ft[0] || s.size_ft)) || 16, f = frame(s.at), owner = item('Tree'), tall = size * .95; round('site', 'wood|#6d5643', owner, f, 0, 0, -.8, tall * .5, .45, .28, 8); const c = world([s.at[0], s.at[1], tall * .66]); ball('site', 'grass|#6f8f45', owner, c, size * .36, .9); ball('site', 'grass|#7d9b4f', owner, c.clone().add(new T.Vector3(size * .2, -size * .06, size * .1)), size * .26, .9); ball('site', 'grass|#648440', owner, c.clone().add(new T.Vector3(-size * .19, -size * .04, -size * .13)), size * .27, .9); return; }
+  const siteLift = { pavement: -.83, lawn: -.75, 'planting bed': -.7, drive: -.72, parking: -.72, sidewalk: -.6, patio: -.58, curb: -.55, 'parking stripe': -.66, 'sports field': -.74, track: -.73, playground: -.71 };
+  const around = scene.surroundings || {}, trees = [];
+  [...list(architecture, 'site'), ...list(around, 'site')].forEach(s => {
+    if (s.kind === 'tree') { trees.push(s); return; }
     if (!s.polygon || s.polygon.length < 3) return;
-    const key = { lawn: 'grass|#7d8f56', 'planting bed': 'planted|#8d9660', drive: 'asphalt|#7b7c7d', parking: 'asphalt|#7b7c7d', sidewalk: 'concrete|#d5d2ca', patio: 'concrete|#cbc7bd', curb: 'concrete|#c4c1b9', 'parking stripe': 'paint|#f4f4f0' }[s.kind] || 'concrete|#d5d2ca';
+    const key = { pavement: 'paving|#a9a59b', lawn: 'grass|' + (s.color || '#5f7038'), 'planting bed': 'planted|#6b6440', drive: 'asphalt|' + (s.color || '#6f7071'), parking: 'asphalt|' + (s.color || '#6a6b6c'), sidewalk: 'paving|#b9b5ab', patio: 'paving|#b5b1a7', curb: 'paving|#b3afa5', 'parking stripe': 'paint|' + (s.color || '#dcdcd6'), 'sports field': 'grass|#4f7038', track: 'asphalt|#7a4a3e', playground: 'gravel|#8d7a5f' }[s.kind] || 'paving|#b9b5ab';
     const owner = item(s.kind[0].toUpperCase() + s.kind.slice(1)), z = s.level_ft != null ? s.level_ft : siteLift[s.kind] == null ? -.6 : siteLift[s.kind];
     flat('site', key, owner, s.polygon, z, true); if (/sidewalk|patio|curb/.test(s.kind)) skirt('site', key, owner, s.polygon, -.85, z);
   });
   list(architecture, 'exterior').forEach(e => {
     const owner = item(e.kind[0].toUpperCase() + e.kind.slice(1), [e.material && 'Material: ' + e.material]), key = finishKey(e.material, e.color || '#8d9194', 'metal'), polygon = e.polygon || (Array.isArray(e.vertices) ? e.vertices.map(v => [v[0], v[1]]) : null), z = e.z_ft || 0, h = e.height_ft || .5;
-    if (e.at && /bollard/.test(e.kind) && e.size_ft && e.size_ft[0] > 1.5) { ball('walls', key, owner, world([e.at[0], e.at[1], z + e.size_ft[2] / 2]), e.size_ft[0] / 2, 1, true); return; }
-    if (e.at && /light pole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + e.size_ft[2]; round('walls', key, owner, f, 0, 0, z, top, .28, .2, 10); box('walls', key, owner, f, -.2, 2.2, -.35, .35, top - .1, top + .25); return; }
-    if (e.at && /flagpole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + ((e.size_ft && e.size_ft[2]) || 25); round('walls', 'steel|#c9cdd0', owner, f, 0, 0, z, top, .2, .1, 10); ball('walls', 'steel|#c9a94e', owner, world([e.at[0], e.at[1], top + .2]), .25, 1); return; }
-    if (e.at && /bike rack/.test(e.kind)) { const a = e.size_ft[0] / 2, up = e.size_ft[2], turn = (e.rotation_deg || 0) * Math.PI / 180, at = (x, h2) => [e.at[0] + x * Math.cos(turn), e.at[1] + x * Math.sin(turn), z + h2]; sweep('walls', key, owner, [at(-a, 0), at(-a, up * .7), at(-a * .7, up), at(a * .7, up), at(a, up * .7), at(a, 0)], .2, .2, 8); return; }
-    if (e.path) sweep('walls', key, owner, e.path, e.width_ft || .2, h); else if (polygon && polygon.length > 2) slab('walls', key, key, owner, polygon, z, z + h); else if (e.at && e.size_ft) box('walls', key, owner, frame(e.at, e.rotation_deg), -e.size_ft[0] / 2, e.size_ft[0] / 2, -e.size_ft[1] / 2, e.size_ft[1] / 2, z, z + (e.size_ft[2] || h));
+    if (e.at && /bollard/.test(e.kind) && e.size_ft && e.size_ft[0] > 1.5) { ball('site', key, owner, world([e.at[0], e.at[1], z - .65 + e.size_ft[2] / 2]), e.size_ft[0] / 2, 1, true); return; }
+    if (e.at && /light pole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + e.size_ft[2]; round('site', key, owner, f, 0, 0, z - .8, top, .28, .2, 10); box('site', key, owner, f, -.2, 2.2, -.35, .35, top - .1, top + .25); return; }
+    if (e.at && /flagpole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + ((e.size_ft && e.size_ft[2]) || 25); round('site', 'steel|#c9cdd0', owner, f, 0, 0, z, top, .2, .1, 10); ball('site', 'steel|#c9a94e', owner, world([e.at[0], e.at[1], top + .2]), .25, 1); return; }
+    if (e.at && /bike rack/.test(e.kind)) { const a = e.size_ft[0] / 2, up = e.size_ft[2], turn = (e.rotation_deg || 0) * Math.PI / 180, at = (x, h2) => [e.at[0] + x * Math.cos(turn), e.at[1] + x * Math.sin(turn), z + h2]; sweep('site', key, owner, [at(-a, 0), at(-a, up * .7), at(-a * .7, up), at(a * .7, up), at(a, up * .7), at(a, 0)], .2, .2, 8); return; }
+    if (e.path) sweep('site', key, owner, e.path, e.width_ft || .2, h); else if (polygon && polygon.length > 2) slab('site', key, key, owner, polygon, z, z + h); else if (e.at && e.size_ft) box('site', key, owner, frame(e.at, e.rotation_deg), -e.size_ft[0] / 2, e.size_ft[0] / 2, -e.size_ft[1] / 2, e.size_ft[1] / 2, z, z + (e.size_ft[2] || h));
+  });
+
+  // ---------- letters on a wall or a roof edge: from and to = the two ends (left and right for a person who reads it), ☼ = a yellow flower
+  const signs = list(architecture, 'signs').map(s => {
+    const long = Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]), high = s.height_ft * 1.7, canvas = document.createElement('canvas'), pen = canvas.getContext('2d'); canvas.width = 2048; canvas.height = Math.round(2048 * high / long);
+    const n = canvas.height, letter = n / 1.7 / .72, parts = s.text.split(/(☼)/); pen.font = `600 ${letter}px "Gill Sans", "Gill Sans MT", "Trebuchet MS", sans-serif`; pen.fillStyle = s.color || '#f4f3ee'; pen.textBaseline = 'alphabetic';
+    const wide = p => p === '☼' ? letter * .78 : pen.measureText(p).width, total = parts.reduce((sum, p) => sum + wide(p), 0), fit = Math.min(1, 2048 / total); pen.scale(fit, 1); let x = 0;
+    parts.forEach(p => { if (p === '☼') { const cx = x + wide(p) / 2, cy = n * .5; for (let i = 0; i < 18; i++) { pen.save(); pen.translate(cx, cy); pen.rotate(i * Math.PI / 9); pen.fillStyle = i % 2 ? '#e9b32a' : '#f3c843'; pen.beginPath(); pen.ellipse(letter * .3, 0, letter * .2, letter * .08, 0, 0, 7); pen.fill(); pen.restore(); } pen.fillStyle = '#7a5a26'; pen.beginPath(); pen.arc(cx, cy, letter * .19, 0, 7); pen.fill(); pen.fillStyle = s.color || '#f4f3ee'; } else pen.fillText(p, x, n * .5 + letter * .36); x += wide(p); });
+    const t = new T.CanvasTexture(canvas); t.encoding = T.sRGBEncoding; t.anisotropy = 8; const a = world([...s.from, s.z_ft - high / 2 + s.height_ft / 2]), b = world([...s.to, s.z_ft - high / 2 + s.height_ft / 2]), out = new T.Vector3(0, 1, 0).cross(a.clone().sub(b)).normalize().multiplyScalar(.5); a.add(out); b.add(out);
+    const g = new T.BufferGeometry(), c = b.clone(), d = a.clone(); c.y += high; d.y += high; g.setAttribute('position', new T.Float32BufferAttribute([a, b, c, a, c, d].flatMap(p => [p.x, p.y, p.z]), 3)); g.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2)); g.computeVertexNormals(); return [g, t];
   });
 
   // ---------- furniture and fixtures
@@ -287,15 +297,16 @@ function makeBuildingViewer(stage, scene, options) {
   const drawFurniture = {
     shelf(o, f, a, b, h, color) { const key = 'wood|' + (color || '#c9a878'), levels = Math.max(2, Math.round((h - .3) / 1.12)), gap = (h - .3) / levels, sides = b > .75 ? [-1, 1] : [1], bays = Math.max(1, Math.round(2 * a / 3)); for (let i = 0; i <= bays; i++) { const x = -a + 2 * a * i / bays; box('furniture', key, o, f, x - .04, x + .04, -b, b, 0, h); } for (let l = 0; l <= levels; l++) box('furniture', key, o, f, -a, a, -b, b, .25 + l * gap - .05, .25 + l * gap); if (sides.length === 1) box('furniture', key, o, f, -a, a, -b, -b + .05, 0, h); for (let l = 0; l < levels; l++) sides.forEach(s => { const z0 = .26 + l * gap, z1 = z0 + gap * .78, t0 = sides.length === 1 ? -b + .1 : s < 0 ? -b + .08 : .04, t1 = sides.length === 1 ? b - .1 : s < 0 ? -.04 : b - .08, d = bucket('furniture', 'books|#ffffff'), P = (x, t, z) => place(f, x, t, z), shift = random() * 3, u0 = shift, u1 = shift + 2 * a - .1, face = s < 0 ? t0 : t1; const A = P(-a + .05, face, z0), B = P(a - .05, face, z0), C = P(a - .05, face, z1), D = P(-a + .05, face, z1), uv = [[u0, 0], [u1, 0], [u1, 3], [u0, 3]]; s < 0 ? quad(d, o, A, B, C, D, null, uv) : quad(d, o, B, A, D, C, null, [uv[1], uv[0], uv[3], uv[2]]); quad(bucket('furniture', 'paint|#d9d2c0'), o, P(-a + .05, t0, z1), P(a - .05, t0, z1), P(a - .05, t1, z1), P(-a + .05, t1, z1)); }); },
     table(o, f, a, b, h, color) { box('furniture', 'wood|' + (color || '#caa576'), o, f, -a, a, -b, b, h - .12, h); legs('steel|#4d5053', o, f, a - .2, b - .2, h - .12, .12); },
+    drum(o, f, a, b, h, color) { round('furniture', 'steel|' + (color || '#caa576'), o, f, 0, 0, .15, h - .12, a * .82, a * .82, 40); round('furniture', 'plastic|' + (color || '#caa576'), o, f, 0, 0, h - .12, h, a, a, 40); },
     chair(o, f, a, b, h, color) { const key = 'plastic|' + (color || '#4d6f7d'), seat = Math.min(1.5, h * .52); box('furniture', key, o, f, -a, a, -b, b, seat - .12, seat); box('furniture', key, o, f, -a, a, -b, -b + .12, seat + .25, h); legs('steel|#5b5e61', o, f, a - .05, b - .05, seat - .1, .07); },
-    lounge(o, f, a, b, h, color) { const key = 'carpet|' + (color || '#7b8a5b'), arm = Math.min(.45, a * .3); box('furniture', key, o, f, -a, a, -b, b, .35, 1.35); box('furniture', key, o, f, -a, a, -b, -b + .6, 1.35, Math.max(h, 2.4)); box('furniture', key, o, f, -a, -a + arm, -b, b, 1.35, 2); box('furniture', key, o, f, a - arm, a, -b, b, 1.35, 2); legs('steel|#4d5053', o, f, a - .1, b - .1, .35, .12); },
+    lounge(o, f, a, b, h, color) { const key = 'fabric|' + (color || '#7b8a5b'), arm = Math.min(.45, a * .3); box('furniture', key, o, f, -a, a, -b, b, .35, 1.35); box('furniture', key, o, f, -a, a, -b, -b + .6, 1.35, Math.max(h, 2.4)); box('furniture', key, o, f, -a, -a + arm, -b, b, 1.35, 2); box('furniture', key, o, f, a - arm, a, -b, b, 1.35, 2); legs('steel|#4d5053', o, f, a - .1, b - .1, .35, .12); },
     counter(o, f, a, b, h, color) { box('furniture', 'wood|' + (color || '#bf9a6a'), o, f, -a + .06, a - .06, -b + .06, b - .06, .3, h - .13); box('furniture', 'paint|#3f4244', o, f, -a + .2, a - .2, -b + .2, b - .2, 0, .3); box('furniture', 'tile|#e6e3dc', o, f, -a, a, -b, b, h - .13, h); },
     desk(o, f, a, b, h, color) { drawFurniture.table(o, f, a, b, h, color); drawFurniture.screen(o, f, h); },
     screen(o, f, h) { box('furniture', 'plastic|#1d1f21', o, f, -.85, .85, -.05, .05, h + .35, h + 1.35); box('furniture', 'steel|#6f7377', o, f, -.08, .08, -.12, 0, h, h + .5); box('furniture', 'steel|#6f7377', o, f, -.4, .4, -.35, .2, h, h + .04); },
     block(o, f, a, b, h, color) { box('furniture', 'metal|' + (color || '#9aa0a5'), o, f, -a, a, -b, b, 0, h); }
   };
   list(architecture, 'furniture').forEach(x => {
-    const kind = x.kind.toLowerCase(), size = x.size_ft || [2, 2, 2.5], owner = item(x.kind[0].toUpperCase() + x.kind.slice(1)), draw = /shel|stack|bookcase/.test(kind) ? 'shelf' : /lounge|sofa|bench|ottoman/.test(kind) ? 'lounge' : /chair|stool/.test(kind) ? 'chair' : /computer/.test(kind) || /desk/.test(kind) ? 'desk' : /counter|casework|cabinet|millwork/.test(kind) ? 'counter' : /table/.test(kind) ? 'table' : 'block';
+    const kind = x.kind.toLowerCase(), size = x.size_ft || [2, 2, 2.5], owner = item(x.kind[0].toUpperCase() + x.kind.slice(1)), draw = /drum/.test(kind) ? 'drum' : /shel|stack|bookcase/.test(kind) ? 'shelf' : /lounge|sofa|bench|ottoman/.test(kind) ? 'lounge' : /chair|stool/.test(kind) ? 'chair' : /computer/.test(kind) || /desk/.test(kind) ? 'desk' : /counter|casework|cabinet|millwork/.test(kind) ? 'counter' : /table/.test(kind) ? 'table' : 'block';
     drawFurniture[draw](owner, frame(x.at, x.rotation_deg), size[0] / 2, size[1] / 2, size[2] || 2.5, x.color);
   });
   list(architecture, 'plumbing_fixtures').forEach(x => {
@@ -373,51 +384,47 @@ function makeBuildingViewer(stage, scene, options) {
   list(services, 'electrical').forEach(x => { const size = x.size_ft || [1.7, .5, 3.5], f = frame(x.at, x.rotation_deg), z = x.base_ft == null ? 2.5 : x.base_ft, owner = item((x.kind[0].toUpperCase() + x.kind.slice(1) + ' ' + (x.tag || '')).trim(), x.facts), [a, b, h] = [size[0] / 2, size[1] / 2, size[2]]; box('electrical', 'paint|#8f979c', owner, f, -a, a, -b, b, z, z + h); box('electrical', 'paint|#a5adb1', owner, f, -a + .12, a - .12, -b - .03, b + .03, z + .12, z + h - .12); });
   list(services, 'controls').forEach(x => { const owner = item(x.kind[0].toUpperCase() + x.kind.slice(1), [x.unit && 'Unit: ' + x.unit], { unit: x.unit, zone: zoneByUnit[x.unit] }), z = x.z_ft == null ? 4 : x.z_ft; box('controls', 'plastic|#fdfdf9', owner, frame(x.at, x.rotation_deg), -.2, .2, -.2, .2, z - .22, z + .22); });
 
+  // ---------- light
+  const renderer = new T.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  const view = new T.Scene(), camera = new T.PerspectiveCamera(38, 1, .3, 9500), root = new T.Group(); view.add(root);
+  const light = makeBuildingLight({ renderer, view, casters: root, camera, size: buildingSize, textures: photos, phone });
+  {                                                                              // picture from above: where is inside, and how high is the roof
+    const step = Math.max(.25, buildingSize / 2000), at = [low[0] - 8, low[1] - 8], size = [high[0] - low[0] + 16, high[1] - low[1] + 16], canvas = document.createElement('canvas'), pen = canvas.getContext('2d'); canvas.width = Math.ceil(size[0] / step); canvas.height = Math.ceil(size[1] / step);
+    const spot = p => [(p[0] - at[0]) / step, canvas.height - (p[1] - at[1]) / step], trace = polygon => { pen.beginPath(); polygon.forEach((p, i) => pen[i ? 'lineTo' : 'moveTo'](...spot(p))); pen.closePath(); }, tone = z => `rgb(${Math.round(Math.max(0, Math.min(255, z * 4)))},255,0)`;
+    pen.fillStyle = '#000'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.save(); trace(scene.outside_line); pen.clip(); pen.fillStyle = tone(12); pen.fillRect(0, 0, canvas.width, canvas.height); [...roofs].sort((a, b) => a.surface_ft - b.surface_ft).forEach(r => { trace(r.deck_polygon); pen.fillStyle = tone((r.underside_ft + r.surface_ft) / 2); pen.fill(); }); pen.restore();
+    const pixels = pen.getImageData(0, 0, canvas.width, canvas.height);
+    list(architecture, 'monitors').forEach(m => list(m, 'roof_faces').forEach(face => { const p = face.map(i => m.roof_vertices[i]), a = new T.Vector3(...p[1]).sub(new T.Vector3(...p[0])), n = a.clone().cross(new T.Vector3(...p[2]).sub(new T.Vector3(...p[0]))), spots = p.map(spot), xs = spots.map(q => q[0]), ys = spots.map(q => q[1]); if (Math.abs(n.z) < 1e-6) return; for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(canvas.height - 1, Math.max(...ys)); y++) for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(canvas.width - 1, Math.max(...xs)); x++) if (inside([x + .5, y + .5], spots)) { const px = at[0] + (x + .5) * step, py = at[1] + (canvas.height - y - .5) * step, z = p[0][2] - (n.x * (px - p[0][0]) + n.y * (py - p[0][1])) / n.z + .35, k = (y * canvas.width + x) * 4; pixels.data[k] = Math.max(0, Math.min(255, Math.round(z * 4))); pixels.data[k + 1] = 255; } }));
+    pen.putImageData(pixels, 0, 0); light.setPlaces(canvas, [at[0] - middle[0], middle[1] - at[1] - canvas.height * step, canvas.width * step, canvas.height * step]);
+  }
+
   // ---------- meshes
-  const root = new T.Group(), pickable = [];
+  const pickable = [];
   Object.values(layers).forEach(l => root.add(l.group));
   buckets.forEach(b => {
     if (!b.owner.length) return;
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.position, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.normal, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.uv, 2));
-    const base = material(b.materialKey), mesh = new T.Mesh(g, base.clone()); mesh.material.map = base.map;
-    const isGlass = b.materialKey.startsWith('glass'), isLamp = b.materialKey.startsWith('lamp');
+    const base = material(b.materialKey), mesh = new T.Mesh(g, base.clone()), isGlass = b.materialKey.startsWith('glass'), isLamp = b.materialKey.startsWith('lamp'), big = b.layerName === 'site' || b.layerName === 'roof';
+    light.prepare(mesh.material, { glass: isGlass, name: isGlass ? 'glass' : 'part', vary: big ? .3 : /^(brick|plank|panel|block)/.test(b.materialKey) ? .12 : 0, joints: b.materialKey.startsWith('paving') ? 5 : 0 }); if (/^(grass|planted|asphalt|gravel)/.test(b.materialKey)) mesh.material.envMapIntensity = .1;
+    if (['walls', 'glazing', 'furniture', 'plumbing'].includes(b.layerName)) mesh.layers.enable(1);
     mesh.castShadow = !isGlass && !isLamp && b.layerName !== 'floor'; mesh.receiveShadow = !isGlass && !isLamp; if (isGlass) mesh.renderOrder = 3;
     mesh.userData = { owner: b.owner, layerName: b.layerName, solidOpacity: mesh.material.opacity, isGlass, isLamp, color: mesh.material.color.clone() };
     layers[b.layerName].group.add(mesh); pickable.push(mesh); b.position = b.normal = b.uv = null;
   });
   const zoneMaterials = zones.map(z => { const v = z.polygon, o = area(v) < 0 ? [...v].reverse() : v, g = new T.BufferGeometry().setFromPoints(T.ShapeUtils.triangulateShape(o.map(p => new T.Vector2(p[0], p[1])), []).flat().map(i => world([o[i][0], o[i][1], .12]))), m = new T.MeshBasicMaterial({ transparent: true, opacity: .85, side: T.DoubleSide, toneMapped: false }); g.computeVertexNormals(); layers.temperatures.group.add(new T.Mesh(g, m)); return m; });
 
-  // ---------- light, sky
-  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 2 : 1.75)); renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
-  const view = new T.Scene(), camera = new T.PerspectiveCamera(38, 1, .3, 6000); view.add(root);
-  const skyMaterial = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { top: { value: new T.Color() }, horizon: { value: new T.Color() }, sun: { value: new T.Vector3(0, 1, 0) }, glow: { value: new T.Color() } }, vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 d;uniform vec3 top,horizon,sun,glow;void main(){vec3 n=normalize(d);float h=clamp(n.y,0.,1.);vec3 c=mix(horizon,top,pow(h,.55));float s=max(dot(n,sun),0.);c+=glow*(pow(s,350.)*2.+pow(s,9.)*.22);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}' });
-  const sky = new T.Mesh(new T.SphereGeometry(3500, 32, 16), skyMaterial); view.add(sky);
-  const ground = new T.Mesh(new T.CircleGeometry(2600, 48), new T.MeshStandardMaterial({ color: paint('#7f8a5e'), roughness: 1, depthWrite: false })); ground.renderOrder = -1; sky.renderOrder = -2; ground.rotation.x = -Math.PI / 2; ground.position.y = -.95; ground.receiveShadow = true; view.add(ground);
-  const skyLight = new T.HemisphereLight('#dfeaf5', '#a79f8c', .6), sunLight = new T.DirectionalLight('#fff4e0', 2.2), roomLight = new T.AmbientLight('#fff3df', 0), sideLight = new T.DirectionalLight('#fff6e8', 0);
-  sideLight.position.set(1, .35, .45); view.add(skyLight, sunLight, sunLight.target, roomLight, sideLight);       // side light: walls of different directions get different shades inside
-  sunLight.castShadow = true; sunLight.shadow.mapSize.set(phone ? 2048 : 4096, phone ? 2048 : 4096); const reach = buildingSize * .62; Object.assign(sunLight.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 10, far: buildingSize * 6 }); sunLight.shadow.bias = -.0006; sunLight.shadow.normalBias = .12;
-  // the sky that glass and metal reflect: a small picture of the horizon colors, new for each time of day
-  const skyPicture = document.createElement('canvas'); skyPicture.width = 64; skyPicture.height = 32;
-  const skyTexture = new T.CanvasTexture(skyPicture); skyTexture.mapping = T.EquirectangularReflectionMapping; skyTexture.encoding = T.sRGBEncoding;
-  const paintSky = (top, horizon) => { const pen = skyPicture.getContext('2d'), css = c => '#' + c.clone().convertLinearToSRGB().getHexString(), g = pen.createLinearGradient(0, 0, 0, 32); g.addColorStop(0, css(top)); g.addColorStop(.49, css(horizon)); g.addColorStop(.51, css(horizon.clone().lerp(new T.Color('#4a463c'), .65))); g.addColorStop(1, css(horizon.clone().multiplyScalar(.3))); pen.fillStyle = g; pen.fillRect(0, 0, 64, 32); skyTexture.needsUpdate = true; };
-  const reflections = new T.PMREMGenerator(renderer);
   const sunDirection = (month, hour) => {                                         // middle of the hour, day 21 of the month, standard time
     const day = 30.4 * month + 21, b = 2 * Math.PI * (day - 81) / 364, equation = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b), declination = 23.45 * Math.PI / 180 * Math.sin(2 * Math.PI * (284 + day) / 365), latitude = scene.latitude * Math.PI / 180;
     const solar = hour + .5 + (4 * (scene.longitude - 15 * scene.utc_offset) + equation) / 60, angle = (solar - 12) * Math.PI / 12, up = Math.sin(latitude) * Math.sin(declination) + Math.cos(latitude) * Math.cos(declination) * Math.cos(angle), east = -Math.cos(declination) * Math.sin(angle), north = Math.cos(latitude) * Math.sin(declination) - Math.sin(latitude) * Math.cos(declination) * Math.cos(angle);
     return new T.Vector3(east, up, -north).normalize();
   };
-  let time = [5, 14], currentView = 'outside', environment = null;
-  const mix = (a, b, k) => paint(a).lerp(paint(b), Math.max(0, Math.min(1, k)));
+  signs.forEach(([g, map]) => layers.roof.group.add(new T.Mesh(g, light.prepare(new T.MeshStandardMaterial({ map, alphaTest: .3, roughness: .5 }), { leaves: true, name: 'sign' }))));
+  const outdoors = makeBuildingOutdoors({ group: layers.site.group, world, light, textures: photos, aerial: around.aerial && Object.assign({ image: photos.images.aerial }, around.aerial), near: buildingSize * .5 + 260, trees, grassAreas, neighbors: list(around, 'neighbors'), phone });
+  let time = [5, 14], currentView = 'outside';
   function applyLight() {
-    const sun = sunDirection(time[0], time[1]), day = Math.max(0, Math.min(1, (sun.y + .08) / .25)), lampsOn = time[1] >= scene.light_hours[0] && time[1] < scene.light_hours[1], plain = currentView !== 'outside' && currentView !== 'walk', bright = plain ? Math.max(day, .85) : day;
-    const low = 1 - Math.min(1, Math.max(0, sun.y / .35)), u = skyMaterial.uniforms;
-    u.top.value.copy(mix('#0a1224', '#3f78bd', bright)); u.horizon.value.copy(mix('#26314a', '#cfdde8', bright)).lerp(mix('#e8a36b', '#e8a36b', 0), low * day * (1 - (plain ? 1 : 0)) * .55); u.sun.value.copy(sun); u.glow.value.set(sun.y > -.05 && !plain ? '#ffd9a0' : '#000000');
-    const from = plain && sun.y < .25 ? new T.Vector3(-.5, .8, .45).normalize() : sun; sunLight.position.copy(from).multiplyScalar(buildingSize * 2.4); sunLight.color.set(low > .5 && !plain ? '#ffd2a0' : '#fff4e2'); sunLight.intensity = plain ? 1.15 : 2.1 * Math.max(0, Math.min(1, (sun.y + .02) / .2));
-    skyLight.intensity = .12 + .42 * bright; const indoors = currentView === 'walk'; sideLight.intensity = indoors ? (lampsOn ? .34 : .08) : 0; roomLight.intensity = lampsOn ? (indoors ? .32 : .1 + .18 * (1 - bright)) : indoors ? .1 : 0; renderer.toneMappingExposure = .98;
-    pickable.forEach(m => { if (m.userData.isLamp) m.material.emissiveIntensity = lampsOn ? 1.6 : 0; if (m.userData.isGlass) { const night = lampsOn && bright < .4 && currentView === 'outside'; m.material.emissive.copy(paint(night ? '#ffcf87' : '#000000')); m.material.emissiveIntensity = night ? .8 : 0; if (night) m.material.opacity = .75; else if (m.material.opacity > .7) m.material.opacity = m.userData.solidOpacity; } });
-    if (environment) environment.dispose(); paintSky(u.top.value, u.horizon.value); environment = reflections.fromEquirectangular(skyTexture); view.environment = environment.texture; pickable.forEach(m => { m.material.envMapIntensity = .2 + .4 * bright; });
-    renderer.shadowMap.needsUpdate = true; redraw();
+    const sun = sunDirection(time[0], time[1]), day = Math.max(0, Math.min(1, (sun.y + .08) / .25)), lamps = time[1] >= scene.light_hours[0] && time[1] < scene.light_hours[1];
+    light.setTime({ sun, day, lamps, view: currentView }); outdoors.setMonth(time[0]);
+    pickable.forEach(m => { if (m.userData.isLamp) m.material.emissiveIntensity = lamps || currentView === 'lights' ? 2.6 : 0; if (m.userData.isGlass) { const night = lamps && day < .5 && currentView === 'outside'; m.material.emissive.copy(paint(night ? '#ffcf87' : '#000000')); m.material.emissiveIntensity = night ? .12 * (1 - day) : 0; } });
+    redraw();
   }
 
   // ---------- views
@@ -432,8 +439,7 @@ function makeBuildingViewer(stage, scene, options) {
   };
   const applyLayers = () => {
     const v = views[currentView];
-    Object.entries(layers).forEach(([name, l]) => { l.group.visible = l.visible; const ghost = (v.ghost || []).includes(name); l.group.children.forEach(m => { if (!m.userData.owner) return; const glass = m.userData.isGlass; m.material.transparent = ghost || glass; m.material.opacity = ghost ? (glass ? .06 : .13) : m.userData.solidOpacity; m.material.depthWrite = !ghost && !glass; m.castShadow = !ghost && !glass && !m.userData.isLamp && name !== 'floor'; m.renderOrder = ghost ? 4 : glass ? 3 : 0; const tint = v.colors && systemColors[name]; if (tint) m.material.color.copy(paint(tint)); else m.material.color.copy(m.userData.color); m.material.metalness = tint ? .1 : (material_metalness[m.uuid] === undefined ? (material_metalness[m.uuid] = m.material.metalness) : material_metalness[m.uuid]); m.material.needsUpdate = true; }); });
-    renderer.shadowMap.needsUpdate = true;
+    Object.entries(layers).forEach(([name, l]) => { l.group.visible = l.visible; const ghost = (v.ghost || []).includes(name); l.group.children.forEach(m => { if (!m.userData.owner) return; const glass = m.userData.isGlass; m.material.transparent = ghost || glass; m.material.opacity = ghost ? (glass ? .3 : .13) : m.userData.solidOpacity; m.material.depthWrite = !ghost && !glass; m.castShadow = !ghost && !glass && !m.userData.isLamp && name !== 'floor'; m.renderOrder = ghost ? 4 : glass ? 3 : 0; const tint = v.colors && systemColors[name]; if (tint) m.material.color.copy(paint(tint)); else m.material.color.copy(m.userData.color); m.material.metalness = tint ? .1 : (material_metalness[m.uuid] === undefined ? (material_metalness[m.uuid] = m.material.metalness) : material_metalness[m.uuid]); m.material.needsUpdate = true; }); });
   };
   const material_metalness = {}; pickable.forEach(m => { material_metalness[m.uuid] = m.material.metalness; });
 
@@ -452,24 +458,24 @@ function makeBuildingViewer(stage, scene, options) {
 
   // ---------- camera: orbit and walk
   const orbit = { target: new T.Vector3(0, 6, 0), turn: -.65, tilt: .5, distance: buildingSize * 1.35 }, walk = { at: new T.Vector3(0, 5.4, 0), turn: 0, tilt: 0 };
-  const lens = 30;                                                              // degrees; a long lens keeps the walls straight
+  const viewBack = () => new T.Vector3(Math.sin(orbit.turn) * Math.cos(orbit.tilt), Math.sin(orbit.tilt), Math.cos(orbit.turn) * Math.cos(orbit.tilt));   // from the target to the camera
+  const lens = 38;                                                              // degrees; a long lens keeps the walls straight
+  const clearPoints = scene.outside_line.filter((p, i, all) => i % Math.ceil(all.length / 16) === 0).map(p => world([p[0], p[1], 5]));
   let animation = 0, waiting = false;
   const redraw = () => { if (!waiting) { waiting = true; requestAnimationFrame(render); } };
-  let width = 0, height = 0;
   function render() {
     waiting = false;
     const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
-    if (w !== width || h !== height) { width = w; height = h; renderer.setSize(w, h, false); }
     camera.aspect = w / h; camera.fov = currentView === 'walk' ? (w < h ? 78 : 62) : lens;
-    if (currentView === 'walk') { camera.position.copy(walk.at); camera.lookAt(walk.at.x + Math.sin(walk.turn) * Math.cos(walk.tilt), walk.at.y + Math.sin(walk.tilt), walk.at.z - Math.cos(walk.turn) * Math.cos(walk.tilt)); } else { const fit = orbit.distance * (w / h < 1.25 ? 1.25 / (w / h) : 1); camera.position.set(orbit.target.x + Math.sin(orbit.turn) * Math.cos(orbit.tilt) * fit, orbit.target.y + Math.sin(orbit.tilt) * fit, orbit.target.z + Math.cos(orbit.turn) * Math.cos(orbit.tilt) * fit); camera.lookAt(orbit.target); }
-    camera.near = currentView === 'walk' ? .25 : 2; camera.updateProjectionMatrix(); sky.position.copy(camera.position); renderer.render(view, camera); drawLabels();
+    if (currentView === 'walk') { camera.position.copy(walk.at); camera.lookAt(walk.at.x + Math.sin(walk.turn) * Math.cos(walk.tilt), walk.at.y + Math.sin(walk.tilt), walk.at.z - Math.cos(walk.turn) * Math.cos(walk.tilt)); } else { camera.position.copy(orbit.target).addScaledVector(viewBack(), orbit.distance); camera.lookAt(orbit.target); }
+    camera.near = currentView === 'walk' ? .25 : Math.max(2, orbit.distance * .04); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); outdoors.clearView(camera.position, currentView === 'walk' ? [] : [...clearPoints, ...clearPoints.map(p => p.clone().add(new T.Vector3(camera.position.x - p.x, 0, camera.position.z - p.z).setLength(70)))]); light.draw(w, h); drawLabels();
   }
   function moveTo(object, goal, milliseconds) {
     cancelAnimationFrame(animation); const start = {}, begin = performance.now(); Object.keys(goal).forEach(k => { start[k] = goal[k].isVector3 ? object[k].clone() : object[k]; });
     if ('turn' in goal) { const full = 2 * Math.PI; goal.turn = start.turn + ((goal.turn - start.turn + Math.PI) % full + full) % full - Math.PI; }
-    const step = now => { const k = reducedMotion ? 1 : Math.min(1, (now - begin) / (milliseconds || 700)), e = k * k * (3 - 2 * k); Object.keys(goal).forEach(n => { if (goal[n].isVector3) object[n].copy(start[n]).lerp(goal[n], e); else object[n] = start[n] + (goal[n] - start[n]) * e; }); render(); if (k < 1) animation = requestAnimationFrame(step); }; animation = requestAnimationFrame(step);
+    const step = now => { const k = reducedMotion ? 1 : Math.min(1, (now - begin) / (milliseconds || 700)), e = k * k * (3 - 2 * k); Object.keys(goal).forEach(n => { if (goal[n].isVector3) object[n].copy(start[n]).lerp(goal[n], e); else object[n] = start[n] + (goal[n] - start[n]) * e; }); if (object === orbit) clampOrbit(); render(); if (k < 1) animation = requestAnimationFrame(step); }; animation = requestAnimationFrame(step);
   }
-  const shots = { outside: { turn: phone ? -.3 : -.65, tilt: .2, distance: buildingSize * 1.35, target: new T.Vector3(0, 6, 0) }, open: { turn: -.35, tilt: .95, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) }, hvac: { turn: -.45, tilt: .72, distance: buildingSize * 1.35, target: new T.Vector3(0, 8, 0) }, lights: { turn: -.35, tilt: .85, distance: buildingSize * 1.4, target: new T.Vector3(0, 4, 0) }, temperatures: { turn: -.35, tilt: 1, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) } };
+  const shots = { outside: { turn: phone ? -.3 : -.65, tilt: .15, distance: buildingSize * 1.35, target: new T.Vector3(0, 6, 0) }, open: { turn: -.35, tilt: .95, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) }, hvac: { turn: -.45, tilt: .72, distance: buildingSize * 1.35, target: new T.Vector3(0, 8, 0) }, lights: { turn: -.35, tilt: .85, distance: buildingSize * 1.4, target: new T.Vector3(0, 4, 0) }, temperatures: { turn: -.35, tilt: 1, distance: buildingSize * 1.45, target: new T.Vector3(0, 2, 0) } };
   // the distance and the middle of the view so that the building fills the picture, from any side and on any screen
   const roofHeight = Math.min(...roofs.map(r => r.edge_top_ft), 30);
   const framePoints = [...scene.outside_line.map(p => world([p[0], p[1], 0])), ...roofs.flatMap(r => r.deck_polygon.flatMap(p => [world([p[0], p[1], 0]), world([p[0], p[1], r.edge_top_ft])])), ...list(architecture, 'monitors').flatMap(m => list(m, 'roof_vertices').map(world))];
@@ -482,16 +488,23 @@ function makeBuildingViewer(stage, scene, options) {
       const spots = seen(), distance = needed(spots), middleOf = k => { const x = spots.map(s => s[k] / (distance - s[2])); return (Math.max(...x) + Math.min(...x)) / 2 * distance * .6; }; goal.target.addScaledVector(right, middleOf(0)).addScaledVector(up, middleOf(1));
     }
     const distance = needed(seen());
-    goal.distance = distance / (aspect < 1.25 ? 1.25 / aspect : 1); return goal;
+    goal.distance = distance;
+    if (goal.target.y < 0) { const up2 = -goal.target.y / back.y; goal.target.addScaledVector(back, up2); goal.distance -= up2; }     // the same camera, with the target on the ground
+    return goal;
   }
   // from above, a long building lies along the long side of the screen
   function longSideAcross(goal) {
     const usual = fillView(goal, insidePoints), turned = fillView(Object.assign({}, goal, { turn: goal.turn + Math.PI / 2 }), insidePoints);
     return turned.distance < usual.distance * .85 ? turned : usual;
   }
+  // a narrow screen shows the building from the side where it is the least wide
+  function nearestSide(goal) {
+    const usual = fillView(goal, framePoints); if (stage.clientWidth > stage.clientHeight) return usual;
+    const best = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(k => fillView(Object.assign({}, goal, { turn: goal.turn + k * Math.PI / 6 }), framePoints)).sort((a, b) => a.distance - b.distance)[0]; return best.distance < usual.distance * .8 ? best : usual;
+  }
   function setView(name, keepCamera) {
     currentView = name; Object.keys(layers).forEach(k => { layers[k].visible = views[name].show.includes(k); }); applyLayers(); applyLight();
-    if (!keepCamera) { if (name === 'walk') { if (scene.walk_start) { walk.at.copy(world([...scene.walk_start.at, 5.4])); walk.turn = scene.walk_start.turn_deg * Math.PI / 180; } walk.tilt = 0; } else { const goal = Object.assign({}, shots[name]); if (scene.first_turn_deg != null) goal.turn += scene.first_turn_deg * Math.PI / 180; moveTo(orbit, name === 'outside' ? fillView(goal, framePoints) : longSideAcross(goal)); } }
+    if (!keepCamera) { if (name === 'walk') { if (scene.walk_start) { walk.at.copy(world([...scene.walk_start.at, 5.4])); walk.turn = scene.walk_start.turn_deg * Math.PI / 180; } walk.tilt = 0; } else { const goal = Object.assign({}, shots[name]); if (scene.first_turn_deg != null) goal.turn += scene.first_turn_deg * Math.PI / 180; moveTo(orbit, name === 'outside' ? nearestSide(goal) : longSideAcross(goal)); } }
     if (options.onView) options.onView(name); redraw();
   }
 
@@ -510,37 +523,101 @@ function makeBuildingViewer(stage, scene, options) {
     return hit && { index: hit.object.userData.owner[hit.faceIndex], layerName: hit.object.userData.layerName, point: hit.point };
   }
 
-  // ---------- fingers, mouse, keys
-  const fingers = new Map(); let moved = 0, spread = 0, center = null;
-  const clampOrbit = () => { orbit.tilt = Math.max(.03, Math.min(1.53, orbit.tilt)); orbit.distance = Math.max(12, Math.min(buildingSize * 7, orbit.distance)); };
-  const pan = (dx, dy) => { const k = orbit.distance * .0011, right = new T.Vector3(Math.cos(orbit.turn), 0, -Math.sin(orbit.turn)), away = new T.Vector3(-Math.sin(orbit.turn), 0, -Math.cos(orbit.turn)); orbit.target.addScaledVector(right, -dx * k).addScaledVector(away, dy * k); };
+  // ---------- fingers, mouse, keys, buttons on the screen
+  const eye = 5.4, lowestCamera = 5.5, screenShape = () => { const a = stage.clientWidth / (stage.clientHeight || 1); return a < 1.25 ? 1.25 / a : 1; };
+  function clampOrbit() {                                                        // the camera stays above the ground and near the building
+    const t = orbit.target, far = buildingSize * 1.1, off = Math.hypot(t.x, t.z);
+    if (off > far) { t.x *= far / off; t.z *= far / off; }
+    t.y = Math.max(0, Math.min(45, t.y)); orbit.distance = Math.max(14, Math.min(buildingSize * 2.8, orbit.distance));
+    orbit.tilt = Math.max(.02, Math.asin(Math.max(-1, Math.min(1, (lowestCamera - t.y) / orbit.distance))), Math.min(1.54, orbit.tilt));
+  }
+  const groundPoint = (clientX, clientY, level) => {                              // the point of a level plane under the pointer
+    const r = stage.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((clientX - r.left) / r.width * 2 - 1, 1 - (clientY - r.top) / r.height * 2), camera);
+    const o = ray.ray.origin, d = ray.ray.direction; if (d.y > -.02) return null; const k = (level - o.y) / d.y; return k > 0 && k < orbit.distance * 5 ? o.clone().addScaledVector(d, k) : null;
+  };
+  function turnAround(pivot, turn, tilt) {                                        // the picked point keeps its place on the screen
+    const before = orbit.tilt, t = orbit.target; orbit.tilt += tilt; const kept = Math.max(.02, Math.min(1.54, orbit.tilt)); orbit.tilt = kept;
+    const offset = t.clone().sub(pivot), right = new T.Vector3(Math.cos(orbit.turn), 0, -Math.sin(orbit.turn)); offset.applyAxisAngle(right, before - kept).applyAxisAngle(new T.Vector3(0, 1, 0), turn); orbit.turn += turn;
+    t.copy(pivot).add(offset); const back = viewBack(), level = Math.max(0, Math.min(12, pivot.y)), slide = (level - t.y) / Math.max(.02, back.y);
+    if (slide < orbit.distance - 14 && slide > -orbit.distance * 3) { t.addScaledVector(back, slide); orbit.distance -= slide; }
+    clampOrbit();
+  }
+  const zoomAt = (k, point) => { const to = Math.max(14, Math.min(buildingSize * 2.8, orbit.distance * k)), real = to / orbit.distance; if (point) orbit.target.lerp(point, 1 - real); orbit.distance = to; clampOrbit(); };
+  // solid parts of the walls: doors and cased openings are free
+  const barriers = walls.filter(w => w.base_ft < 3 && w.top_ft > 3).flatMap(w => { const free = (w.openings || []).filter(o => (o.leafs > 0 || /door|cased/.test(o.type)) && !(o.sill_ft > 1)).map(o => [o.offset_ft, o.offset_ft + o.width_ft]).sort((a, b) => a[0] - b[0]), parts = []; let at = 0; free.forEach(([a, b]) => { if (a > at) parts.push([at, a]); at = Math.max(at, b); }); if (at < w.length) parts.push([at, w.length]); return parts.filter(p => p[1] - p[0] > .3).map(([a, b]) => { const p = place(w.f, a, 0, 0), q = place(w.f, b, 0, 0); return [p.x, p.z, q.x, q.z, .75 + w.thickness_ft / 2]; }); });
+  function stepWalk(distance, sideways) {
+    const s = sideways || 0, dx = Math.sin(walk.turn) * distance + Math.cos(walk.turn) * s, dz = -Math.cos(walk.turn) * distance + Math.sin(walk.turn) * s, steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .4)), p = walk.at, far = buildingSize * 1.1;
+    for (let n = 0; n < steps; n++) {
+      p.x = Math.max(-far, Math.min(far, p.x + dx / steps)); p.z = Math.max(-far, Math.min(far, p.z + dz / steps));
+      barriers.forEach(([ax, az, bx, bz, keep]) => { const ux = bx - ax, uz = bz - az, k = Math.max(0, Math.min(1, ((p.x - ax) * ux + (p.z - az) * uz) / (ux * ux + uz * uz))), qx = p.x - ax - ux * k, qz = p.z - az - uz * k, d = Math.hypot(qx, qz); if (d < keep && d > .001) { p.x += qx / d * (keep - d); p.z += qz / d * (keep - d); } });
+    }
+    redraw();
+  }
+  // movement as long as a key or a button is held: forward, back, left, right, turnLeft, turnRight, up, down, closer, farther
+  const held = new Set(); let fast = false, moving = 0, clock = 0, zoomLeft = 0, zoomPoint = null;
+  const speed = {}; const names = ['forward', 'right', 'turn', 'rise', 'zoom']; names.forEach(n => { speed[n] = 0; });
+  function tick(now) {
+    const seconds = Math.min(.05, (now - clock) / 1000 || .016); clock = now; const has = n => held.has(n) ? 1 : 0, wish = { forward: has('forward') - has('back'), right: has('right') - has('left'), turn: has('turnRight') - has('turnLeft'), rise: has('up') - has('down'), zoom: has('farther') - has('closer') };
+    let busy = false; names.forEach(n => { speed[n] += (wish[n] - speed[n]) * (reducedMotion ? 1 : Math.min(1, seconds * 12)); if (Math.abs(speed[n]) < .01 && !wish[n]) speed[n] = 0; else busy = true; });
+    if (currentView === 'walk') { const pace = (fast ? 26 : 11) * seconds; walk.turn += speed.turn * 1.5 * seconds; walk.tilt = Math.max(-1.2, Math.min(1.2, walk.tilt + speed.rise * seconds)); const along = speed.forward - speed.zoom; if (along || speed.right) stepWalk(along * pace, speed.right * pace); } else {
+      const pace = orbit.distance * (fast ? 1.4 : .55) * seconds; if (speed.forward || speed.right) orbit.target.addScaledVector(new T.Vector3(-Math.sin(orbit.turn), 0, -Math.cos(orbit.turn)), speed.forward * pace).addScaledVector(new T.Vector3(Math.cos(orbit.turn), 0, -Math.sin(orbit.turn)), speed.right * pace);
+      orbit.turn -= speed.turn * 1.1 * seconds; orbit.tilt += speed.rise * .8 * seconds; if (speed.zoom) orbit.distance *= Math.exp(speed.zoom * 1.3 * seconds);
+      if (zoomLeft) { const part = Math.abs(zoomLeft) < .004 || reducedMotion ? zoomLeft : zoomLeft * Math.min(1, seconds * 14); zoomLeft -= part; zoomAt(Math.exp(part), zoomPoint); if (zoomLeft) busy = true; }
+      clampOrbit();
+    }
+    redraw(); moving = busy ? requestAnimationFrame(tick) : 0;
+  }
+  const wake = () => { cancelAnimationFrame(animation); if (!moving) { clock = performance.now(); moving = requestAnimationFrame(tick); } };
+  const hold = (name, on) => { if (on) held.add(name); else held.delete(name); wake(); };
+  const fingers = new Map(); let moved = 0, spread = 0, center = null, pivot = null, grabbed = null, twist = 0;
   const canvas = renderer.domElement;
-  canvas.addEventListener('pointerdown', e => { cancelAnimationFrame(animation); try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* a test pointer has no capture */ } fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 1) moved = 0; spread = 0; center = null; });
+  const startDrag = (x, y, move) => { pivot = null; grabbed = null; if (currentView === 'walk') return; if (move) grabbed = groundPoint(x, y, Math.min(6, orbit.target.y)); else pivot = groundPoint(x, y, 6) || orbit.target.clone(); };
+  const moveGround = (x, y, dx, dy) => {
+    const now = grabbed && groundPoint(x, y, grabbed.y);
+    if (now) orbit.target.add(grabbed.clone().sub(now).setY(0)); else { const k = orbit.distance * .0011; orbit.target.addScaledVector(new T.Vector3(Math.cos(orbit.turn), 0, -Math.sin(orbit.turn)), -dx * k).addScaledVector(new T.Vector3(-Math.sin(orbit.turn), 0, -Math.cos(orbit.turn)), dy * k); }
+    clampOrbit(); camera.position.copy(orbit.target).addScaledVector(viewBack(), orbit.distance); camera.lookAt(orbit.target); camera.updateMatrixWorld();
+  };
+  canvas.addEventListener('pointerdown', e => {
+    e.preventDefault(); stage.focus({ preventScroll: true }); cancelAnimationFrame(animation); zoomLeft = 0; try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* a test pointer has no capture */ }
+    fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 1) { moved = 0; startDrag(e.clientX, e.clientY, e.button === 2 || e.button === 1 || e.shiftKey); } spread = 0; center = null;
+  });
   canvas.addEventListener('pointermove', e => {
     const p = fingers.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; moved += Math.abs(dx) + Math.abs(dy); fingers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (fingers.size >= 2) { const [a, b] = [...fingers.values()], gap = Math.hypot(a[0] - b[0], a[1] - b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (spread && currentView !== 'walk') { orbit.distance *= spread / gap; pan(c[0] - center[0], c[1] - center[1]); } else if (spread) stepWalk((gap - spread) * .05); spread = gap; center = c; moved += 9; } else if (currentView === 'walk') { walk.turn -= dx * .005; walk.tilt = Math.max(-1.2, Math.min(1.2, walk.tilt + dy * .005)); } else if (e.buttons === 2 || e.shiftKey) pan(dx, dy); else { orbit.turn -= dx * .007; orbit.tilt += dy * .006; }
-    clampOrbit(); redraw();
+    if (fingers.size >= 2) {                                                     // two fingers: move, zoom and turn
+      const [a, b] = [...fingers.values()], gap = Math.hypot(a[0] - b[0], a[1] - b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], angle = Math.atan2(b[1] - a[1], b[0] - a[0]); moved += 9;
+      if (spread && currentView === 'walk') stepWalk((gap - spread) * .05 - (c[1] - center[1]) * .06, -(c[0] - center[0]) * .06);
+      else if (spread) { const at = groundPoint(c[0], c[1], 0); zoomAt(spread / gap, at); let turned = angle - twist; if (turned > Math.PI) turned -= 2 * Math.PI; if (turned < -Math.PI) turned += 2 * Math.PI; if (Math.abs(turned) < .4) turnAround(at || orbit.target.clone(), turned, 0); grabbed = null; moveGround(c[0], c[1], c[0] - center[0], c[1] - center[1]); }
+      else grabbed = null;
+      spread = gap; center = c; twist = angle;
+    } else if (currentView === 'walk') { walk.turn -= dx * .005; walk.tilt = Math.max(-1.2, Math.min(1.2, walk.tilt + dy * .005)); } else if (pivot) turnAround(pivot, -dx * .006, dy * .005); else moveGround(e.clientX, e.clientY, dx, dy);
+    redraw();
   });
   const release = e => {
-    if (!fingers.delete(e.pointerId)) return; spread = 0; center = null;
-    if (e.type === 'pointerup' && moved < 8 && !fingers.size) { const hit = hitAt(e.clientX, e.clientY); if (currentView === 'walk' && hit && hit.layerName === 'floor') { const goal = hit.point.clone(); goal.y = 5.4; const far = goal.distanceTo(walk.at); moveTo(walk, { at: goal }, Math.min(1600, 250 + far * 30)); } else selectItem(hit ? hit.index : null, hit && hit.point); }
+    if (!fingers.delete(e.pointerId)) return; spread = 0; center = null; if (fingers.size === 1) { const [x, y] = [...fingers.values()][0]; startDrag(x, y, false); }
+    if (e.type === 'pointerup' && moved < 8 && !fingers.size && e.button !== 2) { const hit = hitAt(e.clientX, e.clientY); if (currentView === 'walk' && hit && /floor|site/.test(hit.layerName)) goThere(hit.point); else selectItem(hit ? hit.index : null, hit && hit.point); }
   };
+  const goThere = point => { const goal = point.clone(); goal.y = eye; const far = goal.distanceTo(walk.at); moveTo(walk, { at: goal }, Math.min(1800, 250 + far * 30)); };
   canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release); canvas.addEventListener('contextmenu', e => e.preventDefault());
-  canvas.addEventListener('wheel', e => { e.preventDefault(); if (currentView === 'walk') stepWalk(-e.deltaY * .02); else { orbit.distance *= Math.exp(e.deltaY * .001); clampOrbit(); } redraw(); }, { passive: false });
-  function stepWalk(distance, sideways) { const s = sideways || 0; walk.at.x += Math.sin(walk.turn) * distance + Math.cos(walk.turn) * s; walk.at.z += -Math.cos(walk.turn) * distance + Math.sin(walk.turn) * s; redraw(); }
+  canvas.addEventListener('dblclick', e => { const hit = hitAt(e.clientX, e.clientY); if (hit && currentView !== 'walk') moveTo(orbit, { target: hit.point.clone().setY(Math.max(0, hit.point.y)), distance: Math.max(36, orbit.distance * .45) }); });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1, d = Math.max(-240, Math.min(240, e.deltaY * lines)); cancelAnimationFrame(animation); if (currentView === 'walk') { stepWalk(-d * .03); return; } if (!zoomLeft) zoomPoint = groundPoint(e.clientX, e.clientY, 0); zoomLeft = Math.max(-1.2, Math.min(1.2, zoomLeft + d * .0016)); wake(); }, { passive: false });
   stage.tabIndex = 0;
-  stage.addEventListener('keydown', e => { const k = e.key.toLowerCase(), w = currentView === 'walk'; const act = { arrowup: () => w ? stepWalk(2) : (orbit.tilt += .08), arrowdown: () => w ? stepWalk(-2) : (orbit.tilt -= .08), arrowleft: () => w ? (walk.turn -= .12) : (orbit.turn -= .1), arrowright: () => w ? (walk.turn += .12) : (orbit.turn += .1), w: () => w && stepWalk(2), s: () => w && stepWalk(-2), a: () => w && stepWalk(0, -2), d: () => w && stepWalk(0, 2), '+': () => (orbit.distance *= .87), '=': () => (orbit.distance *= .87), '-': () => (orbit.distance /= .87) }[k]; if (act) { e.preventDefault(); act(); clampOrbit(); redraw(); } });
+  const keyNames = { w: 'forward', s: 'back', a: 'left', d: 'right', q: 'turnLeft', e: 'turnRight', r: 'up', f: 'down', pageup: 'up', pagedown: 'down', arrowup: 'forward', arrowdown: 'back', arrowleft: 'left', arrowright: 'right', '+': 'closer', '=': 'closer', '-': 'farther' };
+  const keyName = k => currentView === 'walk' && k === 'arrowleft' ? 'turnLeft' : currentView === 'walk' && k === 'arrowright' ? 'turnRight' : keyNames[k];
+  addEventListener('keydown', e => { fast = e.shiftKey; if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; const name = keyName(e.key.toLowerCase()); if (name) { e.preventDefault(); if (!e.repeat) hold(name, true); } });
+  addEventListener('keyup', e => { fast = e.shiftKey; const k = e.key.toLowerCase(); [keyNames[k], keyName(k)].forEach(name => { if (name && held.has(name)) hold(name, false); }); });
+  addEventListener('blur', () => { if (held.size) { held.clear(); wake(); } });
 
   stage.append(canvas, labelBox);
   const sizeWatch = new ResizeObserver(redraw); sizeWatch.observe(stage);
   return {
-    items, layers, setView, selectItem, redraw, stepWalk,
+    items, layers, setView, selectItem, redraw, stepWalk, hold, orbit, walk, camera,
     setTime(month, hour) { time = [month, hour]; applyLight(); },
     setLayer(name, visible) { layers[name].visible = visible; applyLayers(); redraw(); },
     setTemperatures(values, color) { values.forEach((v, i) => { zoneMaterials[i].color.copy(paint(color(v))); labels.temperatures[i].element.textContent = labels.temperatures[i].text = v == null ? 'No data' : Math.round(v * 10) / 10 + ' °F'; }); redraw(); },
-    zoom(k) { if (currentView === 'walk') stepWalk(k < 1 ? 4 : -4); else { orbit.distance *= k; clampOrbit(); } redraw(); },
-    showItem(index) { const x = items[index]; selectItem(index); if (x.at && currentView !== 'walk') moveTo(orbit, { target: world(x.at), distance: Math.max(26, buildingSize * .22) }); },
-    goToRoom(index) { const r = architecture.rooms[index], at = r.label_at || r.polygon[0]; selectItem(items.findIndex(x => x.room === index), world([at[0], at[1], 0])); if (currentView === 'walk') moveTo(walk, { at: world([at[0], at[1], 5.4]) }, 900); else { const p = r.polygon, wide = Math.sqrt(Math.abs(area(p))); moveTo(orbit, { target: world([at[0], at[1], 3]), distance: Math.max(34, wide * 2.4) }); } },
+    view: () => currentView,
+    finished: () => light.progress() === 1,                                       // the still picture has all its light
+    showItem(index) { const x = items[index]; selectItem(index); if (x.at && currentView !== 'walk') moveTo(orbit, { target: world(x.at), distance: Math.max(26, buildingSize * .22) * screenShape() }); },
+    goToRoom(index) { const r = architecture.rooms[index], at = r.label_at || r.polygon[0]; selectItem(items.findIndex(x => x.room === index), world([at[0], at[1], 0])); if (currentView === 'walk') moveTo(walk, { at: world([at[0], at[1], 5.4]) }, 900); else { const p = r.polygon, wide = Math.sqrt(Math.abs(area(p))); moveTo(orbit, { target: world([at[0], at[1], 3]), distance: Math.max(34, wide * 2.4) * screenShape() }); } },
     count: () => pickable.reduce((n, m) => n + m.userData.owner.length, 0)
   };
 }
