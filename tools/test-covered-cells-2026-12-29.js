@@ -110,5 +110,29 @@ check(panelLabel('lighting', 'PanelXXX', '1') === 'Lighting Panel Number', '11: 
 check(panelLabel('lighting', 'Circuit 12 Status', '1') !== 'Lighting Circuit Number', '11 near miss: a real circuit point keeps its own label (' + panelLabel('lighting', 'Circuit 12 Status', '1') + ')');
 check(panelLabel('ahu', 'HP Low Limit Run', 'Off') === 'Low Limit Run Status / State', '11 near miss: HP Low Limit Run is not renamed without proof (' + panelLabel('ahu', 'HP Low Limit Run', 'Off') + ')');
 
+// 12: an exhaust fan is not the terminal fan; a bare "Fan" next to an exhaust fan enable stays the terminal fan command
+c = covered('fpb', ['Fan', 'Exhaust Fan Enable'], () => 'On');
+check(!c.termFanStatus && c.termFanEnable === 'Fan', '12: "Fan" next to "Exhaust Fan Enable" is the terminal fan enable, not the status (' + c.termFanEnable + ' / ' + c.termFanStatus + ')');
+c = covered('fpb', ['Exhaust Fan Enable'], () => 'On');
+check(!c.termFanEnable, '12: "Exhaust Fan Enable" alone does not cover the terminal fan enable (' + c.termFanEnable + ')');
+c = covered('fpb', ['Terminal Fan Enable Command'], () => 'On');
+check(!!c.termFanEnable, '12 near miss: "Terminal Fan Enable Command" covers the terminal fan enable');
+
+// 13: a label keeps the number or the letter of the name; a unit tag on its own row type is not a qualifier
+check(panelLabel('ahu', 'Cooling Stage 2', '1') === 'Cooling Stage 2', '13: "Cooling Stage 2" keeps the stage (' + panelLabel('ahu', 'Cooling Stage 2', '1') + ')');
+check(panelLabel('chwp', 'Cooling Tower 2 Fan Reverse', 'On') === 'Cooling Tower 2 Fan Reverse Command', '13: "Cooling Tower 2 Fan Reverse" keeps the tower number (' + panelLabel('chwp', 'Cooling Tower 2 Fan Reverse', 'On') + ')');
+check(panelLabel('chwp', 'Compressor 1 Min RPM', '10') !== panelLabel('chwp', 'Compressor 2 Min RPM', '10'), '13: two compressors do not share one label');
+check(typeof sandbox.emKeepQualifier === 'function' && sandbox.emKeepQualifier('Cooling Stage 2', 'Cooling Stage 2 Status', 'ahu') === 'Cooling Stage 2 Status', '13 near miss: a label that has the number is not changed');
+check(typeof sandbox.emKeepQualifier === 'function' && sandbox.emKeepQualifier('AHU-1 - Cooling Enabled', 'Air Handler Cooling Enable Status', 'ahu') === 'Air Handler Cooling Enable Status', '13 near miss: the unit tag on an air handler row is not a qualifier');
+check(typeof sandbox.emKeepQualifier === 'function' && sandbox.emKeepQualifier('AHU-3 Communications Failure', 'Communication Alarm / Fault Flag', 'controls') !== 'Communication Alarm / Fault Flag', '13: on a controller row that holds several units the unit number stays');
+
+// 14: a heating valve command is the enable of a hot water heater; a status of the valve and an electric unit heater with no output are not
+c = covered('heater', ['Heating Valve 1'], () => '0.0 %');
+check(c.enable === 'Heating Valve 1', '14: "Heating Valve 1" fills the heater enable (' + c.enable + ')');
+c = covered('heater', ['Heating Valve Status'], () => 'Open');
+check(!c.enable, '14 near miss: a valve status does not fill the heater enable (' + c.enable + ')');
+c = covered('heater', ['Unit Heater Amperage', 'Unit Heater Runtime Hours Exceeded'], (n) => (/Amperage/.test(n) ? '3.5 A' : 'Normal'));
+check(!c.enable, '14 near miss: an electric unit heater with no output stays a gap (' + c.enable + ')');
+
 console.log(passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

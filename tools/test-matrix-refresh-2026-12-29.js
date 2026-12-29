@@ -258,13 +258,13 @@ section('F', () => {
   // the program did NOT change: nothing is marked, the point is open
   const open = run({ rows, units: [unit('Room 108 - VAV-8', '#vav_8')] });
   const stays = apply(rows, [], open).rows[0];
-  check('Old Point' in stays.pointsRaw && !stays.pointsGone, 'F6 with no proof of a change the point stays (never hidden on a guess)');
-  eq(open.lists.open.map((x) => x.name), ['Old Point'], 'F7 it is listed as open');
+  check(!('Old Point' in stays.pointsRaw) && stays.pointsGone['Old Point'].value === '5' && /has no block/.test(stays.pointsGone['Old Point'].why), 'F6 with no proof of a change the backup is the source of truth: the point is gone with its value and the reason');
+  eq(open.lists.open.map((x) => x.name), [], 'F7 nothing is open when no block fits the name');
   // the log says the program changed
   const byLog = run({ rows, units: [unit('Room 108 - VAV-8', '#vav_8')], changes: [{ kind: 'definition', ref: '#vav_8', date: '2026-11-13', from: 'old_prog', to: 'prog_vav' }] });
   eq(byLog.lists.gone.length, 1, 'F8 a log line of a change of the program after the matrix was made is a proof');
   const beforeLog = run({ rows, units: [unit('Room 108 - VAV-8', '#vav_8')], changes: [{ kind: 'definition', ref: '#vav_8', date: '2026-05-01', from: 'old_prog', to: 'prog_vav' }] });
-  eq(beforeLog.lists.gone.length, 0, 'F9 a change before the matrix was made is no proof');
+  check(beforeLog.lists.gone.length === 1 && /has no block/.test(beforeLog.lists.gone[0].why), 'F9 a change before the matrix was made is no proof: the reason is the missing block');
   // two blocks of one name that are not an input and a status stay two points
   const twin = { prog_vav: { program: 'prog_vav', modified: '2020-01-01', points: [block('m1', 'm$bmsvsx1', 'Mode'), block('m2', 'm$bavsx1', 'Mode')], others: [] } };
   const twinRun = run({ rows: [row('Room 109 - VAV-9', { pointsRaw: {} })], units: [unit('Room 109 - VAV-9', '#vav_9')], programs: twin });
@@ -369,11 +369,12 @@ section('N', () => {
   const progNames = (blocks, others) => ({ prog_vav: { program: 'prog_vav', modified: '2020-01-01', points: blocks, others: others || [] } });
   const openNames = (result) => result.lists.open.map((x) => x.name).sort();
   const addedNames = (result) => result.lists.pointsAdded.map((x) => x.name).sort();
+  const goneNames = (result) => result.lists.gone.map((x) => x.name).sort();
   const runOne = (stored, blocks, unitExtra, others, changes) => run({ rows: [row('Room 120 - VAV-20', { pointsRaw: stored })], units: [unit('Room 120 - VAV-20', '#vav_20', unitExtra)], programs: progNames(blocks, others), changes: changes || [] });
   // N1 the unit sets the display name of a block: the point list shows that name, the program has another
   const blocks1 = [block('panel_xxx', 'm$bavpx1', 'PanelXXX'), block('zt', 'm$baix1', 'Zone Temperature')];
   const without = runOne({ H7A: '0.0', 'Zone Temperature': '71' }, blocks1, {});
-  eq([openNames(without), addedNames(without)], [['H7A'], ['PanelXXX']], 'N1a without the unit name: the stored name is open and the program name is added');
+  eq([openNames(without), goneNames(without), addedNames(without)], [[], ['H7A'], ['PanelXXX']], 'N1a without the unit name: the stored name is gone and the program name is added');
   const withName = runOne({ H7A: '0.0', 'Zone Temperature': '71' }, blocks1, { names: { panel_xxx: 'H7A' } });
   eq([openNames(withName), addedNames(withName)], [[], []], 'N1b with the display name of the unit: the point is found, nothing is open, nothing is added');
   // N2 a point that is stored under the name of the program is still found when the unit has another name for the block
@@ -390,9 +391,15 @@ section('N', () => {
   const renamed = runOne({ 'EF 7 Enable': 'On' }, blocks4, { names: { ef_enb: 'Spare - EF 7 Enable' } }, [], [{ kind: 'point', ref: '#vav_20', block: 'ef_enb', date: '2026-11-23', from: 'EF 7 Enable', to: 'Spare - EF 7 Enable' }]);
   eq([openNames(renamed), addedNames(renamed)], [[], []], 'N4a a log line "display-name changed from A to B" of the block joins the stored name A to the point B');
   const noLine = runOne({ 'EF 7 Enable': 'On' }, blocks4, { names: { ef_enb: 'Spare - EF 7 Enable' } });
-  eq([openNames(noLine), addedNames(noLine)], [['EF 7 Enable'], ['Spare - EF 7 Enable']], 'N4b without the log line the stored name is open (a prefix is no proof)');
+  eq([openNames(noLine), goneNames(noLine), addedNames(noLine)], [[], ['EF 7 Enable'], ['Spare - EF 7 Enable']], 'N4b without the log line the stored name is gone (one block fits: named in the reason)');
+  check(/Spare - EF 7 Enable/.test(noLine.lists.gone[0].why), 'N4b the reason names the one possible rename');
   const otherUnit = runOne({ 'EF 7 Enable': 'On' }, blocks4, { names: { ef_enb: 'Spare - EF 7 Enable' } }, [], [{ kind: 'point', ref: '#vav_99', block: 'ef_enb', date: '2026-11-23', from: 'EF 7 Enable', to: 'Spare - EF 7 Enable' }]);
-  eq(openNames(otherUnit), ['EF 7 Enable'], 'N4c a log line of another unit proves nothing');
+  eq(goneNames(otherUnit), ['EF 7 Enable'], 'N4c a log line of another unit proves nothing');
+  // N6 two blocks fit the name of a stored point: a real choice, it stays open; one block fitting is not a choice
+  const twoFit = runOne({ 'Fan Speed': '40' }, [block('c', 'm$baox1', 'Cooling Fan Speed'), block('h', 'm$baox1', 'Heating Fan Speed')], {});
+  eq([openNames(twoFit), goneNames(twoFit)], [['Fan Speed'], []], 'N6a two blocks fit the stored name: it stays open');
+  const oneFit = runOne({ 'Fan Speed': '40' }, [block('c', 'm$baox1', 'Cooling Fan Speed')], {});
+  eq([openNames(oneFit), goneNames(oneFit)], [[], ['Fan Speed']], 'N6b one block fits: no choice, the point is gone with its value');
   // N5 a character outside ASCII (the degree sign) is not in the point list
   const degree = runOne({ '140 Supply Temperature': '1' }, [block('t140', 'm$baix1', '140\u00b0 Supply Temperature')], {});
   eq([openNames(degree), addedNames(degree)], [[], []], 'N5 "140\u00b0 Supply Temperature" matches the stored "140 Supply Temperature"');

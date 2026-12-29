@@ -102,7 +102,7 @@ check(specific('Valid Test Point', 'chwp', 'Generic Test / Valid Point', '1.0') 
 check(specific('Bypass Fan Enable', 'ahu', 'Bypass Fan Enable Command', 'Off') === 'Bypass Fan Enable Command', 'rules are idempotent on their own output');
 // The panel and the rules agree: a name that is not in the agreed table gets the specific type, not "Fire / Life Safety".
 const panel = vm.runInContext('emPointPanelInfo', sandbox);
-check(/Smoke Detector Status/.test(panel('Smoke 9Z BV', 'fire', 'Off').label), 'emPointPanelInfo gives a smoke detector point the specific type');
+check(/Smoke Detector Status/.test(panel('Smoke 9Z BV', 'fire', 'Off').baseLabel), 'emPointPanelInfo gives a smoke detector point the specific type');
 // No general label ends with a name that a rule fixes: every general label is a real label string.
 check(general.length > 100 && general.every((label) => typeof label === 'string' && label.length > 3), 'the general list is a list of label strings');
 

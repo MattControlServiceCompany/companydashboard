@@ -16,7 +16,7 @@ golden.forEach(([row, name, value]) => {
   const valueClass = /^[-+]?[0-9]/.test(String(value)) ? 'numeric' : 'state';
   const normalized = name.toLowerCase().replace(/[^a-z]+/g, ' ').replace(/\s+/g, ' ').trim();
   const key = row + '|' + valueClass + '|' + normalized;
-  (groups[key] = groups[key] || {})[info(name, row, value).label] = true;
+  (groups[key] = groups[key] || {})[info(name, row, value).baseLabel] = true;
 });
 let failed = 0;
 let checked = 0;

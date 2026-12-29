@@ -8121,7 +8121,80 @@ function _emSpecificPointLabelCompute(rawName, equipCategory, currentLabel, samp
   return nextLabel;
 }
 
+// A label keeps the number or the letter of the point name (Stage 2, Pump 1, Fan B). The label table gives one label for all the points of a kind;
+// this adds the qualifier that the name has and the label lost (2026-12-29). The number goes after the word that stands before it in the name.
+// If the label has no such word, the number goes before the first state word of the label, or at the end.
+var EM_QUALIFIER_STATE_WORD_RE = /\b(Status|Alarm|Fault|Command|Enable|Setpoint|Position|Speed|Feedback|Proof|Request|Mode|Temperature|Pressure|Flow|Airflow)\b/;
+// A number after the tag of the unit itself (AHU-1 on an air handler row) names the unit, not the point: the row already shows it.
+// On a row that holds several units (a plant, a controller, life safety) the number stays.
+var EM_QUALIFIER_UNIT_TAG_ROWS = {
+  ahu: ['ahu', 'rtu', 'doas', 'mau', 'erv'],
+  rtu: ['ahu', 'rtu', 'doas', 'mau', 'erv'],
+  doas: ['ahu', 'rtu', 'doas', 'mau', 'erv'],
+  mau: ['ahu', 'rtu', 'doas', 'mau', 'erv'],
+  erv: ['ahu', 'rtu', 'doas', 'mau', 'erv'],
+  vav: ['vav', 'fpb', 'ddvav'],
+  fcu: ['fcu', 'vrf'],
+  vrf: ['fcu', 'vrf'],
+  ef: ['ef'],
+  cuh: ['heater'],
+  uh: ['heater'],
+  asu: ['ahu', 'rtu', 'doas'],
+  handler: ['ahu', 'rtu', 'doas'],
+};
+var EM_QUALIFIER_UNIT_NEXT_RE = /^(hour|hours|hr|day|days|minute|minutes|second|seconds|deg|degree|degrees)$/i;
+function emKeepQualifier(rawName, label, equipCategory) {
+  var text = String(label == null ? '' : label);
+  if (!text || /Hand-Off-Auto/i.test(text)) return text;
+  var nameText = String(rawName == null ? '' : rawName)
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/#/g, ' ')
+    .replace(/(\d)\s*-\s*(\d)/g, '$1\u0001$2')
+    .replace(/(\d)\s*&\s*(\d)/g, '$1\u0002$2')
+    .replace(/([a-z]{3,})(\d{1,2})\b/g, '$1 $2')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[_\-\/,:;]+/g, ' ')
+    .replace(/\b(?:ani|ano|bni|bno|bv|av|msv|mv)\s*$/i, ' ');
+  var tokens = nameText.split(/\s+/).filter(function (token) {
+    return token !== '';
+  });
+  var seenQualifiers = {};
+  for (var t = 0; t < tokens.length; t++) {
+    var token = tokens[t];
+    var isNumber = /^(?:\d{1,2}[A-Z]?(?:[\u0001\u0002]\d{1,2}[A-Z]?)?|[A-Z]\d{1,2})$/.test(token);
+    var isLetter = /^[A-Z]$/.test(token) && t > 0;
+    if (!isNumber && !isLetter) continue; // skip-ok: a word that is no qualifier; the label keeps its words
+    if (t + 1 < tokens.length && EM_QUALIFIER_UNIT_NEXT_RE.test(tokens[t + 1])) continue; // skip-ok: a number of a time or an angle is no qualifier; the point name shows it
+    var tagRows = t > 0 ? EM_QUALIFIER_UNIT_TAG_ROWS[tokens[t - 1].toLowerCase()] : null;
+    if (tagRows && tagRows.indexOf(equipCategory) >= 0) continue; // skip-ok: the number of the unit itself; the row shows it
+    if (seenQualifiers[token]) continue; // skip-ok: the same qualifier is added once
+    seenQualifiers[token] = true;
+    token = token.replace(/\u0001/g, '-').replace(/\u0002/g, ' & ');
+    if (new RegExp('(^|[^A-Za-z0-9])' + token + '($|[^A-Za-z0-9])').test(text)) continue; // skip-ok: the label has the qualifier already
+    var before = t > 0 ? tokens[t - 1].replace(/s$/i, '') : '';
+    var inserted = false;
+    if (before.length >= 3 && /^[A-Za-z]+$/.test(before)) {
+      var wordMatch = new RegExp('\\b' + before + '[a-z]*\\b', 'i').exec(text);
+      if (wordMatch) {
+        var cut = wordMatch.index + wordMatch[0].length;
+        text = text.slice(0, cut) + ' ' + token + text.slice(cut);
+        inserted = true;
+      }
+    }
+    if (!inserted) {
+      var stateMatch = EM_QUALIFIER_STATE_WORD_RE.exec(text);
+      text = stateMatch ? text.slice(0, stateMatch.index) + token + ' ' + text.slice(stateMatch.index) : text + ' ' + token;
+    }
+  }
+  return text;
+}
 function emPointPanelInfo(rawName, equipCategory, sampleValue) {
+  var info = emPointPanelInfoCore(rawName, equipCategory, sampleValue);
+  info.baseLabel = info.label;
+  info.label = emKeepQualifier(emPointBaseName(rawName), info.label, equipCategory);
+  return info;
+}
+function emPointPanelInfoCore(rawName, equipCategory, sampleValue) {
   rawName = emPointBaseName(rawName);
   var info = emPointPanelInfoBase(rawName, equipCategory, sampleValue);
   var agreed = emAgreedPointLabel(rawName, equipCategory, sampleValue);
@@ -19359,6 +19432,8 @@ var EM_POINT_CATEGORIES = {
     },
     {
       key: 'termFanStatus',
+      // An exhaust, relief or return fan is not the terminal fan (2026-12-29).
+      negativeGuards: [/\b(?:exhaust|relief|return)\b/i],
       label: 'Terminal Fan Status',
       required: true,
       ashrae36Name: 'Terminal Fan Status',
@@ -19393,6 +19468,8 @@ var EM_POINT_CATEGORIES = {
     },
     {
       key: 'termFanEnable',
+      // An exhaust, relief or return fan is not the terminal fan (2026-12-29).
+      negativeGuards: [/\b(?:exhaust|relief|return)\b/i],
       label: 'Terminal Fan Enable Command',
       required: true,
       ashrae36Name: 'Terminal Fan Enable Command',
@@ -19420,6 +19497,8 @@ var EM_POINT_CATEGORIES = {
     },
     {
       key: 'termFanSpeed',
+      // An exhaust, relief or return fan is not the terminal fan (2026-12-29).
+      negativeGuards: [/\b(?:exhaust|relief|return)\b/i],
       label: 'Terminal Fan Speed Command',
       required: false,
       ashrae36Name: 'Terminal Fan Speed Command',
@@ -21820,6 +21899,7 @@ var EM_POINT_CATEGORIES = {
     },
     {
       key: 'enable',
+      // A hot water heater is enabled by its heating valve: a heating valve command fills this cell (the last pattern below). A status or feedback of the valve does not (2026-12-29).
       label: 'Heater Enable / Status',
       required: true,
       ashrae36Name: 'Heater Enable Command',
@@ -21834,6 +21914,7 @@ var EM_POINT_CATEGORIES = {
         /heater.?on.?off/i,
         /supply fan.?enable/i, // unit heater with a fan: "Supply Fan Enable" (with "Fan Status") is the unit enable
         /\bheat(?:ing)?\s+enable\b/i, // a heater enabled by a "Heat Enable" or "Heating Enable" point (no "heater" word in the name)
+        /^(?:heating|hot water|hw)\s+valve(?:\s+\d+)?(?:\s+(?:command|position|output|signal))?$/i, // a hot water heater: the heating valve command is the enable
       ],
       aliases: [
         'supply fan enable',

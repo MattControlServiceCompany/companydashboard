@@ -178,7 +178,7 @@ check(sandbox.emFormatEquipTypeLabel({ category: 'ddvav', subtype: 'zonedamper' 
 const lab = (name, cat, val) => sandbox.emPointPanelInfo(name, cat, val || '1').label;
 check(lab('Relief Damper', 'ahu', 'Closed') === 'Relief Damper Command' && lab('Relief Damper', 'ahu', '4.0 V') === 'Relief Damper Position', 'output name "Relief Damper" with an on/off value is a Command; an analog value stays a position');
 check(lab('Zone Damper', 'zone', 'Closed') === 'Zone Damper Command', 'output name "Zone Damper" is a Command');
-check(lab('Boiler 1 Isolation Valve', 'hwp', 'Open') === 'Hot Water Isolation Valve Command', 'output name "Boiler 1 Isolation Valve" is a Command');
+check(lab('Boiler 1 Isolation Valve', 'hwp', 'Open') === 'Hot Water Isolation Valve 1 Command', 'output name "Boiler 1 Isolation Valve" is a Command (the number of the name stays)');
 check(lab('Occupancy Command ANO', 'zone', '1.0') === 'Occupancy Command', 'an ANO output named Command is a Command');
 check(lab('Occupancy Mode ANI', 'rtu') !== 'Occupancy Command' && !/Command/.test(lab('Occupancy Mode ANI', 'rtu')), 'guard: the same name with the input suffix ANI stays a status');
 check(!/Command/.test(lab('Occupancy Mode MSV', 'rtu')), 'guard: the same name with the suffix MSV stays a status');
@@ -206,7 +206,7 @@ check(sandbox.emVerifyTypeByPoints({ category: 'chwp', equipName: 'Condenser Blo
 check(sandbox.emVerifyTypeByPoints({ category: 'chwp', equipName: 'Chiller Plant', pointValues: Object.assign({ 'Chiller 1 Status': 'On', 'Chilled Water Supply Temperature': '44' }, blowdown) }).category !== 'plumbing', '12a: near miss, a plant with chiller status points stays a plant');
 // 12b: a unit heater fan enable is the heater enable
 check(pointState('heater', ['Fan Enable'], 'enable') === 'covered', '12b: "Fan Enable" of a unit heater covers the heater enable');
-check(pointState('heater', ['Heating Valve 1'], 'enable') === 'not covered', '12b: near miss, a heating valve alone is no heater enable');
+check(pointState('heater', ['Heating Valve 1'], 'enable') === 'covered' && pointState('heater', ['Heating Valve Status'], 'enable') === 'not covered', '12b: a hot water heater is enabled by its heating valve command (decision of the Manager 2026-12-29); a valve status is not an enable');
 check(pointState('ahu', ['Fan Enable'], 'sfEnable') === 'covered' && pointState('ahu', ['Supply Fan Status'], 'sfEnable') === 'not covered', '12b: an air handler keeps its own rules (fan enable is the supply fan enable; a status is not)');
 // 12c: SSDP is the supply duct static pressure sensor
 check(pointState('ahu', ['SSDP'], 'dsp') === 'covered' && pointState('ahu', ['SSDP X 100'], 'dsp') === 'covered', '12c: "SSDP" and "SSDP X 100" cover the duct static pressure');

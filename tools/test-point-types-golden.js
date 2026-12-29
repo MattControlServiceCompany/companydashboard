@@ -28,7 +28,7 @@ let passed = 0;
 const failures = [];
 golden.forEach(([cat, name, value, label]) => {
   const got = info(name, cat, value === null ? undefined : value);
-  const actual = got.isOther ? '(unmapped)' : got.label;
+  const actual = got.isOther ? '(unmapped)' : got.baseLabel; // the label before the number or letter of the name is added (emKeepQualifier)
   if (actual === label) passed++;
   else failures.push(`${cat} "${name}" = ${value}: got "${actual}", wants "${label}"`);
 });
@@ -39,7 +39,7 @@ let reviewKept = 0;
 const reviewFailures = [];
 review.forEach((row) => {
   const got = info(row.name, row.cat, row.value === null ? undefined : row.value);
-  const actual = got.isOther ? '(unmapped)' : got.label;
+  const actual = got.isOther ? '(unmapped)' : got.baseLabel; // the label before the number or letter of the name is added (emKeepQualifier)
   const problems = [];
   if (row.unmapped && actual !== '(unmapped)') problems.push('must stay unmapped');
   if (row.expect !== undefined && actual !== row.expect) problems.push('wants "' + row.expect + '"');
@@ -83,7 +83,7 @@ if (process.env.AGREED_PAIRS_FILE) {
     if (hashes[hash] && hashes[hash] !== key) liveFailures.push('hash collision ' + hash);
     hashes[hash] = key;
     const got = info(name, cat, sampleOf[valueClass]);
-    if (got.label !== want || got.isOther) liveFailures.push(`agreed ${key}: got "${got.label}", wants "${want}"`);
+    if (got.baseLabel !== want || got.isOther) liveFailures.push(`agreed ${key}: got "${got.baseLabel}", wants "${want}"`);
     else if (got.notReviewed) liveFailures.push(`agreed ${key}: a listed pair must not be flagged notReviewed`);
     else livePassed++;
     const ruleOnly = base(name, cat, sampleOf[valueClass]);

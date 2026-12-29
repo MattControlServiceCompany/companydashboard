@@ -11,7 +11,8 @@
 //      A row that is only missing in the backup (no proof of a deletion) stays as it is and is listed.
 //   5. Points: the points of the present program that the row lacks are added with no value. A point that the present program does not have moves from pointsRaw to
 //      pointsGone (with its value), but only when the program of the unit changed after the matrix was made (proof: the file date of the program or an audit log line,
-//      or another program than the one of the last refresh). Without that proof the point stays and is listed as open. Nothing is hidden on a guess.
+//      or another program than the one of the last refresh). Without that proof the backup of the refresh is the source of truth: the point is gone too (with its value and the reason),
+//      unless two or more blocks of the program fit its name. Only that real choice stays open. Nothing is erased: pointsGone keeps the last value.
 //   6. A backup that is older than the one a row already follows never changes that row. The same backup twice changes nothing.
 // Row fields added here: unitRef, serverName, program, formerNames[], pointsAdded{name: date}, pointsGone{name: { value, since, program }}, pointRefs{name: [block refs]}, refresh{server, backupDate},
 //   createdByRefresh{server, backupDate}, webctrlDeleted{date, seenInBackup, server} (rows in data.deletedRows only).
@@ -553,9 +554,20 @@
           touched = true;
         }
       });
+      // The blocks of the present program that no stored point covers and whose words fit the name: the candidates of a rename.
+      function renameCandidates(storedName) {
+        var storedWords = norm(baseName(storedName)).split(' ').filter(Boolean);
+        var inside = function (small, big) { return small.length && small.every(function (word) { return big.indexOf(word) >= 0; }); };
+        return match.missing.filter(function (entry) {
+          var addedWords = norm(entry.name).split(' ').filter(Boolean);
+          return inside(storedWords, addedWords) || inside(addedWords, storedWords);
+        });
+      }
       match.unmatched.forEach(function (name) {
-        if (proof) {
-          gone[name] = { value: raws[name], since: input.backupDate, program: unit.program, why: proof };
+        var candidates = proof ? [] : renameCandidates(name);
+        var reason = proof || 'The present program (backup of ' + input.backupDate + ') has no block for this point' + (candidates.length ? ' (one possible rename: ' + candidates[0].name + ')' : ' and no block that fits its name') + '.';
+        if (candidates.length < 2) {
+          gone[name] = { value: raws[name], since: input.backupDate, program: unit.program, why: reason };
           if (shown && Object.prototype.hasOwnProperty.call(shown, name)) {
             gone[name].shown = shown[name];
             delete shown[name];
@@ -564,7 +576,7 @@
           delete added[name];
           delete refs[name];
           summary.pointsMarked++;
-          out.lists.gone.push({ row: row.id, name: name, why: proof });
+          out.lists.gone.push({ row: row.id, name: name, why: reason });
           touched = true;
         } else {
           summary.pointsOpen++;
