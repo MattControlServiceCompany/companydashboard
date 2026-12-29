@@ -604,6 +604,7 @@ def build_units(z, out, st, ctx):
     ctx['own'] = own
     ctx['defaults'] = defaults
     ctx['undecoded_units'] = [i for i, v in own.items() if v is None]
+    write_program_points(z, out, ctx)
     write_core(out, st, ctx)
 
 
@@ -613,6 +614,99 @@ NOISE = re.compile(r'(object_identifier|object_name|~checkout|event_enable|histo
 
 AHU_BOX_TO_AHU = re.compile(r'^(asmodeani|assupplyani|asstatusani|asstaticani|asminimumani|ashdsupplyani|ascdsupplyani)/address$')
 AHU_TO_BOX = re.compile(r'^(airflow\d*|airrequest\d*|runformax\d*|heatrequest\d*|coolrequest\d*)/avsaddress/string\d*$')
+
+
+# Block kinds of a control program that WebCTRL lists as a point of the unit (hardware and network inputs and outputs, status and parameter blocks,
+# set points, alarm events, schedules, polls). Measured on 2026-12-29: of the blocks of each kind in the programs of the 3 servers, 50% or more are
+# named in the point lists of the Equipment Matrix. Logic blocks (and, sw, delay ...), trend logs (m$batx1, m$bdtx1) and PID blocks are not points.
+POINT_KINDS = frozenset([
+    'm$bavsx1', 'm$gaix1', 'm$eventx1', 'm$gai2x1', 'm$bmsvsx1', 'm$bbvsx1', 'm$gbix1', 'm$polltot', 'm$bavpx1', 'm$ano2x1', 'm$baix1',
+    'm$bmsvpx1', 'm$baox1', 'm$bschedcs', 'm$bbix1', 'm$bbox1', 'm$bsptcs', 'm$asvi', 'm$bclockx1', 'm$baf', 'm$avscs', 'm$bnox1', 'm$pollmax',
+    'm$anox1', 'modeled/bacnet/m$mbbi', 'm$bno2x1', 'm$bvscs', 'm$rs', 'm$gbi2x1', 'm$bfmx1', 'm$bmsvpx2', 'm$bmsvsx2'])
+
+
+# Block kinds that are logic and never a point: of the blocks of each kind in the programs of the 3 servers (2026-12-29), none was named in a point list of the
+# Equipment Matrix, and the kind has 200 blocks or more. The other kinds that are not points (trend logs, PID loops, rare kinds) are written as "others": the import
+# uses their names to know that the present program still has a thing of that name, and never adds a point for them.
+LOGIC_KINDS = frozenset([
+    'cbprogram', 'def', 'm$add', 'm$add3', 'm$add4', 'm$addp', 'm$and', 'm$and3', 'm$and4', 'm$atd', 'm$consta$ieee', 'm$constb', 'm$delbrk', 'm$delmak', 'm$dewp',
+    'm$div', 'm$divp', 'm$dta', 'm$duty', 'm$dutyp', 'm$enth', 'm$exp', 'm$ffsr', 'm$hilim', 'm$hilimp', 'm$hisel', 'm$hist2', 'm$ifeq', 'm$ifeqp', 'm$ifgt',
+    'm$ifgtp', 'm$iflt', 'm$ifltp', 'm$lolim', 'm$lolimp', 'm$losel', 'm$maxon', 'm$mod', 'm$moo', 'm$mul', 'm$mulp', 'm$not', 'm$or', 'm$or3', 'm$or4', 'm$or5',
+    'm$para$ieee', 'm$para$sbyt', 'm$part', 'm$peak2', 'm$pid2da', 'm$pid2ra', 'm$prime', 'm$ratio', 'm$ratiov', 'm$rnd', 'm$rt', 'm$setcl', 'm$setp1fx1', 'm$slew',
+    'm$snb', 'm$statt', 'm$sub', 'm$subp', 'm$sw', 'm$swpnc', 'm$swpno', 'm$trn', 'm$tstclr', 'm$valy2', 'm$zone'])
+
+
+def program_points(xml_bytes):
+    """The blocks of one control program (the GCP xml of programs/<name>.equipment) -> (points, others).
+    points = the real points: [[reference name, block kind, display name, label, units, network visible]].
+    others = the blocks that are not points but can give a point its name: [[reference name, block kind, display name, label]] (no logic block).
+    Only the blocks directly under the blocks folder are read (a block inside a macro is not a point of the unit)."""
+    import xml.etree.ElementTree as ET
+    if b'<!DOCTYPE' in xml_bytes or b'<!ENTITY' in xml_bytes:  # a program file holds neither: refuse entity tricks in an untrusted file
+        raise ValueError('document type declaration')
+    root = ET.fromstring(xml_bytes)
+    folder = None
+    for d in root.iter('DIR'):
+        if d.get('reference-name') == 'blocks':
+            folder = d
+            break
+    points = []
+    others = []
+    if folder is None:
+        return points, others
+    for b in folder.findall('BLK'):
+        kind = (b.get('definition') or '').replace('/defs/cbs/', '').lower()
+        if kind in LOGIC_KINDS or kind.startswith(('m$text', 'm$sysvar', 'm$syssta')):  # logic, text labels and system variables are never a point
+            continue
+        shown = {}
+        for d in b.findall('DIR'):
+            if d.get('reference-name') == 'defaults':
+                for c in d.findall('CHRSTR'):
+                    if c.get('expression') in ('.display-name', 'Units', 'Network_Visible'):
+                        shown[c.get('expression')] = c.get('value') or ''
+        ref = b.get('reference-name') or ''
+        label = b.get('gcp-text') or ''
+        name = (shown.get('.display-name') or label or ref).strip()
+        if kind in POINT_KINDS:
+            points.append([ref, kind, name, label, shown.get('Units', ''), shown.get('Network_Visible', '')])
+        elif kind.startswith('m$') or kind.startswith('modeled/'):
+            others.append([ref, kind, name, label])
+    return points, others
+
+
+def program_modified(zz):
+    """The date of the last structure change of a program file (source/info.xml structure-modified-date "YYYY.MM.DD hh:mm:ss ms") as YYYY-MM-DD, or ''."""
+    try:
+        m = re.search(r'structure-modified-date="(\d{4})\.(\d\d)\.(\d\d)', zz.read('source/info.xml').decode('utf-8', 'replace'))
+    except KeyError:
+        return ''
+    return '%s-%s-%s' % (m.group(1), m.group(2), m.group(3)) if m else ''
+
+
+def write_program_points(z, out, ctx):
+    """program-points.jsonl: for each program that a unit uses, its file date and its list of real points. A program file that cannot be read gets an
+    "error" text and no list: the import then keeps every point of the units of that program and says so."""
+    members = set(z.namelist())
+    records = []
+    for pname in sorted(ctx['defaults']):
+        member = 'programs/%s.equipment' % pname
+        if member not in members:
+            records.append({'program': pname, 'error': 'the backup holds no program file'})
+            continue
+        try:
+            zz = zipfile.ZipFile(io.BytesIO(z.read(member)))
+            # the program xml is the biggest xml at the top of the file (its name is not always the program name)
+            xml_names = [n for n in zz.namelist() if n.endswith('.xml') and '/' not in n]
+            if not xml_names:
+                records.append({'program': pname, 'error': 'the program file holds no program xml'})
+                continue
+            xml_name = max(xml_names, key=lambda n: zz.getinfo(n).file_size)
+            points, others = program_points(zz.read(xml_name))
+            records.append({'program': pname, 'modified': program_modified(zz), 'points': points, 'others': others})
+        except Exception as ex:
+            records.append({'program': pname, 'error': 'the program file was not read (%s)' % ex.__class__.__name__})
+        check()
+    out.jsonl_file('program-points.jsonl', records)
 
 
 def write_core(out, st, ctx):
@@ -817,6 +911,7 @@ def stage_audit(z, out, st, ctx):
     log('audit.dmp: columns %s' % ', '.join(cols))
     ix = {c: i for i, c in enumerate(cols)}
     rows = []
+    unit_events = []  # (date stamp, summary, details, unit reference) of the events that tell what happened to a unit; the table is read once
     ubr = ctx.get('unit_by_ref') or {}
     resolved = 0
     for r in pg.rows(e):
@@ -827,9 +922,45 @@ def stage_audit(z, out, st, ctx):
             resolved += 1
         det = (r[ix['change_details_']] or '').replace('\\000d\\000a', '\n').replace('\\000a', '\n').replace('\\000d', '\n').replace('\\|', '|')
         rows.append([fmt_audit_date(r[ix['date_stamp_']]), r[ix['summary_']] or '', det.rstrip('\n'), loc, r[ix['operator_']] or ''])
+        if 'definition' in det.lower() or 'display-name_en changed from' in det or 'Delete Equipment' in (r[ix['summary_']] or ''):
+            unit_events.append((r[ix['date_stamp_']], r[ix['summary_']] or '', det, r[ix['reference_name_']] or ''))
     log('audit rows: %d, location resolved to a unit path: %d' % (len(rows), resolved))
     ctx['audit_rows'] = len(rows)
     out.csv_file('audit-log.csv', ['Date', 'Description', 'Details', 'Location', 'Operator'], rows)
+    write_unit_changes(unit_events, ubr, out)
+
+
+def write_unit_changes(events, ubr, out):
+    """unit-changes.jsonl: the operator changes of the audit log that tell the Equipment Matrix what happened to a unit after its matrix row was made.
+      { kind:'definition', ref, date (YYYY-MM-DD), from, to }   the newest change of the control program of a unit ("Changed the definition for this control program from A to B")
+      { kind:'name', ref, date, from, to }                      each change of the display name of a unit ("#ref.display-name_en changed from "A" to "B"")
+      { kind:'deleted', text, date }                            each "Delete Equipment: Deleting control program - <area> / <name>"
+    The import marks a matrix point as "not in the present program" only for a unit whose program changed after the matrix was imported; a rename
+    joins the unit to its old row; a deletion is the proof that a row has left WebCTRL."""
+    newest = {}
+    records = []
+    for date_stamp, summary, det, ref in events:
+        stamp = re.match(r'(\d{4}-\d\d-\d\d)', date_stamp or '')
+        if not stamp:
+            continue
+        day = stamp.group(1)
+        text = summary + ' ' + det
+        m = re.search(r'Changed the definition for this control program from (\S+) to (\S+)', text)
+        if m:
+            was, now, uref = m.group(1), m.group(2), ref
+        else:
+            m = re.search(r'(#\S+?)\.definition changed from "/defs/equipment/([^"]+)" to "/defs/equipment/([^"]+)"', det)
+            was, now, uref = (m.group(2), m.group(3), m.group(1)) if m else (None, None, None)
+        if m and uref in ubr and (uref not in newest or day >= newest[uref]['date']):
+            newest[uref] = {'kind': 'definition', 'ref': uref, 'date': day, 'from': was, 'to': now}
+        n = re.search(r'(#\S+?)\.display-name_en changed from "(.*?)" to "(.*)"\s*$', det.split('\n')[0])
+        if n:  # a unit that was renamed and later got another reference name is not in ubr under the old reference: the line is kept, the lineage of names joins the old row to the unit
+            records.append({'kind': 'name', 'ref': n.group(1), 'date': day, 'from': n.group(2), 'to': n.group(3)})
+        d = re.match(r'Deleting control program - (.+)', det.split('\n')[0]) if 'Delete Equipment' in summary else None
+        if d:
+            records.append({'kind': 'deleted', 'text': d.group(1).strip(), 'date': day})
+    records.sort(key=lambda r: (r['kind'], r['date'], r.get('ref', ''), r.get('text', '')))
+    out.jsonl_file('unit-changes.jsonl', [newest[k] for k in sorted(newest)] + records)
 
 
 def stage_alarms(z, out, st, ctx):

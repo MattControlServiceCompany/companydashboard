@@ -20,7 +20,7 @@ const BasBackup = require('../app/bas-backup.js'); // the owner of the setting g
 const { buildShare } = require('./webctrl-backup-share.js');
 
 const ZIP_PATTERN = /_full\.zip$/i;
-const PACK_FILES = ['pack-info.json', 'units.jsonl', 'picture-list.csv', 'trend-points.csv']; // what the review of the import reads
+const PACK_FILES = ['pack-info.json', 'units.jsonl', 'picture-list.csv', 'trend-points.csv', 'program-points.jsonl', 'unit-changes.jsonl']; // what the review of the import reads (the last two refresh the Equipment Matrix)
 const DEFAULT_SCRIPT = path.join(__dirname, 'webctrl-backup-pack.py');
 const LOG_HEAD = ['Date', 'Description', 'Details', 'Location', 'Operator'];
 

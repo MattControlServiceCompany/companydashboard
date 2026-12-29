@@ -7555,6 +7555,29 @@ function emCheckRowsPointLabels(rows) {
   return { points: points, flagged: flagged.length, byCode: byCode, issues: flagged };
 }
 
+// The points that the program of the unit no longer has (set by the refresh from a WebCTRL backup, app/matrix-refresh.js). They are left out of the point list and the counts;
+// one click on the line shows them with their value. Nothing is erased.
+function emBuildPointsGoneHtml(row) {
+  var gone = row && row.pointsGone && typeof row.pointsGone === 'object' ? row.pointsGone : {};
+  var names = Object.keys(gone).sort();
+  if (!names.length) return '';
+  var lines = names
+    .map(function (name) {
+      var one = gone[name] || {};
+      return (
+        '<tr><td style="padding:2px 10px 2px 0;border-bottom:1px solid var(--border);white-space:normal;word-break:break-word;color:var(--text)">' + _escHtml(name) + '</td>' +
+        '<td style="padding:2px 10px;border-bottom:1px solid var(--border);color:var(--text2)">' + (one.value === '' || one.value == null ? '<span style="color:var(--text3)">empty</span>' : _escHtml(String(one.value))) + '</td>' +
+        '<td style="padding:2px 0 2px 10px;border-bottom:1px solid var(--border);color:var(--text3)">' + _escHtml(String(one.since || '')) + '</td></tr>'
+      );
+    })
+    .join('');
+  return (
+    '<details data-em-points-gone style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent);font-weight:600;font-size:11px">Not in the present program (' + names.length + ')</summary>' +
+    '<div style="font-size:10px;color:var(--text3);margin:4px 0">The program of this unit in WebCTRL no longer has these points. They are not counted. The value is the one saved before; the date is the WebCTRL backup that showed the change.</div>' +
+    '<table style="border-collapse:collapse;font-size:11px;font-family:Consolas,monospace;width:100%"><thead><tr><th style="text-align:left;padding:3px 10px 3px 0;border-bottom:1px solid var(--border);color:var(--text2)">Point Name</th><th style="text-align:left;padding:3px 10px;border-bottom:1px solid var(--border);color:var(--text2)">Value</th><th style="text-align:left;padding:3px 0 3px 10px;border-bottom:1px solid var(--border);color:var(--text2)">Backup</th></tr></thead><tbody>' + lines + '</tbody></table></details>'
+  );
+}
+
 function emBuildAllPointsTableHtml(row) {
   var html = '';
   if (row.schema >= 2 && row.pointsRaw && Object.keys(row.pointsRaw).length > 0) {
@@ -7649,7 +7672,14 @@ function emBuildAllPointsTableHtml(row) {
             ? '<span style="flex:none;color:#f59e0b;cursor:default" title="Collision: ' + _apColCount[_arMapped] + ' points map here">&#x26A0;</span>'
             : '') +
           '</div>';
-      var _arValDisplay = _arVal === '' ? '<span style="color:var(--text3)">empty</span>' : _escHtml(String(_arVal));
+      // A point that the refresh from a WebCTRL backup added has no value yet: a dash (never 0, never blank), with the day of the backup.
+      var _arAddedOn = row.pointsAdded && typeof row.pointsAdded === 'object' ? row.pointsAdded[_arKey] : '';
+      var _arValDisplay =
+        _arVal === '' && _arAddedOn
+          ? '<span style="color:var(--text3)" title="Added from the program in the WebCTRL backup of ' + _escHtml(String(_arAddedOn)) + '. No value yet.">&mdash;</span>'
+          : _arVal === ''
+            ? '<span style="color:var(--text3)">empty</span>'
+            : _escHtml(String(_arVal));
       // The one label check (emCheckPointLabel) runs here for every point. Only the value review flags go on the row (a person looks at the reading);
       // notReviewed, mediumRow, columnLabel and inconsistent are internal quality counts for the gate and never a user task. Nothing is hidden or removed.
       var _arIssueCodes = emCheckPointLabel(_arKey, row.category, _arVal)
@@ -7684,6 +7714,7 @@ function emBuildAllPointsTableHtml(row) {
         '</tr>';
     }
     html += '</tbody></table></div>';
+    html += emBuildPointsGoneHtml(row);
   } else if (row.points && Object.keys(row.points).length > 0) {
     html +=
       '<div style="color:var(--text2);margin-bottom:8px"><em>Full point list available after re-importing this CSV.</em></div>';
