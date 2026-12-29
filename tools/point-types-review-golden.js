@@ -3,7 +3,7 @@
    (Matt's decision, or a pair the reviewer judged right once the owner confirmed it); unmapped = a made-up name must stay untyped.
    keep = the reviewer's complaint is disputed; the current type stays and the note says why. Run: node tools/test-point-types-golden.js */
 /* Update 2026-12-29 (backlog b1ef7486, Manager decision): 8 expectations changed to the labels the site now gives. "Heating Valve / close" is the close output of a floating motor
-   block (bfmx1 in every unit of the full WebCTRL backup) and stays a command; "CP Low Limit Run" names its pump (Chilled Water Pump Low Limit Run Status); "Heat Source Mode" reads Mode;
+   block (bfmx1 in every unit of the full WebCTRL backup) and stays a command; "CP Low Limit Run" keeps its letters (no program says what they stand for, 2026-12-29); "Heat Source Mode" reads Mode;
    "Cooling Valve Capacity" and "nvo BRG State 1" now say what the point is. */
 module.exports = [
   {"cat":"ahu","name":"AHU-2 - Heating Enabled","value":"Off","not":["Command / Control Output"],"src":"review2 sample","cls":"V"},
@@ -14,7 +14,7 @@ module.exports = [
   {"cat":"ahu","name":"Control Mode ANI","value":"6.0","not":["Building Management System Configuration / Supervisor"],"src":"review2 sample","cls":"V"},
   {"cat":"ahu","name":"Cooling Integration Setpoint","value":"57.0","not":["Zone Cooling Setpoint"],"src":"review2 sample","cls":"U"},
   {"cat":"ahu","name":"Cooling Valve Capacity GPM","value":"123.0","not":["Cooling Coil Valve"],"expect":"Cooling Valve Capacity","src":"review2 sample","cls":"V"},
-  {"cat":"ahu","name":"CP Low Limit Run","value":"Off","expect":"Chilled Water Pump Low Limit Run Status","keep":"audit key freeze protection status on an ahu","src":"review2 sample","cls":"U"},
+  {"cat":"ahu","name":"CP Low Limit Run","value":"Off","expect":"CP Low Limit Run Status / State","keep":"audit key freeze protection status on an ahu","src":"review2 sample","cls":"U"},
   {"cat":"ahu","name":"Damper Control","value":"Shut","not":["Zone Damper Position"],"src":"review2 reviewed list","cls":"V"},
   {"cat":"ahu","name":"ERU Network Control","value":"On","not":["Building Management System Configuration / Supervisor"],"src":"review2 sample","cls":"V"},
   {"cat":"ahu","name":"Exhaust Air Damper","value":"2.0 V","expect":"Relief Damper","keep":"G36 relief damper IS the exhaust-air damper of an air handler; test 6.6 in test-point-alias-gaps keeps this name on the relief damper column; the 2.0 V value is the damper signal","src":"review2 sample","cls":"V"},

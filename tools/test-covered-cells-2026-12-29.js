@@ -108,7 +108,7 @@ const panelLabel = (category, name, value) => sandbox.emPointPanelInfo(name, cat
 check(panelLabel('lighting', 'circuitXXX', '1') === 'Lighting Circuit Number', '11: circuitXXX is the lighting circuit number (' + panelLabel('lighting', 'circuitXXX', '1') + ')');
 check(panelLabel('lighting', 'PanelXXX', '1') === 'Lighting Panel Number', '11: PanelXXX is the lighting panel number (' + panelLabel('lighting', 'PanelXXX', '1') + ')');
 check(panelLabel('lighting', 'Circuit 12 Status', '1') !== 'Lighting Circuit Number', '11 near miss: a real circuit point keeps its own label (' + panelLabel('lighting', 'Circuit 12 Status', '1') + ')');
-check(panelLabel('ahu', 'HP Low Limit Run', 'Off') === 'Low Limit Run Status / State', '11 near miss: HP Low Limit Run is not renamed without proof (' + panelLabel('ahu', 'HP Low Limit Run', 'Off') + ')');
+check(panelLabel('ahu', 'HP Low Limit Run', 'Off') === 'HP Low Limit Run Status / State', '11 near miss: HP Low Limit Run keeps its letters, no proof for a pump name (' + panelLabel('ahu', 'HP Low Limit Run', 'Off') + ')');
 
 // 12: an exhaust fan is not the terminal fan; a bare "Fan" next to an exhaust fan enable stays the terminal fan command
 c = covered('fpb', ['Fan', 'Exhaust Fan Enable'], () => 'On');

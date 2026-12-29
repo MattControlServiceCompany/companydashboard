@@ -7067,8 +7067,6 @@ var EM_PROVEN_LABEL_RULES = [
     ['ahu,rtu,controls', /^(zone )?co2 max(imum)?( \d+)?$/, null, 'n', 'Zone CO2 Maximum'],
     ['ahu', /^smoke control shutdown/, null, '', 'Smoke Control Shutdown Status'],
     ['ahu', /^supply fan frequency feedback/, null, 'n', 'Supply Fan Frequency Feedback'],
-    ['ahu,rtu', /^cp low limit run$/, null, '', 'Chilled Water Pump Low Limit Run Status'],
-    ['ahu,rtu', /^hp low limit run$/, null, '', 'Low Limit Run Status / State'],
     // 2026-12-29: "circuitXXX" and "PanelXXX" are the parameter blocks of the lighting programs (analog value, no units): the circuit and the panel of the lighting point.
     ['', /^circuitxxx$/, null, '', 'Lighting Circuit Number'],
     ['', /^panelxxx$/, null, '', 'Lighting Panel Number'],
@@ -7107,7 +7105,17 @@ var EM_PROVEN_LABEL_RULES = [
     ['mau', /^(cooling|heating) unoccupied set ?point|^unoccupied (?=(cooling|heating))/, /^Zone |^Schedule/, 'n', function (label, match, name) { return 'Unoccupied ' + (/cooling/.test(name) ? 'Cooling' : 'Heating') + ' Setpoint'; }],
     ['', /^setpoint \/ (cooling|heating) unoccupied set ?point$/, /Schedule|^Zone (Cooling|Heating) Setpoint$/, 'n', emProvenHeatCool('Unoccupied ', ' Setpoint')],
     ['', /^setpoint \/ (cooling|heating) occupied set ?point$/, /Schedule/, 'n', emProvenHeatCool('Zone ', ' Setpoint')],
-    ['', /^air source co2 concentration/, null, 'n', 'Air Source CO2'],
+    ['', /^air source co2 (?:concentration|percent)/, null, 'n', 'Air Source CO2'],
+    ['', /^heating discharge air set ?point/, null, 'n', 'Heating Supply Air Temperature Setpoint'],
+    [
+      '',
+      /^(cp|hp|pp|pcp|php) low limit run/,
+      null,
+      '',
+      function (label, match) {
+        return match[1].toUpperCase() + ' Low Limit Run Status / State'; // no program says what the two letters stand for
+      },
+    ],
     ['ddvav', /^i need air request/, null, '', 'Zone Air Request'],
     ['ddvav', /^cold deck (air ?flow|flow control)$/, null, 'n', 'Cold Deck Airflow'],
     ['ddvav', /^hot deck (air ?flow|flow control)$/, null, 'n', 'Hot Deck Airflow'],
@@ -8197,10 +8205,47 @@ function emKeepQualifier(rawName, label, equipCategory) {
   }
   return text;
 }
+/* The words that make two points of one unit different ("High Zone Temperature" and "Low Zone Temperature", "CD Air Source Mode" and "HD Air Source Mode") stay in the label
+   (2026-12-29, b1ef7486). [word in the name, the label has it already, the word to add, where: 'front' or 'zone' = after a leading "Zone "]. */
+var EM_KEEP_WORDS = [
+  [/\bcool(?:ing)?\b(?! only)|\bclg\b/i, /cool|chill|\bdx\b/i, 'Cooling', 'zone', /\bheat(?:ing)?\b|\bhtg\b/i],
+  [/\bheat(?:ing)?\b(?! (?:wheel|recovery|trace|exchanger|pump|call))|\bhtg\b/i, /heat|hot|boiler|furnace/i, 'Heating', 'zone', /\bcool(?:ing)?\b|\bclg\b/i],
+  [/\bunocc(?:upied)?\b/i, /unocc/i, 'Unoccupied', 'front'],
+  [/\bocc(?:upied)?\b/i, /occ|zone (?:cooling|heating) setpoint/i, 'Occupied', 'front'],
+  [/\bmin(?:imum)?\b/i, /\bmin/i, 'Minimum', 'front', /\bmax(?:imum)?\b|\b\d+ min\b/i],
+  [/\bmax(?:imum)?\b/i, /\bmax/i, 'Maximum', 'front', /\bmin(?:imum)?\b/i],
+  [/\b(?:high|hi) (?:speed|spd)\b/i, /\bhigh/i, 'High Speed', 'front', /\blow?\b/i],
+  [/\blow? (?:speed|spd)\b/i, /\blow/i, 'Low Speed', 'front', /\b(?:high|hi)\b/i],
+  [/\b(?:high|hi)\b(?! limit)/i, /\bhigh/i, 'High', 'front', /\blow?\b/i],
+  [/\blow?\b(?! limit)/i, /\blow/i, 'Low', 'front', /\b(?:high|hi)\b/i],
+  [/\b(?:cd|cold deck)\b/i, /cold deck/i, 'Cold Deck', 'front', /\b(?:hd|hot deck)\b/i],
+  [/\b(?:hd|hot deck)\b/i, /hot deck/i, 'Hot Deck', 'front', /\b(?:cd|cold deck)\b/i],
+  [/\bpersistent\b/i, /persistent/i, 'Persistent', 'front'],
+  [/\bvirtual\b/i, /virtual/i, 'Virtual', 'front'],
+];
+function emKeepWords(rawName, label) {
+  var text = String(label == null ? '' : label);
+  if (!text || text === 'Other') return text;
+  var name = String(rawName == null ? '' : rawName).replace(/[_\-\/,:;()]+/g, ' ');
+  EM_KEEP_WORDS.forEach(function (rule) {
+    if (!rule[0].test(name) || rule[1].test(text) || (rule[4] && rule[4].test(name))) return; // skip-ok: the word is not in the name, the label has it, or the name has both sides
+    var ofThePoint = /^(?:High|Low)$/.test(rule[2]) && !/Alarm|Fault|Warning/i.test(text); // "Total Fuel (high)": the word belongs to the point and is no alarm limit
+    if (ofThePoint) text += ' (' + rule[2] + ')';
+    else if (rule[3] === 'zone' && /^Zone /.test(text)) text = 'Zone ' + rule[2] + text.slice(4);
+    else text = rule[2] + ' ' + text;
+  });
+  var runtimeShare = /\b(\d{1,3}%) runtime\b/i.exec(name);
+  if (runtimeShare && text.indexOf(runtimeShare[1]) < 0) text += ' (' + runtimeShare[1] + ')';
+  if (/\bgauge (?:min|max)\b/i.test(name) && !/gauge/i.test(text)) text += ' Gauge Scale Limit';
+  // "Supply Fan Disabled, Status Is On" and "Supply Fan Enabled, Status Is Off" are two alarms.
+  var mismatch = /\b(enabled|disabled)\b\s+status\s+is\s+(on|off)\b/i.exec(name);
+  if (mismatch) text += mismatch[1].toLowerCase() === 'disabled' ? ' (On While Disabled)' : ' (Off While Enabled)';
+  return text;
+}
 function emPointPanelInfo(rawName, equipCategory, sampleValue) {
   var info = emPointPanelInfoCore(rawName, equipCategory, sampleValue);
   info.baseLabel = info.label;
-  info.label = emKeepQualifier(emPointBaseName(rawName), info.label, equipCategory);
+  info.label = emKeepQualifier(emPointBaseName(rawName), emKeepWords(emPointBaseName(rawName), info.label), equipCategory);
   return info;
 }
 function emPointPanelInfoCore(rawName, equipCategory, sampleValue) {

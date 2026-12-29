@@ -185,8 +185,27 @@ check(!/Command/.test(lab('Occupancy Mode MSV', 'rtu')), 'guard: the same name w
 check(lab('Fan Speed Feedback', 'fcu', 'Low') === 'Supply Fan Speed Feedback', 'a fan coil "Fan Speed Feedback" is a Supply Fan Speed Feedback');
 check(lab('Heating Valve Feedback', 'heater', '0.0 V') === 'Heating Valve Position Feedback' && lab('Heating Valve', 'heater', '0.0 V') !== lab('Heating Valve Feedback', 'heater', '0.0 V'), 'a heating valve and its feedback do not share one label');
 check(lab('Heating Water System South Bypass Valve Feedback', 'hwp') === 'Hot Water Bypass Valve Position Feedback', 'a bypass valve feedback has the feedback label');
-check(lab('CP Low Limit Run', 'ahu') === 'Chilled Water Pump Low Limit Run Status', 'CP Low Limit Run is a chilled water pump low limit run status');
-check(lab('HP Low Limit Run', 'ahu') === 'Low Limit Run Status / State', 'near miss: HP Low Limit Run is not changed (not proven)');
+check(lab('CP Low Limit Run', 'ahu') === 'CP Low Limit Run Status / State', 'CP Low Limit Run keeps its letters: no program says what they stand for');
+check(lab('HP Low Limit Run', 'ahu') === 'HP Low Limit Run Status / State', 'HP Low Limit Run keeps its letters and does not share the label of the CP point');
+// Two points of one unit that differ by one word do not share a label.
+[
+  ['High Zone Temperature', 'Low Zone Temperature', 'vav', 'Normal', 'High Zone Temperature Alarm / Fault Flag'],
+  ['Low Zone Temperature', 'Persistent Zone Temperature Alarm', 'rtu', 'Normal', 'Low Zone Temperature Alarm / Fault Flag'],
+  ['Supply Fan Disabled, Status Is On', 'Supply Fan Enabled, Status Is Off', 'fcu', 'Normal', 'Supply Fan Alarm / Fault Flag (On While Disabled)'],
+  ['Virtual Zone Temperature', 'Zone Temp', 'vav', '72.0', 'Virtual Zone Temperature'],
+  ['CD Air Source Mode', 'HD Air Source Mode', 'ddvav', 'Occupied', 'Cold Deck Air Source Mode'],
+  ['Zone Cooling Load', 'Zone Heating Load', 'vav', '10.0', 'Zone Cooling Capacity / Load'],
+  ['Supply Fan 100% Runtime Hours Exceeded', 'Supply Fan 50% Runtime Hours Exceeded', 'ahu', 'Normal', 'Supply Fan Time / Count Alarm / Fault Flag (100%)'],
+  ['Engine Runtime (high)', 'Engine Runtime (low)', 'power', '1.0', 'Engine Runtime (High)'],
+].forEach(function (pair) {
+  check(lab(pair[0], pair[2], pair[3]) === pair[4] && lab(pair[1], pair[2], pair[3]) !== pair[4], pair[0] + ' = ' + lab(pair[0], pair[2], pair[3]) + ', not the label of ' + pair[1] + ' (' + lab(pair[1], pair[2], pair[3]) + ')');
+});
+check(lab('Economizer Disabled; Mechanical Cooling Only', 'rtu', 'Normal').indexOf('Cooling') !== 0, 'near miss: "Mechanical Cooling Only" does not make a cooling economizer');
+check(!/Heating/.test(lab('Heat Wheel Bypass Dampers', 'ahu', '0.0 %')), 'near miss: a heat wheel is not a heating part');
+check(!/^Low /.test(lab('AHU Low Limit Safety', 'ahu', 'Normal')), 'near miss: a low limit safety is no low alarm');
+// The point of another source is not the reading or the set point of the room.
+check(lab('Air Source CO2 Percent', 'vav', '40.0 %') === 'Air Source CO2' && lab('Heating Discharge Air Setpoint', 'vav', '90.0') === 'Heating Supply Air Temperature Setpoint', 'an air source CO2 point and a discharge air set point are no zone points');
+check(lab('Zone CO2 Percent', 'vav', '40.0 %') !== 'Air Source CO2', 'near miss: the zone CO2 point stays a zone point');
 
 // ---- 11: the Manager decision text: no sentence says that the owner decided about reheat coils ----
 const matrixText = fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'), 'utf8');
