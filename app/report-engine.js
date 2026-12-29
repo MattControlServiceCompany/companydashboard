@@ -17771,7 +17771,11 @@ function a36AuditableRows(rows) {
         });
         partRows.forEach(function (part) {
           var owner = _plantOfPart(part, catRows);
-          if (!owner) return;
+          // A part that no plant owns stays a row of its own: it is never dropped from the scores without a trace (2026-12-29).
+          if (!owner) {
+            result.push(part);
+            return;
+          }
           var at = result.indexOf(owner);
           result[at] = Object.assign({}, owner, {
             points: Object.assign({}, part.points || {}, owner.points || {}),

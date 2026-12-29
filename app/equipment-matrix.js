@@ -2420,6 +2420,9 @@ var EM_PROGRAM_NAME_TYPES = [
   [/\balarm horn\b|\bemergency (?:\w+ )?(?:shutdown|shutoff)\b/i, 'lifesafety', 'name-life-safety'],
   [/\benergy dashboard\b|\bco2 monitor|\btest page\b/i, 'monitoring', 'name-monitoring'],
   [/\bbuilding (?:static )?pressure control\b/i, 'damper', 'name-building-pressure'],
+  // 2026-12-29: a security system program reads door and alarm inputs. A glycol feeder keeps the fluid level of a hydronic loop.
+  [/\bsecurity system\b/i, 'security', 'name-security-system'],
+  [/\bglycol feeder\b/i, 'plumbing', 'name-glycol-feeder'],
 ];
 function emProgramNameType(nameStr) {
   var n = String(nameStr || '');
@@ -3046,6 +3049,9 @@ function emOwnProgramType(nameStr, pointNames, provisional) {
   if (has(/^carbon monoxide\b/i) && has(/^\S+\d+ (?:hi|lo) spd enable$/i)) return result('ef', 'own-garage-fans');
   // A lab zone: fume hood face velocity and sash position with a supply valve. A terminal of one lab room, not a variable air volume box.
   if (has(/\bface velocity\b/i) && has(/\bsash\b/i) && has(/^zone airflow\b|\bsupply\b/i)) return result('zone', 'own-lab-zone');
+  // A program that reads only a zone temperature with its alarms and schedule has no equipment: it is a sensor (2026-12-29).
+  // Only when the name gives no type: a unit that a name types as a heater or a coil stays that type.
+  if (!/\b(?:cuh|uh|fcu|vrf|vav|ahu|rtu|erv|hrv|doas|unit heater|heater|fan coil)\b/i.test(name) && has(/^zone temp/i) && allOwn(/^(?:high|low) zone temperature$|^zone temp(?:erature)?$|^virtual zone temperature$|^schedule$|^demand level$/i)) return result('sensor', 'own-zone-temperature-only');
   // A ventilation unit of one zone: supply fan control, supply air temperature, zone temperature, a ventilation enable (and a radiant heat enable).
   if (has(/^supply fan control/i) && has(/^supply air temp/i) && has(/^zone temp/i) && has(/^ventilation enable$/i)) return result('ahu', 'own-ventilation-unit', 'sz');
   // A cooling only unit: two cooling stages and a supply fan; no heat, damper, valve, economizer, mixed air or compressor point.
@@ -7054,6 +7060,9 @@ var EM_PROVEN_LABEL_RULES = [
     ['ahu', /^supply fan frequency feedback/, null, 'n', 'Supply Fan Frequency Feedback'],
     ['ahu,rtu', /^cp low limit run$/, null, '', 'Chilled Water Pump Low Limit Run Status'],
     ['ahu,rtu', /^hp low limit run$/, null, '', 'Low Limit Run Status / State'],
+    // 2026-12-29: "circuitXXX" and "PanelXXX" are the parameter blocks of the lighting programs (analog value, no units): the circuit and the panel of the lighting point.
+    ['', /^circuitxxx$/, null, '', 'Lighting Circuit Number'],
+    ['', /^panelxxx$/, null, '', 'Lighting Panel Number'],
     ['ahu,rtu', /^low limit safety ?\((auto|man|manual) reset\)$/, null, '', 'Low Limit Safety' + EM_PROVEN_ALARM],
     ['ahu,rtu', /^mixed air sensor low limit$/, null, '', 'Mixed Air Sensor Low Limit' + EM_PROVEN_ALARM],
     ['ahu,rtu', /^supply air sensor low limit$/, null, '', 'Supply Air Sensor Low Limit' + EM_PROVEN_ALARM],
@@ -17462,6 +17471,8 @@ var EM_POINT_CATEGORIES = {
       negativeGuards: [
         _EM_ALARM_LIMIT_NAME,
         /\b(pid|bacnet\s*pid|control\s+selection|diagnostic|sensor\s+fail(ure)?|enable|lockout|output|bno)\b/i,
+        // 2026-12-29: "Cool Source Supply" and "Heat Source Supply" are the water of the plant, not the supply air.
+        /\b(?:cool|heat|cooling|heating)\s+source\b/i,
       ],
     },
     {
@@ -17742,6 +17753,8 @@ var EM_POINT_CATEGORIES = {
         'oa-damper',
         'econ damper',
       ],
+      // 2026-12-29: a damper status or feedback input is not the command.
+      negativeGuards: [/\b(status|feedback|proof|end switch)\b/i],
     },
     {
       key: 'raDampCmd',
@@ -18278,7 +18291,8 @@ var EM_POINT_CATEGORIES = {
         'effective cooling setpoint',
         'occupied cooling set point',
       ],
-      negativeGuards: [/\badjust\b/i],
+      // 2026-12-29: the PID set point of an air unit is the target of a supply loop, not the zone set point.
+      negativeGuards: [/\badjust\b/i, /\bpid\b/i],
     },
     {
       key: 'htgSP',
@@ -18308,7 +18322,8 @@ var EM_POINT_CATEGORIES = {
         'effective heating setpoint',
         'occupied heating set point',
       ],
-      negativeGuards: [/\badjust\b/i],
+      // 2026-12-29: the PID set point of an air unit is the target of a supply loop, not the zone set point.
+      negativeGuards: [/\badjust\b/i, /\bpid\b/i],
     },
     {
       key: 'coolAdj',
@@ -21111,7 +21126,7 @@ var EM_POINT_CATEGORIES = {
         /tower.?supply.?temp/i,
         /tower.?leaving.?water/i,
         /condenser.?supply.?temp/i,
-        /condenser.?water.?temp.?to.?tower/i,
+        /condenser.?water.?temp.?from.?tower/i,
         /cws.?temp/i,
       ],
       aliases: [
@@ -21126,7 +21141,7 @@ var EM_POINT_CATEGORIES = {
         'cw-st',
         'cw_st',
         'cond water supply temp',
-        'condenser water temp to towers',
+        'condenser water temp from towers',
         'cws temp',
         'condenser supply',
       ],
@@ -21144,7 +21159,7 @@ var EM_POINT_CATEGORIES = {
         /entering.?cw.?temp/i,
         /tower.?return.?temp/i,
         /tower.?entering.?water/i,
-        /condenser.?water.?temp.?from.?tower/i,
+        /condenser.?water.?temp.?to.?tower/i,
         /cwr.?temp/i,
       ],
       aliases: [
@@ -21159,7 +21174,7 @@ var EM_POINT_CATEGORIES = {
         'cw-rt',
         'cw_rt',
         'cond water return temp',
-        'condenser water temp from towers',
+        'condenser water temp to towers',
         'cwr temp',
         'condenser return',
       ],
@@ -27405,7 +27420,7 @@ var EM_KEY_PARTS = {
   hwrt: { m: ['temperature'], s: ['hwReturn'] },
   hwdp: { m: ['pressure'], s: ['hwLoop'] },
   // A set point of the plant: the word of the water, the boiler or the loop is in the name (s '*' = the subject is not read; need decides). 2026-12-29: "Heating Water Set Point", "Boiler 1 Setpoint".
-  hwSetpoint: { m: ['setpoint'], s: ['*'], need: /\b(?:hot water|heating water|hw|boiler|loop|system|supply|outlet|leaving)\b/i, not: /differential|pressure|\bdp\b|outdoor|outside|lockout|return|domestic|reset|demand|adjust|high|low|limit|\bdhw\b/i },
+  hwSetpoint: { m: ['setpoint'], s: ['*'], need: /\b(?:hot water|heating water|hw|boiler|loop|system|supply|outlet|leaving)\b/i, not: /differential|pressure|\bdp\b|outdoor|outside|lockout|return|domestic|reset|demand|adjust|high|low|limit|\bdhw\b|\bpid(?:\s*\/\s*(?:input|pid out))?\s*$/i },
   boilerStatus: { m: ['status'], s: ['boiler'] },
   boilerEnable: { m: ['enable', 'command'], s: ['boiler'] },
   hwPumpStatus: { m: ['status', 'amps'], s: ['hwPump', 'pump'] },
@@ -27418,7 +27433,7 @@ var EM_KEY_PARTS = {
   chillerStatus: { m: ['status'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
   chillerEnable: { m: ['enable', 'command'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
   // 2026-12-04: a secondary pump point is the secondary key's, never the primary key's (a name that says secondary or schwp), and a secondary key needs that word.
-  pchwpStatus: { m: ['status', 'amps'], s: ['chwPump', 'pump'], not: /\bsecondary\b|\bschwp\b/i },
+  pchwpStatus: { m: ['status', 'amps'], s: ['chwPump', 'pump'], not: /\bsecondary\b|\bschwp\b|\bdue to\b/i },
   pchwpEnable: { m: ['enable'], s: ['chwPump', 'pump'], not: /\bsecondary\b|\bschwp\b/i },
   schwpStatus: { m: ['status', 'amps'], s: ['chwPump', 'pump'], need: /\bsecondary\b/i },
   schwpEnable: { m: ['enable'], s: ['chwPump', 'pump'], need: /\bsecondary\b/i },
@@ -27495,6 +27510,63 @@ function emPointMatchesOneSpec(parts, spec, name, category) {
   if (spec.not && spec.not.test(name)) return false;
   return true;
 }
+// A command and its feedback are two points. One point never covers both keys of a pair (2026-12-29).
+var EM_COMMAND_FEEDBACK_PAIRS = {
+  sfSpeed: 'sfSpeedCmd',
+  sfSpeedCmd: 'sfSpeed',
+  sfStatus: 'sfEnable',
+  sfEnable: 'sfStatus',
+  termFanStatus: 'termFanEnable',
+  termFanEnable: 'termFanStatus',
+  hwPumpStatus: 'hwPumpEnable',
+  hwPumpEnable: 'hwPumpStatus',
+  pchwpStatus: 'pchwpEnable',
+  pchwpEnable: 'pchwpStatus',
+  boilerStatus: 'boilerEnable',
+  boilerEnable: 'boilerStatus',
+  chillerStatus: 'chillerEnable',
+  chillerEnable: 'chillerStatus',
+  ctFanStatus: 'ctFanEnable',
+  ctFanEnable: 'ctFanStatus',
+};
+
+// True when the name is a column key of EM_POINT_MAP (an internal name), not a point name of the BAS.
+var _emColumnKeySet = null;
+function emIsColumnKey(name) {
+  if (_emColumnKeySet === null) {
+    _emColumnKeySet = {};
+    EM_POINT_MAP.forEach(function (entry) {
+      _emColumnKeySet[entry.col] = true;
+    });
+  }
+  return _emColumnKeySet[name] === true;
+}
+
+// A column key that the unit holds comes from its raw points. The column covers a key only when a raw point behind it is not disproved:
+// a raw point is disproved when a negative guard of the key rejects its name, or when the name matcher places it on the partner key of a command/feedback pair.
+// A column with no raw point behind it (an enriched import) is never disproved. Returns true when the column must not cover the key (2026-12-29).
+function emColumnCoverDisproved(equipRow, columnKey, categoryDef, customMappings) {
+  var rawPoints = equipRow && equipRow.pointsRaw;
+  if (!rawPoints || Array.isArray(rawPoints) || !categoryDef) return false;
+  var sources = Object.keys(rawPoints).filter(function (rawName) {
+    return emMapPointToColumn(rawName, null, undefined, equipRow.category) === columnKey;
+  });
+  if (!sources.length) return false;
+  var guards = categoryDef.negativeGuards ? categoryDef.negativeGuards : [];
+  var partnerKey = EM_COMMAND_FEEDBACK_PAIRS[categoryDef.key];
+  return sources.every(function (rawName) {
+    if (
+      guards.some(function (guard) {
+        return guard.test(rawName);
+      })
+    )
+      return true;
+    if (!partnerKey) return false;
+    var own = emNormalizePointWithCustom(rawName, equipRow.category, customMappings ? customMappings : []);
+    return !!own && own.categoryKey === partnerKey;
+  });
+}
+
 // Fills coveredKeys for every category of the unit that the name matcher left empty and that a point of the unit fits by its parts.
 // A point the name matcher already placed is never moved: this only fills what is empty. values = row.pointsRaw (name -> value).
 function emFillCategoriesByParts(catDefs, rawNames, values, coveredKeys, category) {
@@ -27506,6 +27578,9 @@ function emFillCategoriesByParts(catDefs, rawNames, values, coveredKeys, categor
     for (var i = 0; i < rawNames.length; i++) {
       var name = rawNames[i];
       if (name.indexOf('auto_') === 0) continue;
+      // A point already placed on the command key of this pair is not its feedback (2026-12-29: a lone "Fan" output is the fan command).
+      var pairKey = EM_COMMAND_FEEDBACK_PAIRS[def.key];
+      if (pairKey && coveredKeys[pairKey] && coveredKeys[pairKey].rawName === name) continue; // skip-ok: the point stays on its command key; the feedback key shows as missing or unproven in the audit
       if (!emPointMatchesKeyParts(emClassifyPoint(name, values && values[name]), spec, name, category)) continue;
       if (!chosenName) chosenName = name;
       if (!spec.prefer || spec.prefer.test(name)) {
@@ -27617,6 +27692,10 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
     // to avoid running the human-name regex on an internal identifier like 'zoneCoolSetpoint'
     if (_emColKeyToCatKey[pName] && _emColKeyToCatKey[pName][category]) {
       var _catInfo = _emColKeyToCatKey[pName][category];
+      var _passDef = catDefs.filter(function (def) {
+        return def.key === _catInfo.catKey;
+      })[0];
+      if (emColumnCoverDisproved(equipRow, pName, _passDef, customMappings)) continue; // skip-ok: the key shows as missing in the audit; the point stays in the Equipment Matrix
       match = {
         categoryKey: _catInfo.catKey,
         categoryLabel: _catInfo.catLabel,
@@ -27631,6 +27710,13 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
       };
     } else {
       match = emNormalizePointWithCustom(pName, category, customMappings || []);
+      // A column key is an internal name ("heatSourceSupplyTemp"): the name matcher reads it like a human name. It covers a key only when a raw point behind it is not disproved.
+      if (match && match.categoryKey && emIsColumnKey(pName)) {
+        var _matchedDef = catDefs.filter(function (def) {
+          return def.key === match.categoryKey;
+        })[0];
+        if (emColumnCoverDisproved(equipRow, pName, _matchedDef, customMappings)) match = null;
+      }
     }
     // An alarm limit ("Low ...", "High ...", "... Limit") is never a measured value: the name matcher (tier 2 and above) does not count it for a key
     // that reads a temperature, pressure, flow, humidity or CO2. A freeze stat limit ("CP Low Limit Run") is its own key; a humidity or setpoint limit is not a freeze stat.
