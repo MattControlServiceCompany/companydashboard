@@ -4,7 +4,7 @@ EnergyPlus input of one building from its one description file (building.json). 
 system, a dedicated outdoor air unit, split units and electric heaters. All facts of the building are in the description file.
 
 Usage : python build_from_description.py <data folder> <energyplus folder> <run name> [--tuning tuning.json] [--label "text"]
-        what-if options: --unoccupied-setback-f N, --fan-auto
+        what-if options: --unoccupied-setback-f N, --fan-auto, --outdoor-air-with-staff
 Reads : <data>/building.json, <data>/trends (measured set points and run hours), optional tuning file (path of a value -> value)
 Writes: <data>/model/runs/<run name>/in.epJSON, schedules.csv, model-inputs.csv, run.json, expanded-edits.json (run_model.py runs it)
 """
@@ -149,6 +149,7 @@ def main():
     ap.add_argument('--label', default='')
     ap.add_argument('--unoccupied-setback-f', type=float, default=0.0, help='what-if: set points this much lower for heat and higher for cooling in the hours without staff')
     ap.add_argument('--fan-auto', action='store_true', help='what-if: the indoor fans run only with a heating or cooling call in the hours without staff')
+    ap.add_argument('--outdoor-air-with-staff', action='store_true', help='what-if: the outdoor air unit runs only in the hours with staff')
     a = ap.parse_args()
     data = a.data
     out = os.path.join(data, 'model', 'runs', a.run)
@@ -393,6 +394,8 @@ def main():
 
     # ---------------- outdoor air unit
     on = (series(out_air['unit_ref'], out_air['trend']['on'], vent_name + ': run hours') >= 0.5).astype(float)
+    if a.outdoor_air_with_staff:
+        on = on * staff
     supply = series(out_air['unit_ref'], out_air['trend']['supply_temp'], vent_name + ': supply air temperature')
     supply = np.clip(np.where(on > 0, supply, np.median(supply[on > 0])), 45.0, 80.0)
     target = f_to_c(supply)
@@ -466,7 +469,7 @@ def main():
         w.writerow(['item', 'value', 'unit', 'class', 'source'])
         w.writerows(rows)
     json.dump(edits, open(os.path.join(out, 'expanded-edits.json'), 'w', encoding='utf-8'))
-    json.dump({'run': a.run, 'label': a.label, 'options': {k: getattr(a, k) for k in ('unoccupied_setback_f', 'fan_auto')}, 'zones': [{'id': k, 'name': z['name'], 'unit': z['unit'], 'floor_area_ft2': round(z['area_ft2'])} for k, z in zones.items()]},
+    json.dump({'run': a.run, 'label': a.label, 'options': {k: getattr(a, k) for k in ('unoccupied_setback_f', 'fan_auto', 'outdoor_air_with_staff')}, 'zones': [{'id': k, 'name': z['name'], 'unit': z['unit'], 'floor_area_ft2': round(z['area_ft2'])} for k, z in zones.items()]},
               open(os.path.join(out, 'run.json'), 'w', encoding='utf-8'), indent=1)
     print('%d zones, %d schedules, %d input rows, glass %d ft2 -> %s' % (len(zones), len(sched), len(rows), glass_total, out))
 
