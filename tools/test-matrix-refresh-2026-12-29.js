@@ -368,6 +368,75 @@ section('L', () => {
   }
 });
 
+// ---- N. the names that WebCTRL really shows: the display name of a unit, a rename in the log, a character outside ASCII, the first block of a name
+section('N', () => {
+  const progNames = (blocks, others) => ({ prog_vav: { program: 'prog_vav', modified: '2020-01-01', points: blocks, others: others || [] } });
+  const openNames = (result) => result.lists.open.map((x) => x.name).sort();
+  const addedNames = (result) => result.lists.pointsAdded.map((x) => x.name).sort();
+  const runOne = (stored, blocks, unitExtra, others, changes) => run({ rows: [row('Room 120 - VAV-20', { pointsRaw: stored })], units: [unit('Room 120 - VAV-20', '#vav_20', unitExtra)], programs: progNames(blocks, others), changes: changes || [] });
+  // N1 the unit sets the display name of a block: the point list shows that name, the program has another
+  const blocks1 = [block('panel_xxx', 'm$bavpx1', 'PanelXXX'), block('zt', 'm$baix1', 'Zone Temperature')];
+  const without = runOne({ H7A: '0.0', 'Zone Temperature': '71' }, blocks1, {});
+  eq([openNames(without), addedNames(without)], [['H7A'], ['PanelXXX']], 'N1a without the unit name: the stored name is open and the program name is added');
+  const withName = runOne({ H7A: '0.0', 'Zone Temperature': '71' }, blocks1, { names: { panel_xxx: 'H7A' } });
+  eq([openNames(withName), addedNames(withName)], [[], []], 'N1b with the display name of the unit: the point is found, nothing is open, nothing is added');
+  // N2 a point that is stored under the name of the program is still found when the unit has another name for the block
+  const keepsProgramName = runOne({ PanelXXX: '0.0', 'Zone Temperature': '71' }, blocks1, { names: { panel_xxx: 'H7A' } });
+  eq([openNames(keepsProgramName), addedNames(keepsProgramName)], [[], []], 'N2 the name of the program stays a key of the point');
+  // N3 the unit names make two blocks that shared one name two points (and two that now share one name a repeat)
+  const pairBlocks = [block('in', 'm$gaix1', 'Shaft'), block('st', 'm$bavsx1', 'Shaft')];
+  const merged = runOne({ Shaft: '1' }, pairBlocks, {});
+  eq(addedNames(merged), [], 'N3a an input and a status block of one name are one point');
+  const split = runOne({ Shaft: '1', xShaft: '2' }, pairBlocks, { names: { st: 'xShaft' } });
+  eq([openNames(split), addedNames(split)], [[], []], 'N3b the status block that the unit names "xShaft" is a second point and matches its stored name');
+  // N4 a rename of a block in the log is a key of the point; with no log line the stored name stays open
+  const blocks4 = [block('ef_enb', 'm$bbox1', 'EF Enable')];
+  const renamed = runOne({ 'EF 7 Enable': 'On' }, blocks4, { names: { ef_enb: 'Spare - EF 7 Enable' } }, [], [{ kind: 'point', ref: '#vav_20', block: 'ef_enb', date: '2026-11-23', from: 'EF 7 Enable', to: 'Spare - EF 7 Enable' }]);
+  eq([openNames(renamed), addedNames(renamed)], [[], []], 'N4a a log line "display-name changed from A to B" of the block joins the stored name A to the point B');
+  const noLine = runOne({ 'EF 7 Enable': 'On' }, blocks4, { names: { ef_enb: 'Spare - EF 7 Enable' } });
+  eq([openNames(noLine), addedNames(noLine)], [['EF 7 Enable'], ['Spare - EF 7 Enable']], 'N4b without the log line the stored name is open (a prefix is no proof)');
+  const otherUnit = runOne({ 'EF 7 Enable': 'On' }, blocks4, { names: { ef_enb: 'Spare - EF 7 Enable' } }, [], [{ kind: 'point', ref: '#vav_99', block: 'ef_enb', date: '2026-11-23', from: 'EF 7 Enable', to: 'Spare - EF 7 Enable' }]);
+  eq(openNames(otherUnit), ['EF 7 Enable'], 'N4c a log line of another unit proves nothing');
+  // N5 a character outside ASCII (the degree sign) is not in the point list
+  const degree = runOne({ '140 Supply Temperature': '1' }, [block('t140', 'm$baix1', '140\u00b0 Supply Temperature')], {});
+  eq([openNames(degree), addedNames(degree)], [[], []], 'N5 "140\u00b0 Supply Temperature" matches the stored "140 Supply Temperature"');
+  // N6 two real blocks with the same label: the first block of the program takes the stored name
+  const sameLabel = runOne({ 'Alarm Reason': '1' }, [['a1', 'm$baix1', 'Alarm Reason', 'Alarm Reason', '', ''], ['a2', 'm$baix1', 'Alarm Reason', 'Alarm Reason', '', '']], { names: { a1: 'B1 Alarm Reason', a2: 'B2 Alarm Reason' } });
+  eq(sameLabel.lists.pointsAdded.map((x) => x.name), ['B2 Alarm Reason'], 'N6 the stored name goes to the first block of that name (a1), the second block is added');
+  // N7 nothing that was matched before changes: a unit with no names and no log lines gives the same points as before
+  const plain = runOne({ 'Zone Temperature': '71', 'Damper Position': '40' }, PROG_VAV.points, {}, PROG_VAV.others);
+  eq([openNames(plain), addedNames(plain)], [[], ['Air Source Status', 'Airflow']], 'N7 a unit with no names and no log lines: the same result as before');
+});
+
+section('N2 the pack tool: values of a unit, names of blocks, renames in the log (python, synthetic)', () => {
+  const script = [
+    'import importlib.util,sys,json,struct',
+    "spec=importlib.util.spec_from_file_location('pack',sys.argv[1]); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)",
+    "def u(t):\n    b=t.encode('utf-8'); return struct.pack('>H',len(b))+b",
+    "def entry(lo,t): return struct.pack('>ii',0,lo)+u(t)",
+    // a unit with a node before its values (count first) and a unit with no node (a count of 0, then the count of values)
+    "plain=struct.pack('>i',2)+entry(5,'v=3|')+entry(7,'dsp_en=Name A|')",
+    "lead=struct.pack('>i',0)+struct.pack('>i',2)+entry(5,'v=3|')+entry(7,'dsp_en=Name A|')",
+    "res={}",
+    "for key,data in (('plain',plain),('lead',lead)):\n    m.parse_top=lambda d,data=data: ([], [data])\n    vals,left=m.unit_values(b'')\n    res[key]=[sorted((list(k),v) for k,v in vals.items()),left]",
+    "class O(object):\n    def jsonl_file(self,name,recs): self.recs=list(recs)\no=O()",
+    "ev=[('2026-11-23 14:11:41','Edited Properties','ef_enb.display-name_en changed from \"EF 7 Enable\" to \"Spare - EF 7 Enable\"\\nef_enb/description changed from \"EF 7 Enable\" to \"Spare - EF 7 Enable\"','#u1'),('2026-11-24 10:00:00','Edited Properties','#u1.display-name_en changed from \"A\" to \"B\"','#u1'),('2026-11-25 10:00:00','Edited Properties','ef_x.display-name_en changed from \"P\" to \"Q\"','#other')]",
+    "m.write_unit_changes(ev,{'#u1':{}},o)",
+    'print(json.dumps({"vals":res,"changes":o.recs}))',
+  ].join('\n');
+  // PACK_TOOL_PATH: another copy of the tool (the proof that a test fails on the code before a change).
+  const done = spawnSync('python', ['-I', '-c', script, process.env.PACK_TOOL_PATH || path.join(REPO, 'tools', 'webctrl-backup-pack.py')], { encoding: 'utf8' });
+  let out = null;
+  try { out = JSON.parse(done.stdout); } catch (e) { /* reported below */ }
+  check(!!out, 'N2-0 the pack tool functions run (' + (done.stderr || '').slice(0, 160) + ')');
+  if (out) {
+    eq(out.vals.plain[1], 0, 'N2-1 a unit with a node before its values is read to its last byte');
+    eq(out.vals.lead[1], 0, 'N2-2 a unit with no node (a count of 0 first) is read to its last byte too');
+    eq(out.vals.lead[0].map((x) => [x[0][1], x[1].v || x[1].dsp_en]), [[5, '3'], [7, 'Name A']], 'N2-3 the values and the display name of that unit are read');
+    eq(out.changes.filter((c) => c.kind === 'point').map((c) => [c.ref, c.block, c.from, c.to]), [['#u1', 'ef_enb', 'EF 7 Enable', 'Spare - EF 7 Enable']], 'N2-4 a display name change of a block of a unit is a "point" line; a unit rename and a line of another reference are not');
+  }
+});
+
 section('M a unit name in an inline handler', () => {
   const source = fs.readFileSync(path.join(REPO, 'app', 'equipment-matrix.js'), 'utf8').replace(/\r\n/g, '\n');
   const formatting = fs.readFileSync(path.join(REPO, 'lib', 'formatting.js'), 'utf8').replace(/\r\n/g, '\n');

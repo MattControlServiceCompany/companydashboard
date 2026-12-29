@@ -339,7 +339,12 @@ def unit_values(d):
     b = skip[-1]
     r = JR(b)
     out = {}
-    for _ in range(r.i()):
+    count = r.i()
+    if count == 0 and len(b) > 4:
+        # A unit with no node in front of its values starts with a second count of 0 (the count of nodes) and holds its values after it.
+        # Measured on the 3 servers of 2026-12-28 and 2026-12-01: 48 of 3,310 units; read this way, every unit ends on its last byte.
+        count = r.i()
+    for _ in range(count):
         hi = r.i()
         lo = r.i()
         a = r.u()
@@ -578,6 +583,7 @@ def build_units(z, out, st, ctx):
     log('program defaults decoded: %d programs, %.1f s' % (len(defaults), time.time() - t))
     t = time.time()
     own = {}
+    unit_names = {}
     bad = 0
     leftover = 0
     for i, u in units.items():
@@ -594,14 +600,21 @@ def build_units(z, out, st, ctx):
             continue
         leftover += left
         o = {}
+        names = {}
         for (hi, lo), a in vals.items():
             if lo in pm and 'v' in a:
                 o[pm[lo][0]] = a['v']
+            # The display name of a block of this unit ("dsp_en"), set on the unit and not in the program: the point list shows this name. A name of a state text (a path with "/") is not a point name.
+            if lo in pm and a.get('dsp_en') and '/' not in pm[lo][0]:
+                names[pm[lo][0]] = a['dsp_en']
         own[i] = o
+        if names:
+            unit_names[i] = names
         if len(own) % 200 == 0:
             check()
     log('unit settings decoded: %d units, %d not read, %d bytes unread, %d values, %.1f s' % (len(own), bad, leftover, sum(len(v) for v in own.values() if v), time.time() - t))
     ctx['own'] = own
+    ctx['unit_names'] = unit_names
     ctx['defaults'] = defaults
     ctx['undecoded_units'] = [i for i, v in own.items() if v is None]
     write_program_points(z, out, ctx)
@@ -760,6 +773,8 @@ def write_core(out, st, ctx):
         u['airHandlerAgree'] = bool(a.get('toAhu') and a.get('fromAhu') and a['toAhu'] == a['fromAhu'])
         u['occupancySources'] = occ.get(u['ref'], [])
         u['ownCount'] = len(ctx['own'].get(u['id']) or {})
+        if ctx['unit_names'].get(u['id']):
+            u['names'] = ctx['unit_names'][u['id']]
     # units.jsonl
     def urec(u):
         r = dict(u)
@@ -951,6 +966,7 @@ def write_unit_changes(events, ubr, out):
     """unit-changes.jsonl: the operator changes of the audit log that tell the Equipment Matrix what happened to a unit after its matrix row was made.
       { kind:'definition', ref, date (YYYY-MM-DD), from, to }   the newest change of the control program of a unit ("Changed the definition for this control program from A to B")
       { kind:'name', ref, date, from, to }                      each change of the display name of a unit ("#ref.display-name_en changed from "A" to "B"")
+      { kind:'point', ref (the unit), block (reference name of the block, lower case), date, from, to }  each change of the display name of a block of a unit
       { kind:'deleted', text, date, ref (when the log has it) }  each "Delete Equipment: Deleting control program - <area> / <name>"
     The import marks a matrix point as "not in the present program" only for a unit whose program changed after the matrix was imported; a rename
     joins the unit to its old row; a deletion is the proof that a row has left WebCTRL."""
@@ -973,13 +989,17 @@ def write_unit_changes(events, ubr, out):
         n = re.search(r'(#\S+?)\.display-name_en changed from "(.*?)" to "(.*)"\s*$', det.split('\n')[0])
         if n:  # a unit that was renamed and later got another reference name is not in ubr under the old reference: the line is kept, the lineage of names joins the old row to the unit
             records.append({'kind': 'name', 'ref': n.group(1), 'date': day, 'from': n.group(2), 'to': n.group(3)})
+        for line in det.split('\n'):  # the display name of a block of a unit ("ef_enb.display-name_en changed from "A" to "B""): the point list shows this name
+            b = re.match(r'([A-Za-z0-9_\-]+)\.display-name_en changed from "(.*?)" to "(.*)"\s*$', line)
+            if b and ref in ubr:
+                records.append({'kind': 'point', 'ref': ref, 'block': b.group(1).lower(), 'date': day, 'from': b.group(2), 'to': b.group(3)})
         d = re.match(r'Deleting control program - (.+)', det.split('\n')[0]) if 'Delete Equipment' in summary else None
         if d:
             gone = {'kind': 'deleted', 'text': d.group(1).strip(), 'date': day}
             if ref:  # the reference of the log line: the import proves a deletion by it when the row holds the same reference
                 gone['ref'] = ref
             records.append(gone)
-    records.sort(key=lambda r: (r['kind'], r['date'], r.get('ref', ''), r.get('text', '')))
+    records.sort(key=lambda r: (r['kind'], r['date'], r.get('ref', ''), r.get('block', ''), r.get('text', '')))
     out.jsonl_file('unit-changes.jsonl', [newest[k] for k in sorted(newest)] + records)
 
 

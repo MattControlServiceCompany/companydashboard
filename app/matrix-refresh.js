@@ -21,6 +21,10 @@
   function norm(text) {
     return String(text == null ? '' : text).toLowerCase().replace(/\s+/g, ' ').trim();
   }
+  // The text of a point name for the match. The point list holds no character outside the printable ASCII range (the degree sign of "140° Supply Temperature" is not in it), so the match leaves such characters out.
+  function pointNorm(text) {
+    return norm(String(text == null ? '' : text).replace(/[^\x20-\x7e]/g, ''));
+  }
   var REPEAT_SUFFIX = / \{[^{}]+\}$/; // the text that emRepeatedPointStoredName puts behind the second point of one name
   function baseName(storedName) {
     return String(storedName).replace(REPEAT_SUFFIX, '');
@@ -39,10 +43,31 @@
   /**
    * The points a program gives a unit: [{ name, refs, kinds, keys }]. A point is one block, or a network input and a status block of the same display name (one point, both refs kept).
    * repeatedName(stored, name, path) names the second block of one name like the point list import does ("Mode {modeani}").
+   * unitNames = the display names that the unit sets for its blocks ({ "<reference name, lower case>": "<name>" }, the field "names" of the unit in units.jsonl): the point list shows that name, not the
+   * name of the program. The name of the program stays a key, so a point that is stored under it is still found.
+   * earlierNames = the names that the log of WebCTRL says a block of the unit had before ({ "<reference name, lower case>": ["<name>", ...] }): keys of the point, so a point that is stored under an
+   * earlier name of the same block is found.
    */
-  function expectedPoints(programPoints, repeatedName, others) {
+  function expectedPoints(programPoints, repeatedName, others, unitNames, earlierNames) {
+    var norm = pointNorm;
     var byName = {};
     var order = [];
+    var named = function (block) {
+      var own = unitNames && unitNames[String(block[0]).toLowerCase()];
+      var earlier = earlierNames && earlierNames[String(block[0]).toLowerCase()];
+      if ((!own || norm(own) === norm(block[2])) && !earlier) return block;
+      var copy = block.slice();
+      while (copy.length < 6) copy.push('');
+      if (own && norm(own) !== norm(block[2])) {
+        copy[2] = own;
+        copy[6] = block[2]; // the name of the program: a key of the point
+      }
+      copy[7] = earlier || [];
+      return copy;
+    };
+    var keysOf = function (block) { return [block[2], block[3], block[0], block[6]].concat(block[7] || []); };
+    programPoints = (programPoints || []).map(named);
+    others = (others || []).map(named);
     (programPoints || []).forEach(function (block) {
       var key = norm(block[2]);
       if (!byName[key]) {
@@ -78,7 +103,7 @@
         takenNorm[norm(name)] = true;
         var keys = {};
         blocks.forEach(function (block) {
-          [block[2], block[3], block[0]].forEach(function (text) { if (norm(text)) keys[norm(text)] = true; });
+          keysOf(block).forEach(function (text) { if (norm(text)) keys[norm(text)] = true; });
         });
         out.push({ name: name, refs: blocks.map(function (block) { return block[0]; }), kinds: blocks.map(function (block) { return block[1]; }), keys: Object.keys(keys), shown: norm(plain) });
       });
@@ -86,7 +111,7 @@
     // Blocks that are not points (a trend log, a PID loop ...) can give a point its name ("<PID loop> / Input"): they cover a row point, and are never added.
     (others || []).forEach(function (block) {
       var keys = {};
-      [block[2], block[3], block[0]].forEach(function (text) { if (norm(text)) keys[norm(text)] = true; });
+      keysOf(block).forEach(function (text) { if (norm(text)) keys[norm(text)] = true; });
       out.push({ name: block[2], refs: [block[0]], kinds: [block[1]], keys: Object.keys(keys), shown: norm(block[2]), matchOnly: true });
     });
     return out;
@@ -105,6 +130,7 @@
    * -> { matched: { rowName: entry }, missing: [entry the row lacks], unmatched: [rowName with no block] }
    */
   function matchPoints(rowNames, expected) {
+    var norm = pointNorm;
     var covered = {};
     var matched = {};
     var byStored = {};
@@ -116,7 +142,12 @@
       entry.keys.forEach(function (key) {
         var list = (byKey[key] = byKey[key] || []);
         if (entry.matchOnly) list.push(index);
-        else list.unshift(index);
+        else {
+          // a real point goes before every block that only covers, and after the real points that are earlier in the program (the first block of a name is the first point that takes it)
+          var place = 0;
+          while (place < list.length && !expected[list[place]].matchOnly) place++;
+          list.splice(place, 0, index);
+        }
       });
     });
     var pending = [];
@@ -290,13 +321,19 @@
     var changes = input.changes || [];
     var definitionOf = {};
     var nameChanges = [];
+    var blockRenames = {}; // unit ref -> { block: [earlier names] }
     var deletions = [];
     changes.forEach(function (line) {
       if (line.kind === 'definition') definitionOf[line.ref] = line;
       else if (line.kind === 'name') nameChanges.push(line);
+      else if (line.kind === 'point' && line.ref && line.block && line.from) {
+        var byBlock = (blockRenames[line.ref] = blockRenames[line.ref] || {});
+        (byBlock[line.block] = byBlock[line.block] || []).push(line.from);
+      }
       else if (line.kind === 'deleted') deletions.push(line);
     });
     var lineage = renameLineage(nameChanges);
+    var earlierNamesOf = function (unit) { return blockRenames[unit.ref] || null; };
     var out = { absorbedIds: absorbedIds, patches: {}, newRows: [], deletedIds: [], revivedIds: [], byBuilding: {}, lists: { duplicateIds: duplicateKept, renamed: [], spelled: [], split: [], added: [], deleted: [], notInBackup: [], several: [], open: [], gone: [], pointsAdded: [], skipped: [], unmappedUnits: [], unmappedMatrixBuildings: [], programMissing: [] } };
     var patchOf = function (row) { return (out.patches[row.id] = out.patches[row.id] || {}); };
     var summaryOf = function (building) {
@@ -495,7 +532,7 @@
         if (row.program !== unit.program && unit.program) patch.program = unit.program;
         return;
       }
-      var expected = expectedPoints(program.points, repeatedName, program.others);
+      var expected = expectedPoints(program.points, repeatedName, program.others, unit.names, earlierNamesOf(unit));
       var raw = row.pointsRaw && typeof row.pointsRaw === 'object' ? row.pointsRaw : {};
       var rowNames = Object.keys(raw);
       var match = matchPoints(rowNames, expected);
@@ -588,7 +625,7 @@
       var unit = item.unit;
       var building = targetOfUnit(unit);
       var program = input.programs && input.programs[unit.program];
-      var expected = program && program.points ? expectedPoints(program.points, repeatedName) : []; // a new row gets the points only, never a block that is not a point
+      var expected = program && program.points ? expectedPoints(program.points, repeatedName, null, unit.names, earlierNamesOf(unit)) : []; // a new row gets the points only, never a block that is not a point
       var id = building + '||' + unit.name;
       if (existingIds[id]) id = id + '||@' + unit.ref;
       for (var number = 2; existingIds[id]; number++) id = building + '||' + unit.name + '||@' + unit.ref + '|' + number;
