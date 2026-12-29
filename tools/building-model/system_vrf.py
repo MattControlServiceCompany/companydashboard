@@ -8,6 +8,9 @@ from build_model import f_to_c, CFM
 from description_tools import val, BTUH, part_load_curve, heating_outdoor_curve
 
 
+WHAT_IF = ['unoccupied_setback_f', 'fan_auto', 'outdoor_air_with_staff']      # what-if options that this system uses
+
+
 def add(ctx):
     """Writes the objects and gives back the values that the templates cannot hold (edits of the expanded input)."""
     m, B, zones, rows, rec, series, add_schedule, a, staff = ctx.m, ctx.B, ctx.zones, ctx.rows, ctx.rec, ctx.series, ctx.add_schedule, ctx.options, ctx.staff

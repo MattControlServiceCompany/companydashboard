@@ -154,6 +154,7 @@ days = described.day_profiles({'closed': ['2026-01-07'], 'no_school': ['2026-01-
 check('school day, day without school, closed day and Saturday use their own load profile', list(days['people']) == [1.0, 0.4, 0.0, 0.0])
 schedule, fan = np.array([0, 0, 0, 0, 0, 1, 1, 0.0]), np.array([0, 1, 0, 1, 1, 1, 1, 0.0])
 check('the hours of an early fan start use the occupied set points, a night cycle does not', list(system_rooftop.occupied_hours(schedule, fan)) == [0, 0, 0, 1, 1, 1, 1, 0])
+check('a schedule window follows the clock of the building in winter and in summer', [list(system_rooftop.inside_window([at(2026, m, 21, h) for h in (3, 4, 5, 15, 16, 17)], (5, 17))) for m in (1, 7)] == [[0, 0, 1, 1, 1, 0], [0, 1, 1, 1, 0, 0]])
 check('a box of two zones is divided by floor area', [[share for _, share in v] for v in system_rooftop.zone_boxes([{'zones': ['a', 'b']}], {'a': 300.0, 'b': 100.0}).values()] == [[0.75], [0.25]])
 check('the efficiency without the supply fan is higher than the printed efficiency', 11.0 / 3.412142 < system_rooftop.cooling_cop(11.0) < 4.5)
 check('a name with a comma stops the program', stops(lambda: build_model.Model.add(build_model.Model.__new__(build_model.Model), 'Zone', 'Room 1, north')))

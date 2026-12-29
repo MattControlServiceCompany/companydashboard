@@ -5,7 +5,7 @@ Heating and cooling systems: system_vrf.py (variable refrigerant flow, outdoor a
 system_rooftop.py (packaged rooftop units, VAV boxes with electric reheat).
 
 Usage : python build_from_description.py <data folder> <energyplus folder> <run name> [--tuning tuning.json] [--label "text"]
-        what-if options: --unoccupied-setback-f N, --fan-auto, --outdoor-air-with-staff
+        what-if options: --unoccupied-setback-f N, --fan-auto, --outdoor-air-with-staff, --schedule-window 5-17, --cooling-setpoint-at-least N
 Reads : <data>/building.json, <data>/trends (measured set points and run hours), optional tuning file (path of a value -> value)
 Writes: <data>/model/runs/<run name>/in.epJSON, schedules.csv, model-inputs.csv, run.json, expanded-edits.json (run_model.py runs it)
 """
@@ -19,6 +19,16 @@ import system_vrf
 import system_rooftop
 from build_model import Model, typical_week_fill, f_to_c, FT, FT2, CFM
 from description_tools import val, BTUH, R_IP, polygon_area, counterclockwise, outside_walls, shared_length, business_hours, is_dark, zone_edges, azimuth, day_profiles
+
+
+WHAT_IF = system_vrf.WHAT_IF + [k for k in system_rooftop.WHAT_IF if k not in system_vrf.WHAT_IF]
+
+
+def clock_window(text):
+    first, last = (int(x) for x in text.split('-'))
+    if not 0 <= first < last <= 24:
+        raise argparse.ArgumentTypeError('two clock hours are necessary, for example 5-17')
+    return first, last
 
 
 def weather_f(data, column):
@@ -37,6 +47,8 @@ def main():
     ap.add_argument('--unoccupied-setback-f', type=float, default=0.0, help='what-if: set points this much lower for heat and higher for cooling in the hours without staff')
     ap.add_argument('--fan-auto', action='store_true', help='what-if: the indoor fans run only with a heating or cooling call in the hours without staff')
     ap.add_argument('--outdoor-air-with-staff', action='store_true', help='what-if: the outdoor air unit runs only in the hours with staff')
+    ap.add_argument('--schedule-window', type=clock_window, default=None, help='what-if: the units are scheduled on only between these two clock hours, for example 5-17')
+    ap.add_argument('--cooling-setpoint-at-least', type=float, default=None, help='what-if: no cooling set point in F is lower than this in the occupied hours')
     a = ap.parse_args()
     data = a.data
     out = os.path.join(data, 'model', 'runs', a.run)
@@ -308,12 +320,13 @@ def main():
     sizing = dict(humidity_condition_type='WetBulb', barometric_pressure=98000.0, solar_model_indicator='ASHRAEClearSky')
     m.add('SizingPeriod:DesignDay', 'Cold day', month=1, day_of_month=21, day_type='WinterDesignDay', maximum_dry_bulb_temperature=-17.0, daily_dry_bulb_temperature_range=0.0, wetbulb_or_dewpoint_at_maximum_dry_bulb=-17.0, wind_speed=5.0, wind_direction=0.0, sky_clearness=0.0, **sizing)
     m.add('SizingPeriod:DesignDay', 'Hot day', month=7, day_of_month=21, day_type='SummerDesignDay', maximum_dry_bulb_temperature=36.0, daily_dry_bulb_temperature_range=11.0, wetbulb_or_dewpoint_at_maximum_dry_bulb=24.5, wind_speed=4.0, wind_direction=180.0, sky_clearness=1.0, **sizing)
-    ctx = types.SimpleNamespace(m=m, B=B, zones=zones, rows=rows, rec=rec, series=series, add_schedule=add_schedule, options=a, staff=staff, profiles=profiles, H=H, model_series=lambda v: twin_data.model_series(H, v), outdoor_f=weather_f(data, 'dry_bulb_c'), dew_point_f=weather_f(data, 'dew_point_c'))
-    edits = []
-    if 'vrf' in B:
-        edits += system_vrf.add(ctx)
-    if 'rooftop_units' in B:
-        edits += system_rooftop.add(ctx)
+    ctx = types.SimpleNamespace(m=m, B=B, zones=zones, rows=rows, rec=rec, series=series, add_schedule=add_schedule, options=a, staff=staff, profiles=profiles, H=H, model_series=lambda v: twin_data.model_series(H, v), hours=hours, outdoor_f=weather_f(data, 'dry_bulb_c'), dew_point_f=weather_f(data, 'dew_point_c'))
+    systems = [s for key, s in (('vrf', system_vrf), ('rooftop_units', system_rooftop)) if key in B]
+    used = {k: getattr(a, k) for k in WHAT_IF if getattr(a, k) != ap.get_default(k)}
+    unknown = [k for k in used if not any(k in s.WHAT_IF for s in systems)]
+    if unknown:
+        raise SystemExit('STOP: the systems of this building do not have the what-if option ' + ', '.join(unknown))
+    edits = [e for s in systems for e in s.add(ctx)]
 
     # ---------------- outputs
     m.add('Output:SQLite', 'Output:SQLite 1', option_type='SimpleAndTabular')
@@ -340,7 +353,7 @@ def main():
         w.writerow(['item', 'value', 'unit', 'class', 'source'])
         w.writerows(rows)
     json.dump(edits, open(os.path.join(out, 'expanded-edits.json'), 'w', encoding='utf-8'))
-    json.dump({'run': a.run, 'label': a.label, 'options': {k: getattr(a, k) for k in ('unoccupied_setback_f', 'fan_auto', 'outdoor_air_with_staff')}, 'zones': [{'id': k, 'name': z['name'], 'unit': z['unit'], 'floor_area_ft2': round(z['area_ft2'])} for k, z in zones.items()]},
+    json.dump({'run': a.run, 'label': a.label, 'options': used, 'zones': [{'id': k, 'name': z['name'], 'unit': z['unit'], 'floor_area_ft2': round(z['area_ft2'])} for k, z in zones.items()]},
               open(os.path.join(out, 'run.json'), 'w', encoding='utf-8'), indent=1)
     print('%d zones, %d schedules, %d input rows, glass %d ft2 -> %s' % (len(zones), len(sched), len(rows), glass_total, out))
 

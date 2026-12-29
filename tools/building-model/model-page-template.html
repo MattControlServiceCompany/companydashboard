@@ -96,7 +96,7 @@ const head=el('tr');['Month','Meter, kWh','Model, kWh'].forEach(t=>head.append(e
 D.months.forEach((m,i)=>{const r=el('tr');[M[i]+' '+D.years[i],n(m[0]),n(m[1])].forEach(t=>r.append(el('td',t)));$('monthTable').append(r)});
 const bars=(id,list,label)=>{const big=Math.max(...list.map(x=>x.v));list.forEach(x=>{const r=el('div',null,'row'+(x.key?' key-row':'')),b=el('div',null,'bar'),i=el('i');i.style.width=`calc((100% - 13em) * ${x.v/big})`;b.append(i,el('span',label(x)));r.append(el('div',x.t),b);$(id).append(r)})};
 bars('uses',D.uses,x=>n(x.v)+' kWh, '+Math.round(x.v/D.year*100)+' %');
-bars('whats',D.whats,x=>n(x.v)+' kWh, $'+n(x.v*D.rate));
+bars('whats',D.whats,x=>n(x.v)+' kWh, $'+n(x.d));
 show();
 // 3D view
 const views={outside:['Outside','Drag to turn. Pinch or scroll to zoom, two fingers to move. Tap a part for its facts. The sun follows the month and the hour.'],open:['Inside from above','The roof and the ceilings are off. Tap a room, a wall, a door or a window for its facts.'],hvac:['HVAC','Blue: supply. Orange: return. Green: outdoor air. Violet: exhaust. Tap a unit for its data.'],lights:['Lights','Tap a light for its type and power.'],temperatures:['Temperatures','Color of each zone: air temperature in the model, average day of the month.'],walk:['Walk inside','Tap the floor to walk there. Drag to look around. + and − move you forward and back.']};

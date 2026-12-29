@@ -295,7 +295,13 @@ function makeBuildingViewer(stage, scene, options) {
   const inches = size => [].concat(size || []).map(v => Math.round(v * 10) / 10 + ' in.').join(' x ');
   list(services, 'equipment').forEach(e => {
     const kind = e.kind.toLowerCase(), size = e.size_ft || [3, 2, 1], [a, b, h] = [size[0] / 2, size[1] / 2, size[2]], z = e.base_ft, f = frame(e.at, e.rotation_deg), owner = item(e.tag || e.kind, [e.kind[0].toUpperCase() + e.kind.slice(1), [e.maker, e.model].filter(Boolean).join(' '), ...(e.facts || []), e.where && 'Location: ' + e.where, size.length === 3 && `Size: ${size.map(feet).join(' x ')}`], { unit: e.tag, zone: zoneByUnit[e.tag], at: [e.at[0], e.at[1], z + h / 2] }), put = (key, ...p) => box('equipment', key, owner, f, ...p);
-    if (/outdoor air unit|rooftop/.test(kind)) {
+    const below = roofs.filter(r => inside(e.at, r.deck_polygon)).map(r => r.surface_ft).filter(s => s < z - .1 && s > z - 3);
+    if (below.length) put('steel|#8a8f93', -a + .15, a - .15, -b + .15, b - .15, Math.max(...below), z);          // curb between the roof and the unit
+    if (/vav box/.test(kind)) {
+      put('duct|#cfd5d8', -a, a, -b, b, z, z + h); put('paint|#b9c0c4', -a * .3, a * .3, b, b + .35, z + h * .15, z + h * .85); put('paint|#d98e2b', a * .45, a - .1, -b - .3, -b, z + h * .1, z + h * .9);
+    } else if (/hood/.test(kind)) {
+      put('steel|#c9ccd0', -a, a, -b, b, z, z + .5); put('steel|#d4d7da', -a * .85, a * .85, -b * .85, b * .85, z + .5, z + h); put('louver|#8e9194', -a + .2, a - .2, -b + .2, b - .2, z - .02, z);
+    } else if (/outdoor air unit|rooftop|make-up air/.test(kind)) {
       put('steel|#6d7174', -a, a, -b, b, z - .0, z + .35); put('panel|#c4cacd', -a + .05, a - .05, -b + .05, b - .05, z + .35, z + h); put('steel|#9ea5a9', -a, a, -b, b, z + h, z + h + .12);
       const doors = Math.max(2, Math.round(2 * a / 2.6)); for (let i = 0; i < doors; i++) { const x0 = -a + .25 + i * (2 * a - .5) / doors, x1 = x0 + (2 * a - .5) / doors - .15; [[b - .06, b + .04], [-b - .04, -b + .06]].forEach(([t0, t1]) => { put('paint|#d6dbdd', x0, x1, t0, t1, z + .6, z + h - .25); put('steel|#3e4245', x1 - .3, x1 - .15, t0 - .06, t1 + .06, z + h * .5, z + h * .5 + .5); }); }
       put('louver|#9aa1a5', -a - .9, -a, -b + .5, b - .5, z + h * .42, z + h - .4); put('paint|#c4cacd', -a - 1.1, -a, -b + .4, b - .4, z + h - .4, z + h - .28);
@@ -418,7 +424,7 @@ function makeBuildingViewer(stage, scene, options) {
 
   // ---------- labels above the picture
   const labelBox = document.createElement('div'); labelBox.className = 'labels'; labelBox.setAttribute('aria-hidden', 'true');
-  const labels = { rooms: list(architecture, 'rooms').map((r, i) => ({ text: r.name, at: world([...(r.label_at || r.polygon[0]), 5]), rank: Math.abs(area(r.polygon)) })), units: items.map((x, i) => ({ x, i })).filter(e => e.x.unit && e.x.at).map(e => ({ text: e.x.unit, at: world(e.x.at), rank: 1, item: e.i })), temperatures: zones.map(z => ({ text: '', at: world([...z.middle, 3]), rank: z.area })) };
+  const labels = { rooms: list(architecture, 'rooms').map((r, i, all) => ({ text: r.number && all.some(o => o !== r && o.name === r.name) ? r.name + ' ' + r.number : r.name, at: world([...(r.label_at || r.polygon[0]), 5]), rank: Math.abs(area(r.polygon)) })), units: items.map((x, i) => ({ x, i })).filter(e => e.x.unit && e.x.at).map(e => ({ text: e.x.unit, at: world(e.x.at), rank: 1, item: e.i })), temperatures: zones.map(z => ({ text: '', at: world([...z.middle, 3]), rank: z.area })) };
   Object.values(labels).forEach(set => { set.sort((a, b) => 0); set.forEach(l => { l.element = document.createElement('span'); l.element.textContent = l.text; l.element.hidden = true; labelBox.append(l.element); }); });
   const projected = new T.Vector3();
   function drawLabels() {
@@ -463,9 +469,14 @@ function makeBuildingViewer(stage, scene, options) {
     const distance = needed(seen());
     goal.distance = distance / (aspect < 1.25 ? 1.25 / aspect : 1); return goal;
   }
+  // from above, a long building lies along the long side of the screen
+  function longSideAcross(goal) {
+    const usual = fillView(goal, insidePoints), turned = fillView(Object.assign({}, goal, { turn: goal.turn + Math.PI / 2 }), insidePoints);
+    return turned.distance < usual.distance * .85 ? turned : usual;
+  }
   function setView(name, keepCamera) {
     currentView = name; Object.keys(layers).forEach(k => { layers[k].visible = views[name].show.includes(k); }); applyLayers(); applyLight();
-    if (!keepCamera) { if (name === 'walk') { if (scene.walk_start) { walk.at.copy(world([...scene.walk_start.at, 5.4])); walk.turn = scene.walk_start.turn_deg * Math.PI / 180; } walk.tilt = 0; } else { const goal = Object.assign({}, shots[name]); if (scene.first_turn_deg != null) goal.turn += scene.first_turn_deg * Math.PI / 180; moveTo(orbit, fillView(goal, name === 'outside' ? framePoints : insidePoints)); } }
+    if (!keepCamera) { if (name === 'walk') { if (scene.walk_start) { walk.at.copy(world([...scene.walk_start.at, 5.4])); walk.turn = scene.walk_start.turn_deg * Math.PI / 180; } walk.tilt = 0; } else { const goal = Object.assign({}, shots[name]); if (scene.first_turn_deg != null) goal.turn += scene.first_turn_deg * Math.PI / 180; moveTo(orbit, name === 'outside' ? fillView(goal, framePoints) : longSideAcross(goal)); } }
     if (options.onView) options.onView(name); redraw();
   }
 

@@ -3,13 +3,15 @@
 Packaged rooftop units (gas heat, two speed cooling, economizer) with VAV boxes and electric reheat, rooftop units of one zone,
 and electric unit heaters (called by build_from_description.py).
 """
+import datetime
 import math
 import numpy as np
 
 from build_model import f_to_c, CFM
-from description_tools import val, BTUH
+from description_tools import val, BTUH, dst
 
 IN_WG = 249.0889                     # Pa for one inch of water
+WHAT_IF = ['unoccupied_setback_f', 'schedule_window', 'cooling_setpoint_at_least']      # what-if options that this system uses
 START_HOURS = 3                      # the fan can start this many hours before the schedule (optimal start)
 
 
@@ -23,6 +25,11 @@ def occupied_hours(schedule, fan):
                 break
             out[i - k] = True
     return out.astype(float)
+
+
+def inside_window(hours, window):
+    """1 in the hours between two clock hours of the building (the model year is in standard time), 0 in the others."""
+    return np.array([window[0] <= (t + datetime.timedelta(hours=1) if dst(t) else t).hour < window[1] for t in hours], dtype=float)
 
 
 def zone_boxes(boxes, areas):
@@ -61,7 +68,10 @@ def add(ctx):
         path = B['setpoint_trends']
         setback = ctx.options.unoccupied_setback_f * (occupied < 0.5)
         heat = level(ref, path['heating'], occupied, name + ': heating set point') - setback
-        cool = np.maximum(level(ref, path['cooling'], occupied, name + ': cooling set point') + setback, heat + 1.0)
+        cool = level(ref, path['cooling'], occupied, name + ': cooling set point')
+        if ctx.options.cooling_setpoint_at_least is not None:
+            cool = np.maximum(cool, ctx.options.cooling_setpoint_at_least)
+        cool = np.maximum(cool + setback, heat + 1.0)
         m.add('HVACTemplate:Thermostat', zid + ' thermostat', heating_setpoint_schedule_name=add_schedule(zid + ' heat', f_to_c(heat), 'Temperature'), cooling_setpoint_schedule_name=add_schedule(zid + ' cool', f_to_c(cool), 'Temperature'))
 
     gas_band = rec('gas heat starts below the supply air set point', B['gas_heat_below_setpoint_f'], 'F') / 1.8
@@ -71,9 +81,10 @@ def add(ctx):
     rec('warm-up before the schedule: only below this outdoor temperature', warm_up['below_outdoor_f'], 'F')
     by_zone = zone_boxes(B['vav_boxes'], areas)
     occupied_of = {}
+    window = inside_window(ctx.hours, ctx.options.schedule_window) if ctx.options.schedule_window else 1.0
     for u in B['rooftop_units']:
         name = u['unit']
-        schedule = series(u['unit_ref'], u['trend']['schedule'], name + ': schedule')
+        schedule = series(u['unit_ref'], u['trend']['schedule'], name + ': schedule') * window
         fan = series(u['unit_ref'], u['trend']['fan'], name + ': supply fan')
         occupied = occupied_of[name] = occupied_hours(schedule, fan)
         on = add_schedule(name + ' on', occupied)

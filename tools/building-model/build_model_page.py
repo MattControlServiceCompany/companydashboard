@@ -60,7 +60,8 @@ def read_scene(load, data, B, page):
     for part in scene.values():
         part.pop('notes', None)
         part.pop('frames', None)
-    return round_off(dict(scene, outside_line=B['outside_line'], latitude=B['latitude'], longitude=B['longitude'], utc_offset=B['utc_offset'], **page.get('scene', {})))
+    outside_line = scene['architecture'].pop('outside_line', None) or B['outside_line']
+    return round_off(dict(scene, outside_line=outside_line, latitude=B['latitude'], longitude=B['longitude'], utc_offset=B['utc_offset'], **page.get('scene', {})))
 
 
 def main():
@@ -84,25 +85,26 @@ def main():
     for k in hz.files:
         name = k.split('|')[0]
         if name in USES:
-            uses[USES[name]] = float(hz[k].sum()) / J_PER_KWH
+            uses[page.get('use_names', {}).get(name, USES[name])] = float(hz[k].sum()) / J_PER_KWH
     year = meter['model_year_kwh']
     if abs(sum(uses.values()) - year) > 0.005 * year:
         sys.exit('STOP: the uses add up to %.0f kWh, the model year is %.0f kWh' % (sum(uses.values()), year))
+    rate = np.broadcast_to(page['dollars_per_kwh'], 12)      # one number, or one for each month January to December
+    electricity = lambda z: z[next(k for k in z.files if k.startswith('Electricity:Facility'))] / J_PER_KWH
     whats = []
     for w in page['what_if']:
-        total = np.load(os.path.join(data, 'model', 'runs', w['run'], 'hourly.npz'))
-        key = next(k for k in total.files if k.startswith('Electricity:Facility'))
-        whats.append({'t': w['text'], 'v': round(year - float(total[key].sum()) / J_PER_KWH), 'key': w.get('all', False)})
+        saved = electricity(hz) - electricity(np.load(os.path.join(data, 'model', 'runs', w['run'], 'hourly.npz')))
+        whats.append({'t': w['text'], 'v': round(float(saved.sum())), 'd': round(float((saved * rate[month - 1]).sum())), 'key': w.get('all', False)})
     D = {'text': page['text'], 'notes': page['notes'], 'years': [next(t.year for t in hours if t.month == m) for m in range(1, 13)], 'start': next(i for i, z in enumerate(B['zones']) if z['id'] == page['first_zone']),
          'facts': [['%s kWh' % format(round(meter['measured_kwh']), ','), 'Electric meter, %s of 8,760 hours' % format(sum(int(r['hours']) for r in rows), ',')], ['%s kWh' % format(round(meter['model_kwh']), ','), 'Model, the same hours'],
                    ['%.1f %%' % meter['month_cvrmse'], 'Monthly error, CV(RMSE). Limit of ASHRAE Guideline 14: 15 %'], ['%.1f %%' % meter['hour_cvrmse'], 'Hourly error, CV(RMSE). Limit of ASHRAE Guideline 14: 30 %']],
-         'zones': zones, 'scene': read_scene(load, data, B, page), 'months': [[int(r['measured kWh']), int(r['model kWh'])] for r in rows], 'uses': [{'t': k, 'v': round(v)} for k, v in sorted(uses.items(), key=lambda x: -x[1]) if v >= 1], 'year': year, 'whats': whats, 'rate': page['dollars_per_kwh']}
+         'zones': zones, 'scene': read_scene(load, data, B, page), 'months': [[int(r['measured kWh']), int(r['model kWh'])] for r in rows], 'uses': [{'t': k, 'v': round(v)} for k, v in sorted(uses.items(), key=lambda x: -x[1]) if v >= 1], 'year': year, 'whats': whats}
     html = open(os.path.join(HERE, 'model-page-template.html'), encoding='utf-8').read()
     html = html.replace('<title>Building model</title>', '<title>%s</title>' % escape(page['title'])).replace('SEARCH_TEXT', escape(page['search'], quote=True))
     html = html.replace('/*VIEWER*/', open(os.path.join(HERE, 'building-viewer.js'), encoding='utf-8').read())
     html = html.replace('/*DATA*/null', json.dumps(D, separators=(',', ':'), ensure_ascii=False).replace('</', '<\\/'))
     open(out, 'w', encoding='utf-8', newline='\n').write(html)
-    print('written', out, '%.0f KB' % (os.path.getsize(out) / 1e3), [(w['t'], w['v'], round(w['v'] * page['dollars_per_kwh'])) for w in whats], uses)
+    print('written', out, '%.0f KB' % (os.path.getsize(out) / 1e3), [(w['t'], w['v'], w['d']) for w in whats], uses)
 
 
 if __name__ == '__main__':
