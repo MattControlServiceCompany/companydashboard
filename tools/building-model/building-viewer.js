@@ -66,7 +66,7 @@ function makeBuildingViewer(stage, scene, options) {
   };
   const finishKey = (finish, color, otherwise) => {
     const text = String(finish || '').toLowerCase();
-    const kind = /carpet/.test(text) ? 'carpet' : /^paint/.test(text) ? 'paint' : /brick/.test(text) ? 'brick' : /cmu|block/.test(text) ? 'block' : /wood|cedar|birch|oak|maple|walnut/.test(text) ? 'wood' : /corrugat|standing seam|ribbed|metal|zinc|steel|alumin/.test(text) ? 'metal' : /panel|cement|stone|acm|composite/.test(text) ? 'panel' : /tile|porcelain|ceramic/.test(text) ? 'tile' : /concrete/.test(text) ? 'concrete' : (otherwise || 'paint');
+    const kind = /carpet/.test(text) ? 'carpet' : /^paint/.test(text) ? 'paint' : /brick/.test(text) ? 'brick' : /cmu|block/.test(text) ? 'block' : /wood|cedar|birch|oak|maple|walnut/.test(text) ? 'wood' : /corrugat|standing seam|ribbed|metal|zinc|steel|alumin/.test(text) ? 'metal' : /panel|cement|stone|acm|composite/.test(text) ? 'panel' : /tile|porcelain|ceramic/.test(text) ? 'tile' : /concrete|topping|terrazzo|epoxy|sealed/.test(text) ? 'concrete' : (otherwise || 'paint');
     return kind + '|' + (color || '#e8e5dd');
   };
 
@@ -169,7 +169,7 @@ function makeBuildingViewer(stage, scene, options) {
     const half = w.thickness_ft / 2, layerName = 'walls', isGlassWall = /glass/.test(w.kind), leftKey = finishKey(w.finish_a, w.color_a), rightKey = finishKey(w.finish_b, w.color_b);
     const where = (w.room_sides || []).filter(Boolean).map(r => roomNames[r] || r).join(' and ');
     const owner = item(w.kind === 'outside' ? 'Outside wall' : isGlassWall ? 'Glass partition' : 'Inside wall', [where && 'Between ' + where, `${feet(w.length)} long, ${feet(w.top_ft - w.base_ft)} high, ${(w.thickness_ft * 12).toFixed(1)} in. thick`, w.finish_a && 'Finish: ' + [...new Set([w.finish_a, w.finish_b].filter(Boolean))].join(' / ')]);
-    const coreKey = w.kind === 'outside' ? (/^paint/.test(leftKey) ? rightKey : leftKey) : 'paint|#d9d6cd', base = architecture.wall_base, baseKey = base && 'paint|' + base.color;
+    const coreKey = w.kind === 'outside' ? (/^paint/.test(leftKey) === !(w.base_ft > 1) ? rightKey : leftKey) : 'paint|#d9d6cd', base = architecture.wall_base, baseKey = base && 'paint|' + base.color;
     const ends = { left: [wallEnd(w, true, true), wallEnd(w, false, true)], right: [wallEnd(w, true, false), wallEnd(w, false, false)] };
     const piece = (s0, s1, z0, z1) => {
       if (s1 - s0 < .01 || z1 - z0 < .01) return;
@@ -181,8 +181,9 @@ function makeBuildingViewer(stage, scene, options) {
         if (/^paint/.test(leftKey)) quad(strip, owner, P(L1, out, z0), P(L0, out, z0), P(L0, out, top), P(L1, out, top));
         if (/^paint/.test(rightKey)) quad(strip, owner, P(R0, -out, z0), P(R1, -out, z0), P(R1, -out, top), P(R0, -out, top));
       }
-      quad(core, owner, P(L0, half, z1), P(R0, -half, z1), P(R1, -half, z1), P(L1, half, z1)); quad(core, owner, P(L1, half, z0), P(R1, -half, z0), P(R0, -half, z0), P(L0, half, z0));
-      quad(core, owner, P(L0, half, z0), P(R0, -half, z0), P(R0, -half, z1), P(L0, half, z1)); quad(core, owner, P(R1, -half, z0), P(L1, half, z0), P(L1, half, z1), P(R1, -half, z1));
+      const a = half - (w.kind === 'outside' && /^paint/.test(leftKey) ? .04 : 0), b = -half + (w.kind === 'outside' && /^paint/.test(rightKey) ? .04 : 0);      // the core stays behind a painted face: no line of the outside color in a room
+      quad(core, owner, P(L0, a, z1), P(R0, b, z1), P(R1, b, z1), P(L1, a, z1)); quad(core, owner, P(L1, a, z0), P(R1, b, z0), P(R0, b, z0), P(L0, a, z0));
+      quad(core, owner, P(L0, a, z0), P(R0, b, z0), P(R0, b, z1), P(L0, a, z1)); quad(core, owner, P(R1, b, z0), P(L1, a, z0), P(L1, a, z1), P(R1, b, z1));
     };
     const openings = [...(w.openings || [])].sort((a, b) => a.offset_ft - b.offset_ft);
     let at = 0;
@@ -222,7 +223,7 @@ function makeBuildingViewer(stage, scene, options) {
   list(architecture, 'rooms').forEach((r, i) => { const owner = item((r.name + ' ' + (r.number || '')).trim(), [Math.round(Math.abs(area(r.polygon))).toLocaleString('en-US') + ' ft²', r.floor_finish && 'Floor: ' + r.floor_finish], { room: i }); flat('floor', finishKey(r.floor_finish, r.floor_color || '#b9b4aa', 'carpet'), owner, r.polygon, .02, true); });
   const roofs = list(architecture, 'roofs');
   slab('floor', 'concrete|#c9c6bf', 'concrete|#bdbab3', item('Floor slab'), scene.outside_line, -.6, 0);
-  list(architecture, 'ceilings').forEach(c => { const owner = item('Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (!/open/.test(c.type)) flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft, false, c.holes || holesIn(c.polygon)); });
+  list(architecture, 'ceilings').forEach(c => { const owner = item('Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (/open/.test(c.type)) return; skirt('ceiling', 'paint|#e6e3dc', owner, c.polygon, c.height_ft, c.height_ft + .8); flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft, false, c.holes || holesIn(c.polygon)); });
   list(architecture, 'columns').forEach(c => { const key = finishKey(c.finish, c.color || '#8c9094', c.finish ? 'paint' : 'steel'), size = [].concat(c.size_ft || .67), owner = item('Column', [c.shape && c.shape[0].toUpperCase() + c.shape.slice(1), size.map(v => (v * 12).toFixed(0) + ' in.').join(' x ')]), f = frame(c.at, c.rotation_deg), a = size[0] / 2, b = (size[1] || size[0]) / 2; c.shape === 'round' ? round('walls', key, owner, f, 0, 0, c.base_ft || 0, c.top_ft, a, a, 16) : box('walls', key, owner, f, -a, a, -b, b, c.base_ft || 0, c.top_ft); });
   roofs.forEach(r => {
     const owner = item(r.name || 'Main roof', [Math.round(Math.abs(area(r.deck_polygon))).toLocaleString('en-US') + ' ft²', r.edge_finish && 'Edge: ' + r.edge_finish]), holes = holesIn(r.deck_polygon), edgeKey = finishKey(r.edge_finish, r.edge_color || '#6a6d6f', 'metal');
@@ -276,6 +277,7 @@ function makeBuildingViewer(stage, scene, options) {
     const owner = item(e.kind[0].toUpperCase() + e.kind.slice(1), [e.material && 'Material: ' + e.material]), key = finishKey(e.material, e.color || '#8d9194', 'metal'), polygon = e.polygon || (Array.isArray(e.vertices) ? e.vertices.map(v => [v[0], v[1]]) : null), z = e.z_ft || 0, h = e.height_ft || .5;
     if (e.at && /bollard/.test(e.kind) && e.size_ft && e.size_ft[0] > 1.5) { ball('walls', key, owner, world([e.at[0], e.at[1], z + e.size_ft[2] / 2]), e.size_ft[0] / 2, 1, true); return; }
     if (e.at && /light pole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + e.size_ft[2]; round('walls', key, owner, f, 0, 0, z, top, .28, .2, 10); box('walls', key, owner, f, -.2, 2.2, -.35, .35, top - .1, top + .25); return; }
+    if (e.at && /flagpole/.test(e.kind)) { const f = frame(e.at, e.rotation_deg), top = z + ((e.size_ft && e.size_ft[2]) || 25); round('walls', 'steel|#c9cdd0', owner, f, 0, 0, z, top, .2, .1, 10); ball('walls', 'steel|#c9a94e', owner, world([e.at[0], e.at[1], top + .2]), .25, 1); return; }
     if (e.at && /bike rack/.test(e.kind)) { const a = e.size_ft[0] / 2, up = e.size_ft[2], turn = (e.rotation_deg || 0) * Math.PI / 180, at = (x, h2) => [e.at[0] + x * Math.cos(turn), e.at[1] + x * Math.sin(turn), z + h2]; sweep('walls', key, owner, [at(-a, 0), at(-a, up * .7), at(-a * .7, up), at(a * .7, up), at(a, up * .7), at(a, 0)], .2, .2, 8); return; }
     if (e.path) sweep('walls', key, owner, e.path, e.width_ft || .2, h); else if (polygon && polygon.length > 2) slab('walls', key, key, owner, polygon, z, z + h); else if (e.at && e.size_ft) box('walls', key, owner, frame(e.at, e.rotation_deg), -e.size_ft[0] / 2, e.size_ft[0] / 2, -e.size_ft[1] / 2, e.size_ft[1] / 2, z, z + (e.size_ft[2] || h));
   });
@@ -297,7 +299,7 @@ function makeBuildingViewer(stage, scene, options) {
     drawFurniture[draw](owner, frame(x.at, x.rotation_deg), size[0] / 2, size[1] / 2, size[2] || 2.5, x.color);
   });
   list(architecture, 'plumbing_fixtures').forEach(x => {
-    const kind = x.kind.toLowerCase(), owner = item(x.kind[0].toUpperCase() + x.kind.slice(1)), f = frame(x.at, x.rotation_deg), size = x.size_ft || [1.6, 1.6, 2.8], a = size[0] / 2, b = size[1] / 2, china = 'tile|#fbfbf8', put = (key, ...p) => box('plumbing', key, owner, f, ...p);
+    const kind = x.kind.toLowerCase(), owner = item(x.kind[0].toUpperCase() + x.kind.slice(1)), f = frame(x.at, x.rotation_deg), size = x.size_ft || [1.6, 1.6, 2.8], a = size[0] / 2, b = size[1] / 2, china = 'plastic|#fbfbf8', put = (key, ...p) => box('plumbing', key, owner, f, ...p);
     if (/toilet|water closet/.test(kind)) { round('plumbing', china, owner, f, 0, .15, .1, 1.35, .42, .62, 16); put(china, -.8, .8, -b, -b + .55, 1.2, 2.5); } else if (/urinal/.test(kind)) { put(china, -.55, .55, -b, -b + .9, 1.6, 4); } else if (/heater/.test(kind)) { round('plumbing', 'paint|#cfd2d4', owner, f, 0, 0, .2, size[2] || 5, a, a, 18); } else if (/fountain|cooler/.test(kind)) { put('steel|#c9ccd0', -a, a, -b, b, 2.3, 3.3); } else if (/mop/.test(kind)) { put(china, -a, a, -b, b, 0, .9); } else { put('steel|#c9ccd0', -a, a, -b, b, 2.45, 2.85); put('steel|#e3e6e8', -.05, .05, -b + .1, -b + .2, 2.85, 3.5); }
   });
 
@@ -316,7 +318,8 @@ function makeBuildingViewer(stage, scene, options) {
       put('steel|#6d7174', -a, a, -b, b, z - .0, z + .35); put('panel|#c4cacd', -a + .05, a - .05, -b + .05, b - .05, z + .35, z + h); put('steel|#9ea5a9', -a, a, -b, b, z + h, z + h + .12);
       const doors = Math.max(2, Math.round(2 * a / 2.6)); for (let i = 0; i < doors; i++) { const x0 = -a + .25 + i * (2 * a - .5) / doors, x1 = x0 + (2 * a - .5) / doors - .15; [[b - .06, b + .04], [-b - .04, -b + .06]].forEach(([t0, t1]) => { put('paint|#d6dbdd', x0, x1, t0, t1, z + .6, z + h - .25); put('steel|#3e4245', x1 - .3, x1 - .15, t0 - .06, t1 + .06, z + h * .5, z + h * .5 + .5); }); }
       put('louver|#9aa1a5', -a - .9, -a, -b + .5, b - .5, z + h * .42, z + h - .4); put('paint|#c4cacd', -a - 1.1, -a, -b + .4, b - .4, z + h - .4, z + h - .28);
-      round('equipment', 'steel|#4a4e51', owner, f, a - 1.7, 0, z + h + .12, z + h + .55, Math.min(b * .7, 1.5), Math.min(b * .7, 1.5), 22); round('equipment', 'coil|#777c80', owner, f, a - 1.7, 0, z + h + .55, z + h + .6, Math.min(b * .68, 1.45), Math.min(b * .68, 1.45), 22);
+      const rows = b > 3 ? 2 : 1, perRow = Math.max(1, Math.min(3, Math.floor(2 * a * .55 / 3.2))), radius = Math.min(1.5, b * .8 / rows);                 // condenser fans on the top, at the end away from the air intake
+      for (let i = 0; i < perRow; i++) for (let j = 0; j < rows; j++) { const x = a - .3 - radius - i * (2 * radius + .35), y = rows > 1 ? (j ? 1 : -1) * b * .47 : 0; round('equipment', 'steel|#4a4e51', owner, f, x, y, z + h + .12, z + h + .55, radius, radius, 22); round('equipment', 'coil|#777c80', owner, f, x, y, z + h + .55, z + h + .6, radius * .95, radius * .95, 22); }
     } else if (/outdoor unit/.test(kind)) {
       const fans = Math.max(1, Math.round(2 * a / 2.4)), wide = 2 * a / fans; put('concrete|#b9b6ae', -a - .3, a + .3, -b - .3, b + .3, z - .35, z);
       put('paint|#dcdacf', -a, a, -b, b, z, z + .5); put('paint|#dcdacf', -a, a, -b, b, z + h - .75, z + h); put('coil|#8b8f92', -a + .06, a - .06, -b + .06, b - .06, z + .5, z + h - .75); for (const x of [-a, a]) for (const y of [-b, b]) put('paint|#dcdacf', x - (x > 0 ? .22 : 0), x + (x > 0 ? 0 : .22), y - (y > 0 ? .22 : 0), y + (y > 0 ? 0 : .22), z, z + h);
@@ -436,7 +439,7 @@ function makeBuildingViewer(stage, scene, options) {
 
   // ---------- labels above the picture
   const labelBox = document.createElement('div'); labelBox.className = 'labels'; labelBox.setAttribute('aria-hidden', 'true');
-  const labels = { rooms: list(architecture, 'rooms').map((r, i, all) => ({ text: r.number && all.some(o => o !== r && o.name === r.name) ? r.name + ' ' + r.number : r.name, at: world([...(r.label_at || r.polygon[0]), 5]), rank: Math.abs(area(r.polygon)) })), units: items.map((x, i) => ({ x, i })).filter(e => e.x.unit && e.x.at).map(e => ({ text: e.x.unit, at: world(e.x.at), rank: 1, item: e.i })), temperatures: zones.map(z => ({ text: '', at: world([...z.middle, 3]), rank: z.area })) };
+  const labels = { rooms: list(architecture, 'rooms').filter(r => !r.no_label).map((r, i, all) => ({ text: r.number && all.some(o => o !== r && o.name === r.name) ? r.name + ' ' + r.number : r.name, at: world([...(r.label_at || r.polygon[0]), 5]), rank: Math.abs(area(r.polygon)) })), units: items.map((x, i) => ({ x, i })).filter(e => e.x.unit && e.x.at).map(e => ({ text: e.x.unit, at: world(e.x.at), rank: 1, item: e.i })), temperatures: zones.map(z => ({ text: '', at: world([...z.middle, 3]), rank: z.area })) };
   Object.values(labels).forEach(set => { set.sort((a, b) => 0); set.forEach(l => { l.element = document.createElement('span'); l.element.textContent = l.text; l.element.hidden = true; labelBox.append(l.element); }); });
   const projected = new T.Vector3();
   function drawLabels() {

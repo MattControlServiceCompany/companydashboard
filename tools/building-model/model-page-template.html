@@ -83,7 +83,7 @@ $('play').onclick=()=>{if(timer){clearInterval(timer);timer=null}else timer=setI
 // months chart
 const top=Math.max(...D.months.map(m=>Math.max(m[0],m[1]))), step=top>60000?20000:10000;
 function draw(){
-  const s=$('months'),W=s.clientWidth,H=280,l=44,b=24,g=(W-l)/12,y=v=>H-b-v/top*(H-b-14);let h='';
+  const s=$('months'),W=s.clientWidth,H=280,l=44,b=24,g=(W-l)/12,y=v=>H-b-v/top*(H-b-14);if(W<=l)return;let h='';
   for(let v=0;v<=top;v+=step)h+=`<line x1="${l}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${l-6}" y="${y(v)+4}" text-anchor="end">${v/1000}k</text>`;
   const w=Math.min(20,g/2-3),bar=(x,v,c)=>`<path d="M${x} ${y(0)}V${y(v)+3}q0 -3 3 -3h${w-6}q3 0 3 3V${y(0)}z" fill="${c}"/>`;
   D.months.forEach((m,i)=>{const x=l+g*(i+.5);h+=`<g data-i="${i}">${bar(x-w-1,m[0],'var(--meter)')}${bar(x+1,m[1],'var(--model)')}<text x="${x}" y="${H-6}" text-anchor="middle">${g<34?M[i][0]:M[i]}</text><rect x="${l+g*i}" y="0" width="${g}" height="${H}" fill="transparent"/></g>`});
@@ -108,7 +108,7 @@ try{
   for(const [name,[title]] of Object.entries(views)){const b=el('button',title);b.value=name;b.onclick=()=>{viewer.selectItem(null);viewer.setView(name)};$('views').append(b)}
   for(const [name,l] of Object.entries(viewer.layers)){if(!l.group.children.length||name==='temperatures')continue;const e=el('label'),i=el('input');i.type='checkbox';i.value=name;i.onchange=()=>viewer.setLayer(name,i.checked);e.append(i,l.title);$('layers').append(e)}
   const group=(title,list)=>{const g=document.createElement('optgroup');g.label=title;list.forEach(([t,v])=>g.append(new Option(t,v)));if(list.length)$('goto').append(g)};
-  group('Rooms',D.scene.architecture.rooms.map((r,i)=>[`${r.name} ${r.number||''}`.trim(),'r'+i]).sort((a,b)=>a[0].localeCompare(b[0])));
+  group('Rooms',D.scene.architecture.rooms.map((r,i)=>r.no_label?null:[`${r.name} ${r.number||''}`.trim(),'r'+i]).filter(Boolean).sort((a,b)=>a[0].localeCompare(b[0])));
   const seen=new Set();group('HVAC units',viewer.items.map((x,i)=>[x,i]).filter(([x])=>x.unit&&x.at&&!seen.has(x.unit)&&seen.add(x.unit)).map(([x,i])=>[x.unit,'u'+i]));
   $('goto').onchange=e=>{const v=e.target.value,i=+v.slice(1);if(!v)return;if(v[0]==='r')viewer.goToRoom(i);else{viewer.setView('hvac',true);viewer.showItem(i)}};
   $('near').onclick=()=>viewer.zoom(.8);$('far').onclick=()=>viewer.zoom(1.25);
