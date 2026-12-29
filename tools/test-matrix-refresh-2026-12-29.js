@@ -294,7 +294,9 @@ section('L', () => {
     "xml=b'<GCP><DIR reference-name=\"blocks\"><BLK reference-name=\"sat\" definition=\"/defs/cbs/m$baix1\" gcp-text=\"Supply Air Temperature\"><DIR reference-name=\"defaults\"><CHRSTR value=\"Supply Air Temperature\" expression=\".display-name\"/><CHRSTR value=\"true\" expression=\"Network_Visible\"/></DIR></BLK><BLK reference-name=\"x1\" definition=\"/defs/cbs/m$and\" gcp-text=\"X1\"/><BLK reference-name=\"tr\" definition=\"/defs/cbs/m$batx1\" gcp-text=\"Zone Trend\"/><BLK reference-name=\"t\" definition=\"/defs/cbs/M$TEXT$Label\" gcp-text=\"Note\"/></DIR></GCP>'",
     'points,others=m.program_points(xml)',
     "try:\n    m.program_points(b'<!DOCTYPE x [<!ENTITY a \"b\">]><GCP/>'); refused=False\nexcept ValueError:\n    refused=True",
-    'print(json.dumps({"points":points,"others":others,"refused":refused}))',
+    "try:\n    m.program_points('<!DOCTYPE x [<!ENTITY a \"b\">]><GCP/>'.encode('utf-16')); refused16=False\nexcept ValueError:\n    refused16=True",
+    "import io,zipfile\nbig=io.BytesIO()\nwith zipfile.ZipFile(big,'w',zipfile.ZIP_DEFLATED) as w: w.writestr('a.xml',b'0'*5000)\nm.MAX_PROGRAM_BYTES=1000\ntry:\n    m.read_member(zipfile.ZipFile(big),'a.xml'); toobig=False\nexcept ValueError:\n    toobig=True",
+    'print(json.dumps({"points":points,"others":others,"refused":refused,"refused16":refused16,"toobig":toobig}))',
   ].join('\n');
   const done = spawnSync('python', ['-I', '-c', script, path.join(REPO, 'tools', 'webctrl-backup-pack.py')], { encoding: 'utf8' });
   let out = null;
@@ -304,7 +306,22 @@ section('L', () => {
     eq(out.points.map((p) => [p[0], p[1], p[2], p[5]]), [['sat', 'm$baix1', 'Supply Air Temperature', 'true']], 'L1 a point block is a point with its display name and network visibility');
     eq(out.others.map((p) => p[0]), ['tr'], 'L2 a trend log is an "other" (it can name a point, it is never added); a logic block and a text label are neither');
     check(out.refused, 'L3 a program file with an entity declaration is refused');
+    check(out.refused16, 'L4 the same in UTF-16 is refused too');
+    check(out.toobig, 'L5 a file that unpacks to more than the limit is refused');
   }
+});
+
+section('M a unit name in an inline handler', () => {
+  const source = fs.readFileSync(path.join(REPO, 'app', 'equipment-matrix.js'), 'utf8').replace(/\r\n/g, '\n');
+  const formatting = fs.readFileSync(path.join(REPO, 'lib', 'formatting.js'), 'utf8').replace(/\r\n/g, '\n');
+  const context = vm.createContext({});
+  vm.runInContext(/function _escHtml\([\s\S]*?\n\}/.exec(formatting)[0] + '\n' + /function emTextForInlineHandler\([\s\S]*?\n\}/.exec(source)[0], context);
+  const name = 'Hall "A" \\ Bob\'s <b> & x\');bad(\'';
+  const attribute = vm.runInContext('emTextForInlineHandler(' + JSON.stringify(name) + ')', context);
+  check(!/["<>]/.test(attribute), 'M1 the text cannot end the attribute');
+  const decoded = attribute.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  eq(vm.runInContext("'" + decoded + "'", context), name, 'M2 the handler gets the exact name');
+  check(!/String\(row(\.id|Id)\)\.replace\(\/'\/g/.test(source), 'M3 no row id goes into a handler by another way');
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed' + (NOOP ? ' (NOOP=1: the refresh changes nothing, failures are expected)' : ''));

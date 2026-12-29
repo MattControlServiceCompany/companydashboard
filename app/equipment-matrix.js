@@ -7555,6 +7555,12 @@ function emCheckRowsPointLabels(rows) {
   return { points: points, flagged: flagged.length, byCode: byCode, issues: flagged };
 }
 
+// A text inside a quoted argument of an inline handler: onclick="fn('...')". The browser reads the attribute first (HTML text), then the script text, so both are escaped.
+// A unit name comes from an imported file and can hold any character.
+function emTextForInlineHandler(text) {
+  return _escHtml(String(text == null ? '' : text).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/[\r\n\u2028\u2029]+/g, ' '));
+}
+
 // The points that the program of the unit no longer has (set by the refresh from a WebCTRL backup, app/matrix-refresh.js). They are left out of the point list and the counts;
 // one click on the line shows them with their value. Nothing is erased.
 function emBuildPointsGoneHtml(row) {
@@ -9294,7 +9300,7 @@ function emRenderTable(data, filters) {
     var isDrawerOpen = _emOpenDrawers.has(rowId);
     var cells = '';
     // M4 Part 2: expand-toggle cell
-    var safeRowId = String(rowId).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    var safeRowId = emTextForInlineHandler(rowId);
     cells +=
       '<td style="padding:2px 4px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);' +
       'vertical-align:middle;text-align:center;width:28px">' +
@@ -9315,9 +9321,9 @@ function emRenderTable(data, filters) {
       cells +=
         '<td style="padding:2px 6px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);vertical-align:middle;white-space:nowrap">' +
         '<button onclick="emDeleteRow(\'' +
-        String(rowId).replace(/'/g, "\\'") +
+        emTextForInlineHandler(rowId) +
         "','" +
-        delLabel.replace(/'/g, "\\'") +
+        emTextForInlineHandler(delLabel) +
         '\')" ' +
         'style="font-size:10px;padding:1px 6px;background:#fee2e2;border:1px solid #fca5a5;color:#b91c1c;border-radius:3px;cursor:pointer;line-height:1.4" ' +
         'title="Delete this row">X</button>' +
@@ -11502,7 +11508,7 @@ function emRenderAuditCell(row, def, compliance, coveredMap, naMap, missingMap, 
     }
     return (
       '<td onclick="emShowComplianceDetail(\'' +
-      String(row.id).replace(/'/g, "\\'") +
+      emTextForInlineHandler(row.id) +
       '\')" ' +
       'style="' +
       baseStyle +
@@ -11576,7 +11582,7 @@ function emRenderAuditCell(row, def, compliance, coveredMap, naMap, missingMap, 
     // Clickable: opens the combined "all points" panel (ASHRAE 36 points next to Other BAS
     // points) via emShowAutoKeyDetail — same panel the Other BAS Points pill opens, so the user
     // sees both lists together from whichever of the two adjacent columns they click. (3d6d7244)
-    var safeIdBas = String(row.id).replace(/'/g, "\\'");
+    var safeIdBas = emTextForInlineHandler(row.id);
     return (
       '<td style="' +
       baseStyle +
@@ -11605,7 +11611,7 @@ function emRenderAuditCell(row, def, compliance, coveredMap, naMap, missingMap, 
     if (otherCount === 0) {
       return '<td style="' + baseStyle + 'color:var(--text3)">--</td>';
     }
-    var safeId = String(row.id).replace(/'/g, "\\'");
+    var safeId = emTextForInlineHandler(row.id);
     return (
       '<td style="' +
       baseStyle +
@@ -11893,7 +11899,7 @@ function emRenderAuditCell(row, def, compliance, coveredMap, naMap, missingMap, 
       'title="' +
       _escHtml(_spTooltip) +
       '" onclick="emShowComplianceDetail(\'' +
-      String(row.id).replace(/'/g, "\\'") +
+      emTextForInlineHandler(row.id) +
       '\')">' +
       _spDevCount +
       ' Needs Review</td>'

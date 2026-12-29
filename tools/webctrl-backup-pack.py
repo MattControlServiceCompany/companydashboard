@@ -16,7 +16,7 @@ Usage : python -I webctrl-backup-pack.py <backup.zip> <out folder> [--time-limit
 Stages: core (units, programs, settings, links, air handlers), schedules, pictures, audit, alarms, trend (datasource list only, no samples)
 Exit  : 0 = done, 2 = a member of the zip is missing or unreadable (message says which), 3 = time limit, 4 = memory limit.
 """
-import sys, os, io, re, json, csv, zlib, zipfile, struct, time, argparse, collections, datetime
+import sys, os, io, re, json, csv, zlib, zipfile, struct, time, argparse, collections, datetime, xml.parsers.expat
 
 T0 = time.time()
 DEADLINE = [None]
@@ -642,8 +642,13 @@ def program_points(xml_bytes):
     others = the blocks that are not points but can give a point its name: [[reference name, block kind, display name, label]] (no logic block).
     Only the blocks directly under the blocks folder are read (a block inside a macro is not a point of the unit)."""
     import xml.etree.ElementTree as ET
-    if b'<!DOCTYPE' in xml_bytes or b'<!ENTITY' in xml_bytes:  # a program file holds neither: refuse entity tricks in an untrusted file
+    # A program file holds no document type declaration. The parser itself refuses one, in every text encoding, so an untrusted file cannot expand entities.
+    def refuse(*_):
         raise ValueError('document type declaration')
+    guard = xml.parsers.expat.ParserCreate()
+    guard.StartDoctypeDeclHandler = refuse
+    guard.EntityDeclHandler = refuse
+    guard.Parse(xml_bytes, True)
     root = ET.fromstring(xml_bytes)
     folder = None
     for d in root.iter('DIR'):
@@ -677,10 +682,22 @@ def program_points(xml_bytes):
 def program_modified(zz):
     """The date of the last structure change of a program file (source/info.xml structure-modified-date "YYYY.MM.DD hh:mm:ss ms") as YYYY-MM-DD, or ''."""
     try:
-        m = re.search(r'structure-modified-date="(\d{4})\.(\d\d)\.(\d\d)', zz.read('source/info.xml').decode('utf-8', 'replace'))
+        m = re.search(r'structure-modified-date="(\d{4})\.(\d\d)\.(\d\d)', read_member(zz, 'source/info.xml').decode('utf-8', 'replace'))
     except KeyError:
         return ''
     return '%s-%s-%s' % (m.group(1), m.group(2), m.group(3)) if m else ''
+
+
+MAX_PROGRAM_BYTES = 64 * 1024 * 1024  # the biggest program file or program xml that is read (the real ones are far below this)
+
+
+def read_member(zip_file, name):
+    """The bytes of one member, never more than MAX_PROGRAM_BYTES (the size in the zip header is not trusted: the stream itself is limited)."""
+    with zip_file.open(name) as stream:
+        data = stream.read(MAX_PROGRAM_BYTES + 1)
+    if len(data) > MAX_PROGRAM_BYTES:
+        raise ValueError('the file is too big')
+    return data
 
 
 def write_program_points(z, out, ctx):
@@ -694,14 +711,14 @@ def write_program_points(z, out, ctx):
             records.append({'program': pname, 'error': 'the backup holds no program file'})
             continue
         try:
-            zz = zipfile.ZipFile(io.BytesIO(z.read(member)))
+            zz = zipfile.ZipFile(io.BytesIO(read_member(z, member)))
             # the program xml is the biggest xml at the top of the file (its name is not always the program name)
             xml_names = [n for n in zz.namelist() if n.endswith('.xml') and '/' not in n]
             if not xml_names:
                 records.append({'program': pname, 'error': 'the program file holds no program xml'})
                 continue
             xml_name = max(xml_names, key=lambda n: zz.getinfo(n).file_size)
-            points, others = program_points(zz.read(xml_name))
+            points, others = program_points(read_member(zz, xml_name))
             records.append({'program': pname, 'modified': program_modified(zz), 'points': points, 'others': others})
         except Exception as ex:
             records.append({'program': pname, 'error': 'the program file was not read (%s)' % ex.__class__.__name__})
