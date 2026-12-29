@@ -32,8 +32,9 @@ function _auditHasOwnZoneSetpoints(row) {
 
 function _auditHasNumberedRequests(row) {
   var raw = row.pointsRaw && !Array.isArray(row.pointsRaw) ? row.pointsRaw : {};
+  // The point exists when the program has it. A point with no value yet (a dash) still exists: the value is not read here.
   return Object.keys(raw).some(function (k) {
-    return /request ?#?\d/i.test(k) && raw[k] !== '' && raw[k] !== null && raw[k] !== undefined;
+    return /request ?#?\d/i.test(k);
   });
 }
 

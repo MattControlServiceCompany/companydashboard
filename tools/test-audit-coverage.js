@@ -196,4 +196,7 @@ t.ok(/class="[^"]*fa-need|'fa-need'/.test(faSrc) && /@media \(max-width:700px\)\
   handlers.click({ target: { closest: () => ({ dataset: { action } }) } });
   t.eq(calls, ['matrix', 'checklist'], 'the button opens the Equipment Matrix, then the Checklist');
 }
+// A point with no value yet (a dash) is a point of the unit: the program has it, so the coverage needs read it (2026-12-29).
+c = sb.auditComputeCoverage([row({ category: 'hwp', equipName: 'Hot Water System - Fake', pointsRaw: { 'Hot Water System Supply Temperature': '' } })]);
+t.eq([c.stillNeed.length, c.groups.length, c.covered], [0, 1, 1], 'a plant whose only plant point has no value yet is a unit of the coverage (the point exists)');
 t.done('test-audit-coverage');

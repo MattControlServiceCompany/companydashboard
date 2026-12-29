@@ -79,20 +79,23 @@ function _auditCovNames(row) {
   _auditCovRawNames(row).forEach(function (k) {
     seen[k] = true;
   });
+  // A point with no value yet (a dash) still exists: the program has it. Its column is added with the name (the normalized columns above hold only points with a value).
+  var rawPoints = row.pointsRaw && !Array.isArray(row.pointsRaw) ? row.pointsRaw : {};
+  Object.keys(rawPoints).forEach(function (pointName) {
+    if (rawPoints[pointName] !== '' && rawPoints[pointName] !== null && rawPoints[pointName] !== undefined) return;
+    var column = typeof emMapPointToColumn === 'function' ? emMapPointToColumn(pointName, '', row.category) : null;
+    if (column) seen[column] = true;
+  });
   return Object.keys(seen).sort();
 }
 
-// The BAS point names of a row that hold a value, each as "raw:<name>".
+// The BAS point names of a row, each as "raw:<name>". A point exists when the program has it, with or without a value.
 function _auditCovRawNames(row) {
   var raw = row.pointsRaw;
   if (!raw || Array.isArray(raw)) return [];
-  return Object.keys(raw)
-    .filter(function (k) {
-      return raw[k] !== '' && raw[k] !== null && raw[k] !== undefined;
-    })
-    .map(function (k) {
-      return 'raw:' + k;
-    });
+  return Object.keys(raw).map(function (k) {
+    return 'raw:' + k;
+  });
 }
 
 // The category the rules below read. Filed as an air unit but the equipment name says it is a fan coil, box or fan: the name's category

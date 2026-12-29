@@ -17567,6 +17567,14 @@ function a36AuditableRows(rows) {
   //            AND location matches a floor designator pattern.
   var _EM_FLOOR_STUB_EQUIP_RE = /^(?:chiller|boiler)\s+plant\s*$/i;
   var _EM_FLOOR_STUB_LOC_RE = /^(?:basement|penthouse|\d+(?:st|nd|rd|th)\s+floor)$/i;
+  // An integration row of a plant ("Boiler Integration": the gateway of the boilers of the building) is no plant of its own, but its points are points of the
+  // plant. The relay stubs ("Data Transfer", floor stubs) carry requests only: they are never plant points.
+  function _emIsPlantIntegration(r) {
+    if (r.category !== 'hwp' && r.category !== 'chwp') return false;
+    if (r.bacnetLocation && _EM_INTEGRATION_STUB_PATH_RE.test(r.bacnetLocation)) return false;
+    if (_EM_INTEGRATION_STUB_NAME_RE.test(r.equipName || '')) return false;
+    return _EM_INTEGRATION_STUB_SUFFIX_RE.test((r.equipName || '').trim());
+  }
   function _emIsIntegrationStub(r) {
     if (r.bacnetLocation && _EM_INTEGRATION_STUB_PATH_RE.test(r.bacnetLocation)) return true;
     if (_EM_INTEGRATION_STUB_NAME_RE.test(r.equipName || '')) return true;
@@ -17711,6 +17719,25 @@ function a36AuditableRows(rows) {
   //     This preserves "Hot Water Plant A" vs "Hot Water Plant B" at JDC as two distinct
   //     units even though neither has a named manager controller.
   (function () {
+    var _PART_WORD_RE = /\b(?:valve|differential pressure|dp|bypass|interface|integration)\b/i;
+    var _PART_OF_PLANT_RE = /^\s*(?:boiler|chiller|pump|module)\b/i;
+    // The row that the name of a part ties to: the longest other row whose name starts the name of the part ("Hot Water Plant A Boiler 1" -> "Hot Water Plant A").
+    function _plantOfPart(part, rowsOfCategory) {
+      var partName = String(part.equipName || '').toLowerCase().trim();
+      var best = null;
+      rowsOfCategory.forEach(function (other) {
+        // "Hot Water Plant A - Building" is the plant that "Hot Water Plant A Boiler 1" belongs to: the building words after the dash are left out.
+        var otherName = String(other.equipName || '').toLowerCase().replace(/\s+-\s+.*$/, '').trim();
+        if (!otherName || other === part || partName.indexOf(otherName) !== 0) return;
+        if (!_PART_OF_PLANT_RE.test(partName.slice(otherName.length).replace(/^[\s-]+/, ''))) return;
+        if (!best || otherName.length > String(best.equipName || '').replace(/\s+-\s+.*$/, '').length) best = other;
+      });
+      return best;
+    }
+    function _isPlantPart(row, rowsOfCategory) {
+      if (_PART_WORD_RE.test(row.equipName || '')) return true;
+      return !!_plantOfPart(row, rowsOfCategory);
+    }
     var _T1_RE = /Plant Manager|Plant Coordinator/i;
     var _T2_RE = /\bWater System\b|\bBoiler System\b|\bSequence Logic\b/i;
     var plantCats = ['chwp', 'hwp'];
@@ -17721,10 +17748,39 @@ function a36AuditableRows(rows) {
 
     plantCats.forEach(function (cat) {
       // Group same-category rows by building (auditableRows are already within one bldg loop)
-      var catRows = auditableRows.filter(function (r) {
+      var allCatRows = auditableRows.filter(function (r) {
         return r.category === cat;
       });
-      if (catRows.length <= 1) {
+      // A part of a plant (a valve, a differential pressure sensor, a bypass, an interface or integration, a boiler or chiller or pump
+      // that the name gives to another row of the building: "Hot Water Plant A Boiler 1" of "Hot Water Plant A") is never scored as a plant.
+      // It folds into the plant of its building. Two real plants in one building stay two (backlog b1ef7486, 2026-12-29).
+      var foundParts = allCatRows.filter(function (r) {
+        return _isPlantPart(r, allCatRows);
+      });
+      // When every row is a part there is no plant to fold into: the rows stay as they are.
+      var partRows = foundParts.length < allCatRows.length ? foundParts : [];
+      var catRows = partRows.length
+        ? allCatRows.filter(function (r) {
+            return partRows.indexOf(r) === -1;
+          })
+        : allCatRows;
+      // The plants stay separate. A part that the name ties to one plant folds into it; any other part stays out of the plant scores (a part has no plant sequence).
+      function keepPlantsSeparate() {
+        catRows.forEach(function (r) {
+          result.push(r);
+        });
+        partRows.forEach(function (part) {
+          var owner = _plantOfPart(part, catRows);
+          if (!owner) return;
+          var at = result.indexOf(owner);
+          result[at] = Object.assign({}, owner, {
+            points: Object.assign({}, part.points || {}, owner.points || {}),
+            pointsRaw: Object.assign({}, part.pointsRaw || {}, owner.pointsRaw || {}),
+            srcRows: (owner.srcRows || [owner]).concat(part.srcRows || [part]),
+          });
+        });
+      }
+      if (catRows.length <= 1 && !partRows.length) {
         catRows.forEach(function (r) {
           result.push(r);
         });
@@ -17743,19 +17799,19 @@ function a36AuditableRows(rows) {
         canonical = t1[0];
       } else if (t1.length > 1) {
         // Multiple Tier-1 rows → separate plants; do not fold
-        catRows.forEach(function (r) {
-          result.push(r);
-        });
+        keepPlantsSeparate();
         return;
       } else if (t2.length === 1) {
         canonical = t2[0];
+      } else if (partRows.length && catRows.length === 1) {
+        // The one row that is no part is the plant: the parts fold into it.
+        canonical = catRows[0];
       } else {
         // Zero or multiple Tier-2 → ambiguous; leave separate (conservative)
-        catRows.forEach(function (r) {
-          result.push(r);
-        });
+        keepPlantsSeparate();
         return;
       }
+      catRows = catRows.concat(partRows);
 
       // Fold all rows into canonical (union points; canonical wins on collision)
       var mergedPoints = {};
@@ -17774,6 +17830,30 @@ function a36AuditableRows(rows) {
         });
       });
       result.push(Object.assign({}, canonical, { points: mergedPoints, pointsRaw: mergedPointsRaw, srcRows: foldedSrcRows }));
+    });
+    // The points of the integration rows of a plant belong to the plant when the building has one plant of that type (2026-12-29: the boiler status of a
+    // boiler gateway program is a boiler status point of the plant).
+    plantCats.forEach(function (cat) {
+      var plantsOfCat = result.filter(function (r) {
+        return r.category === cat;
+      });
+      if (plantsOfCat.length !== 1) return;
+      var plant = plantsOfCat[0];
+      var gateways = reclassifiedRows.filter(function (r) {
+        return r.category === cat && r.building === plant.building && _emIsPlantIntegration(r);
+      });
+      if (!gateways.length) return;
+      var gatewayPoints = {};
+      var gatewayRaw = {};
+      gateways.forEach(function (gateway) {
+        Object.assign(gatewayPoints, gateway.points || {});
+        Object.assign(gatewayRaw, gateway.pointsRaw || {});
+      });
+      // srcRows stays as it is: the point count of the plant is the count of its own rows (emUnitPointCount); the gateway points are read for the scores only.
+      result[result.indexOf(plant)] = Object.assign({}, plant, {
+        points: Object.assign({}, gatewayPoints, plant.points || {}),
+        pointsRaw: Object.assign({}, gatewayRaw, plant.pointsRaw || {}),
+      });
     });
     auditableRows = result;
   })();

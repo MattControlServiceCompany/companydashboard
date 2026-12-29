@@ -193,5 +193,46 @@ const matrixText = fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'), '
 check(!/Matt[^\n]{0,60}(?:reheat|rhc)|(?:reheat|rhc)[^\n]{0,60}Matt/i.test(matrixText), 'no comment in equipment-matrix.js credits the owner with the reheat coil scoring decision');
 check(/Manager decision 2026-12-29: a constant volume coil has no Guideline 36 sequence/.test(matrixText), 'the reheat coil comment says it is a Manager decision and why');
 
+// ---- 12: false gaps found by the check of every audit line against the program points (backlog b1ef7486, 2026-12-29) ----
+function pointState(category, names, key) {
+  const pointsRaw = {};
+  names.forEach((n) => (pointsRaw[n] = ''));
+  const result = sandbox.emComputeCompliance({ id: 'gap-' + category + '-' + names.join('|') + '-' + key, category, points: {}, pointsRaw }, {}, null);
+  return result.coveredPoints.some((p) => p.categoryKey === key) ? 'covered' : 'not covered';
+}
+// 12a: condenser water blowdown is no chilled water plant
+const blowdown = { 'Condenser Water BD Valve': 'Closed', 'Dolphin BD Valve Enable': 'Open', 'Tower Pump Status': 'On', 'Sump Pump Alarm': 'Off' };
+check(sandbox.emVerifyTypeByPoints({ category: 'chwp', equipName: 'Condenser Blowdown at Chiller', pointValues: blowdown }).category === 'plumbing', '12a: blowdown valves with a tower pump status and a sump alarm are plumbing, not a chilled water plant');
+check(sandbox.emVerifyTypeByPoints({ category: 'chwp', equipName: 'Chiller Plant', pointValues: Object.assign({ 'Chiller 1 Status': 'On', 'Chilled Water Supply Temperature': '44' }, blowdown) }).category !== 'plumbing', '12a: near miss, a plant with chiller status points stays a plant');
+// 12b: a unit heater fan enable is the heater enable
+check(pointState('heater', ['Fan Enable'], 'enable') === 'covered', '12b: "Fan Enable" of a unit heater covers the heater enable');
+check(pointState('heater', ['Heating Valve 1'], 'enable') === 'not covered', '12b: near miss, a heating valve alone is no heater enable');
+check(pointState('ahu', ['Fan Enable'], 'sfEnable') === 'covered' && pointState('ahu', ['Supply Fan Status'], 'sfEnable') === 'not covered', '12b: an air handler keeps its own rules (fan enable is the supply fan enable; a status is not)');
+// 12c: SSDP is the supply duct static pressure sensor
+check(pointState('ahu', ['SSDP'], 'dsp') === 'covered' && pointState('ahu', ['SSDP X 100'], 'dsp') === 'covered', '12c: "SSDP" and "SSDP X 100" cover the duct static pressure');
+check(pointState('ahu', ['SSDP Control Selection'], 'dsp') === 'not covered' && pointState('ahu', ['Building Static Pressure'], 'dsp') === 'not covered', '12c: near miss, a control selection and the building static pressure are not the duct static pressure');
+// 12d: the one bare Status input of an exhaust fan program is the fan status; a zone status is not
+check(pointState('ef', ['Status BNI'], 'fanStatus') === 'covered' && pointState('ef', ['Zone Status'], 'fanStatus') === 'not covered', '12d: a bare "Status BNI" of an exhaust fan covers the fan status; "Zone Status" does not');
+// 12e: the water set point of a plant is its set point; an outdoor air lockout set point is not
+check(pointState('hwp', ['Heating Water Set Point'], 'hwSetpoint') === 'covered' && pointState('hwp', ['Boiler 1 Setpoint'], 'hwSetpoint') === 'covered', '12e: "Heating Water Set Point" and "Boiler 1 Setpoint" cover the hot water set point');
+check(pointState('hwp', ['Heating OAT Lockout Set Point'], 'hwSetpoint') === 'not covered' && pointState('chwp', ['Chiller Setpoint'], 'chwSetpoint') === 'covered', '12e: near miss, a lockout set point is not the plant set point; a chiller set point is the chilled water set point');
+// 12f: a differential pressure with a place word is a loop sensor; the sensor of a chiller evaporator is not
+check(pointState('hwp', ['Main Level Differential Pressure'], 'hwdp') === 'covered' && pointState('chwp', ['Chiller 1 Evaporator Differential Pressure'], 'chwdp') === 'not covered', '12f: a loop differential pressure counts; a chiller evaporator differential pressure does not');
+// 12g: the label rule keeps the column of a real command or status (a more exact label of the same point); another part loses it
+const keeps = (name, category) => sandbox.emMapPointToColumn(name, undefined, category);
+check(keeps('ERV Supply Fan VFD Speed', 'ahu') === 'supplyFanSpeed' && keeps('ERV Supply Fan Status', 'ahu') === 'supplyFanStatus' && keeps('ERV Exhaust Fan VFD Speed', 'ahu') === 'exhaustFanSpeed', '12g: the energy recovery fan speed and status keep their columns');
+check(keeps('Heating Valve Feedback', 'heater') === 'heatingValve' && keeps('Outside Air Damper Command', 'ahu') === 'oaDamperPosition' && keeps('Min OA Damper', 'ahu') === 'oaDamperPosition', '12g: a valve feedback and a damper command keep their columns');
+check(!keeps('Relief Fan VFD Speed', 'ahu') && !keeps('Return Duct Static Pressure', 'ahu') && !keeps('Preheat Supply Air Temperature', 'ahu') && !keeps('Air Source CO2 Concentration', 'vav'), '12g: near miss, another part (relief fan, return duct, preheat, air source) does not take the column');
+// 12h: the own fan of a fan powered box, and the control disk of a powered diffuser
+check(pointState('fpb', ['Supply Fan Status', 'Fan Amps'], 'termFanStatus') === 'covered' && pointState('fpb', ['Zone Status'], 'termFanStatus') === 'not covered', '12h: the fan status and fan current of a fan powered box cover its terminal fan status; a zone status does not');
+check(pointState('fpb', ['Fan Speed Command'], 'termFanEnable') === 'covered', '12h: the fan speed command of a fan powered box covers its terminal fan command');
+check(pointState('zone', ['Control Disk Position'], 'zoneDamper') === 'covered' && pointState('zone', ['Heater Output'], 'zoneDamper') === 'not covered' && pointState('zone', ['Smoke Damper Status'], 'zoneDamper') === 'not covered', '12h: the control disk position of a powered diffuser is its damper position; a heater output and a smoke damper are not');
+// 12i: the speed, status and enable of an energy recovery exhaust fan are in the exhaust fan columns
+check(keeps('ERV Exhaust Fan VFD Status', 'ahu') === 'exhaustFanStatus' && keeps('ERV Exhaust Fan VFD Enable', 'ahu') === 'exhaustFanEnable' && keeps('ERV Exhaust Fan VFD Speed', 'ahu') === 'exhaustFanSpeed', '12i: "ERV Exhaust Fan VFD" speed, status and enable are in the exhaust fan columns');
+check(!keeps('ERV Exhaust Fan VFD Disabled, Status Is On', 'ahu'), '12i: near miss, the alarm text "VFD Disabled, Status Is On" is no exhaust fan status');
+// 12j: a single zone ventilation unit runs its supply fan with "Ventilation Enable" or "Supply Fan Control BV"
+check(pointState('ahu', ['Ventilation Enable'], 'sfEnable') === 'covered' && pointState('ahu', ['Supply Fan Control BV'], 'sfEnable') === 'covered', '12j: "Ventilation Enable" and "Supply Fan Control BV" cover the supply fan enable');
+check(pointState('ahu', ['Supply Fan Control PID'], 'sfEnable') === 'not covered' && pointState('ahu', ['Supply Fan Status'], 'sfEnable') === 'not covered', '12j: near miss, a control PID loop and a fan status are no fan enable');
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -71,6 +71,11 @@ t.ok(schIds.indexOf(rtuAlone.id) !== -1, 'RTU with no boxes or zones in its buil
 t.ok(schIds.indexOf(dhw.id) !== -1, 'domestic hot water is not a serving unit: schedule finding stays');
 t.eq(sb.auditIsServingUnit(ahu, [ahu, box]), true, 'auditIsServingUnit: AHU with a box');
 t.eq(sb.auditIsServingUnit(dhw, [dhw, box]), false, 'auditIsServingUnit: domestic hot water');
+// A point with no value yet (a dash) still exists: numbered request points prove other units request from the unit (2026-12-29).
+const szWithRequests = row({ equipName: 'AHU-DASH', category: 'ahu', subtype: 'sz', pointsRaw: { 'Air Request 1': '', 'Air Request 2': '' } });
+const szWithoutRequests = row({ equipName: 'AHU-NONE', category: 'ahu', subtype: 'sz', pointsRaw: { 'Supply Fan Status': 'On' } });
+t.eq(sb.auditIsServingUnit(szWithRequests, [szWithRequests]), true, 'auditIsServingUnit: "Air Request 1" with no value yet counts (the point exists)');
+t.eq(sb.auditIsServingUnit(szWithoutRequests, [szWithoutRequests]), false, 'auditIsServingUnit: near miss, a single zone unit with no request points is not a serving unit');
 
 // 4b. Serving rule without box rows
 const ahuNb = row({ building: 'Fake Hall C', equipName: 'AHU-9', category: 'ahu', existingSchedule: { rawText: longText } });

@@ -2007,9 +2007,11 @@ var EM_POINT_MAP = [
       /\bef\s+(run\s+)?status\b/i,
       /exhaust\s+fan\s+\d+\s+(status|run\s+status)\b/i,
       /exhaust\s+fan\s+run\b/i,
+      // 2026-12-29: a binary status of the drive of an exhaust fan ("ERV Exhaust Fan VFD Status") is the run status of the fan, as for the supply fan.
+      /exhaust\s+fan\s+(\d+\s+)?vfd\s+status/i,
     ],
     negativePatterns: [
-      /\b(alarm|fault|diagnostic|disabled|enabled|enable|vfd\s+status|speed|command|latched|failure)\b/i,
+      /\b(alarm|fault|diagnostic|disabled|enabled|enable|speed|command|latched|failure)\b/i,
     ],
     types: ['BI', 'BO', 'BV', 'BAI', 'BAO', 'BAV'],
     cats: ['ef', 'ahu', 'erv', 'doas'],
@@ -2023,6 +2025,7 @@ var EM_POINT_MAP = [
       /exhaust\s+fan\s+\d+\s+enable\b/i,
       /\bef\s+enable\b/i,
       /\bef[-\s]?\d+\s+enable\b/i,
+      /exhaust\s+fan\s+(\d+\s+)?vfd\s+enable\b/i,
     ],
     negativePatterns: [/\b(alarm|fault|diagnostic|disabled|status)\b/i],
     types: ['BI', 'BO', 'BV', 'BAI', 'BAO', 'BAV'],
@@ -2998,6 +3001,9 @@ function emOwnProgramType(nameStr, pointNames, provisional) {
       return re.test(p);
     });
   }
+  // Water treatment of a cooling tower loop: blowdown valves with a tower pump status or a sump alarm, and no chiller or chilled water point. The word
+  // "Chiller" in the name does not make it a chilled water plant (2026-12-29).
+  if (has(/\bbd valve\b|blowdown/i) && has(/tower pump status|sump pump alarm/i) && !has(/^chiller (?:\d+ )?(?:status|enable|on\/off)|chilled water (?:supply|return|pump)/i)) return result('plumbing', 'own-blowdown');
   // What the name says (general words), the same table as the name pass.
   var nameType = emProgramNameType(name);
   if (nameType) return result(nameType.category, nameType.rule);
@@ -7349,12 +7355,28 @@ function emMapPointToColumn(pointName, pointType, equipCategory, labelCategory) 
   byArguments.set(argumentKey, column);
   return column;
 }
+// A label that says the same point more exactly keeps the column of the point: "Energy Recovery Supply Fan Speed" is still a supply fan speed, "Heating Valve
+// Position Feedback" and "Outside Air Damper Position Command" are still a heating valve position and an outside air damper position (a real command or status of
+// the same part). Any other word in front ("Return", "Relief", "Preheat", "Air Source") names another part: the column goes (2026-12-29).
+var EM_LABEL_FRONT_WORDS = /^(?:energy recovery(?: ventilator)?|minimum) /;
+var EM_LABEL_END_WORDS = / (?:command|feedback|status|state|status state|open|close)$/;
+function emLabelKeepsColumn(label, columnKey) {
+  var key = emLabelWordKey(label);
+  if (key === columnKey) return true;
+  key = key.replace(EM_LABEL_FRONT_WORDS, '').replace(/ vfd\b/g, '');
+  for (var cut = 0; cut < 2; cut++) {
+    if (key === columnKey) return true;
+    key = key.replace(EM_LABEL_END_WORDS, '');
+  }
+  // A damper or valve column is a "position": the command or the status of the same damper or valve ("Outside Air Damper Status / State") keeps it.
+  return key === columnKey || (/ (?:damper|valve)$/.test(key) && columnKey === key + ' position');
+}
 function emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory) {
   var column = emMapPointToColumnByName(pointName, pointType, equipCategory);
   if (!column) return column;
   if (labelCategory) equipCategory = labelCategory;
   var columnKey = emLabelWordKey(emColLabel(column));
-  if (emLabelWordKey(emProvenLabel(pointName, equipCategory, emColLabel(column), '')) !== columnKey) return null;
+  if (!emLabelKeepsColumn(emProvenLabel(pointName, equipCategory, emColLabel(column), ''), columnKey)) return null;
   if (typeof EM_AGREED_POINT_TYPES === 'undefined' || !EM_AGREED_POINT_TYPES) return column;
   var seenAny = false;
   var classes = ['numeric', 'state', 'empty', '*'];
@@ -7362,7 +7384,7 @@ function emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCa
     var index = EM_AGREED_POINT_TYPES.rows[emPairHash(emPairKey(equipCategory, pointName, '', classes[ci]))];
     if (index === undefined) continue;
     seenAny = true;
-    if (emLabelWordKey(emProvenLabel(pointName, equipCategory, EM_AGREED_POINT_TYPES.labels[index], '')) === columnKey) return column;
+    if (emLabelKeepsColumn(emProvenLabel(pointName, equipCategory, EM_AGREED_POINT_TYPES.labels[index], ''), columnKey)) return column;
   }
   return seenAny ? null : column;
 }
@@ -27242,7 +27264,7 @@ var EM_MEASURE_RULES = [
   ['command', /\b(?:command|cmd|signal|output|stage|reference)\b/i],
   ['position', /\b(?:position|damper|valve|louver|actuator|open|closed)\b/i],
   ['temperature', /\btemp(?:erature)?\b|dry ?bulb|wet ?bulb|dew ?point/i],
-  ['pressure', /\bpressure\b|\bstatic\b|\bdp\b|differential/i],
+  ['pressure', /\bpressure\b|\bstatic\b|\bdp\b|\bssdp\b|differential/i],
   ['flow', /\b(?:flow|cfm|airflow|air flow|gpm)\b/i],
   ['co2', /co2/i],
   ['humidity', /humidity|\brh\b/i],
@@ -27263,7 +27285,7 @@ var EM_SUBJECT_RULES = [
   ['raDamper', /\b(?:return|ra|ret)(?: air)?\s+(?:air\s+)?damper/i],
   ['exhDamper', /\b(?:exhaust|relief|rel)(?: air)?\s+(?:air\s+)?damper/i],
   ['oaDamper', /\b(?:outside|outdoor|oa|out)(?: air)?\s+(?:air\s+)?damper|^economizer\b(?!.*(?:enthalpy|temp))|\becon(?:omizer)?\s+(?:damper|position)|\binlet damper/i],
-  ['damper', /\bdamper/i],
+  ['damper', /\bdamper|\bcontrol disk\b/i],
   ['reliefFan', /\brelief fan|\brf\b/i],
   ['returnFan', /\breturn fan/i],
   ['exhaustFan', /\bexhaust fan|^ef\b|^exhaust\s+\d+\s+fan/i],
@@ -27280,7 +27302,7 @@ var EM_SUBJECT_RULES = [
   ['chwLoop', /chilled water.*(?:diff|press)|\bchwdp\b|\bchw dp\b/i],
   ['chwSupply', /chilled water supply|\bchws\b|\bchw supply|leaving chilled/i],
   ['chwReturn', /chilled water return|\bchwr\b|\bchw return|entering chilled/i],
-  ['ductStatic', /duct static|supply static|\bsa static|\bdsp\b|supply duct/i],
+  ['ductStatic', /duct static|supply static|\bsa static|\bdsp\b|\bssdp\b|supply duct/i],
   ['supplyAir', /supply air|discharge air|\bsat\b|\bdat\b|leaving air|^supply temp/i],
   ['returnAir', /return air|\brat\b|^return temp/i],
   ['mixedAir', /\bmixed\b|\bmat\b/i],
@@ -27366,8 +27388,14 @@ var EM_KEY_PARTS = {
   sfStatus: { m: ['status', 'amps'], s: ['supplyFan'] },
   sfSpeed: { m: ['speed'], s: ['supplyFan'], role: ['feedback', 'unspecified'] },
   sfSpeedCmd: { m: ['speed', 'command'], s: ['supplyFan'], role: ['command', 'unspecified'] },
-  sfEnable: { m: ['enable'], s: ['supplyFan'] },
+  // or: a ventilation unit runs its supply fan with "Ventilation Enable" or "Supply Fan Control BV" (the program of a single zone ventilation unit has no other fan command) (2026-12-29).
+  sfEnable: { m: ['enable'], s: ['supplyFan'], or: [{ m: ['enable'], s: ['*'], need: /^ventilation enable$/i }, { m: ['mode'], s: ['supplyFan'], need: /^supply fan control\b/i, not: /pid|mode|auto/i }] },
   fanStatus: { m: ['status', 'amps'], s: ['exhaustFan', 'supplyFan'] },
+  // The own fan of a fan powered box: its status or current, and its enable or speed command (2026-12-29).
+  termFanStatus: { m: ['status', 'amps'], s: ['supplyFan'] },
+  termFanEnable: { m: ['enable', 'speed', 'command'], s: ['supplyFan'] },
+  // The damper of a zone terminal (a powered diffuser has a "Control Disk Position").
+  zoneDamper: { m: ['position', 'command'], s: ['damper'], not: /smoke|fire|relief|exhaust|outside|outdoor|return/i },
   // role: a damper feedback point ("Economizer Damper Feedback") is the measured position, not the command (2026-12-04).
   raDampCmd: { m: ['position', 'command'], s: ['raDamper'], role: ['command', 'unspecified'] },
   oaDampCmd: { m: ['position', 'command'], s: ['oaDamper'], role: ['command', 'unspecified'] },
@@ -27376,6 +27404,8 @@ var EM_KEY_PARTS = {
   hwst: { m: ['temperature'], s: ['hwSupply'] },
   hwrt: { m: ['temperature'], s: ['hwReturn'] },
   hwdp: { m: ['pressure'], s: ['hwLoop'] },
+  // A set point of the plant: the word of the water, the boiler or the loop is in the name (s '*' = the subject is not read; need decides). 2026-12-29: "Heating Water Set Point", "Boiler 1 Setpoint".
+  hwSetpoint: { m: ['setpoint'], s: ['*'], need: /\b(?:hot water|heating water|hw|boiler|loop|system|supply|outlet|leaving)\b/i, not: /differential|pressure|\bdp\b|outdoor|outside|lockout|return|domestic|reset|demand|adjust|high|low|limit|\bdhw\b/i },
   boilerStatus: { m: ['status'], s: ['boiler'] },
   boilerEnable: { m: ['enable', 'command'], s: ['boiler'] },
   hwPumpStatus: { m: ['status', 'amps'], s: ['hwPump', 'pump'] },
@@ -27384,6 +27414,7 @@ var EM_KEY_PARTS = {
   chwst: { m: ['temperature'], s: ['chwSupply'] },
   chwrt: { m: ['temperature'], s: ['chwReturn'] },
   chwdp: { m: ['pressure'], s: ['chwLoop'] },
+  chwSetpoint: { m: ['setpoint'], s: ['*'], need: /\b(?:chilled water|chilled-water|chw|chiller|evaporator|leaving water|loop|system|supply)\b/i, not: /differential|pressure|\bdp\b|outdoor|outside|lockout|return|domestic|reset|demand|adjust|high|low|limit|condenser|\bdhw\b/i },
   chillerStatus: { m: ['status'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
   chillerEnable: { m: ['enable', 'command'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
   // 2026-12-04: a secondary pump point is the secondary key's, never the primary key's (a name that says secondary or schwp), and a secondary key needs that word.
@@ -27412,6 +27443,10 @@ function emStripObjectType(name) {
 // A pressure point is the loop differential pressure of a water plant only with a water or loop word, or as a bare "Differential Pressure".
 var EM_LOOP_PRESSURE_WORD = /\b(?:loop|water|hw|chw|hws|chws|header|system)\b/i;
 var EM_BARE_DIFF_PRESSURE = /^(?:differential pressure|diff\.? pressure|delta p)$/i;
+// A differential pressure with a place word ("Main Level Differential Pressure", "Control Differential Pressure") in a water plant is a loop sensor, unless the
+// name gives it to a part of a plant (a chiller evaporator, a pump, a filter, an exchanger): that sensor reads the part, not the loop (2026-12-29).
+var EM_DIFF_PRESSURE_END = /(?:differential pressure|diff\.? pressure|\bdp)$/i;
+var EM_DIFF_PRESSURE_OF_PART = /\b(?:chiller|evaporator|condenser|pump|filter|strainer|exchanger|compressor|boiler|coil|tower)\b/i;
 var _EM_SYSTEM_SUPPLY_NAME = /^\s*system\s+supply(?:\s+temp(?:erature)?)?\s*(?:ANI|AV)?\s*$/i;
 function emSubjectForCategory(parts, category, name) {
   var subject = parts.subject;
@@ -27424,9 +27459,15 @@ function emSubjectForCategory(parts, category, name) {
     if (subject === 'returnAir' && bare) return water + 'Return';
     if (parts.measure === 'pressure' && (!subject || subject === 'ductStatic')) {
       var stripped = emStripObjectType(name);
-      if (bare && (EM_LOOP_PRESSURE_WORD.test(stripped) || EM_BARE_DIFF_PRESSURE.test(stripped))) return water + 'Loop';
+      if (bare && (EM_LOOP_PRESSURE_WORD.test(stripped) || EM_BARE_DIFF_PRESSURE.test(stripped) || (EM_DIFF_PRESSURE_END.test(stripped) && !EM_DIFF_PRESSURE_OF_PART.test(stripped)))) return water + 'Loop';
       return null;
     }
+  } else if (category === 'heater' && subject === 'supplyFan') {
+    // The fan of a unit heater is the heater: its fan enable output is the heater enable (2026-12-29).
+    return 'unit';
+  } else if (category === 'ef' && !subject && /^status$/i.test(emStripObjectType(name))) {
+    // The one bare "Status" input of an exhaust fan program is the status of the fan (2026-12-29).
+    return 'exhaustFan';
   } else if (category === 'dhw') {
     // On a domestic hot water unit a bare water temperature (supply, return, tank, leaving) is the domestic hot water temperature.
     if (parts.measure === 'temperature' && (!subject || subject === 'supplyAir' || subject === 'returnAir' || subject === 'hwSupply' || subject === 'hwReturn') && bare) return 'dhwWater';
@@ -27437,11 +27478,18 @@ function emSubjectForCategory(parts, category, name) {
 function emIsLimitName(name) {
   return /^\s*(?:low|high)\b|\blimit\b|\binvalid\b|\bsafety\b/i.test(String(name || ''));
 }
+// A key may list other ways to be shown in spec.or (each is a spec of the same form).
 function emPointMatchesKeyParts(parts, spec, name, category) {
   if (emIsLimitName(name)) return false;
+  if (emPointMatchesOneSpec(parts, spec, name, category)) return true;
+  return (spec.or || []).some(function (other) {
+    return emPointMatchesOneSpec(parts, other, name, category);
+  });
+}
+function emPointMatchesOneSpec(parts, spec, name, category) {
   if (spec.m.indexOf(parts.measure) === -1) return false;
   var subject = emSubjectForCategory(parts, category, name);
-  if (!subject || spec.s.indexOf(subject) === -1) return false;
+  if (spec.s.indexOf('*') === -1 && (!subject || spec.s.indexOf(subject) === -1)) return false;
   if (spec.role && spec.role.indexOf(parts.role) === -1) return false;
   if (spec.need && !spec.need.test(name)) return false;
   if (spec.not && spec.not.test(name)) return false;
