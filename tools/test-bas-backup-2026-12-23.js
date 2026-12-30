@@ -191,6 +191,16 @@ const afterFill = csvImport(csvRows, sameRows);
 eq([afterFill.addedCount, afterFill.rows.length], [0, 4], 'the same CSV after the paths are filled: 0 rows added, still 4 rows (its points are merged into the rows)');
 const sameBefore = csvImport(csvRows, ['Room 101 - VAV-1', 'Room 102 - VAV-2', 'Room 103 - VAV-3', 'AHU-1'].map((name) => row('Test Building 1', name)));
 eq([sameBefore.addedCount, sameBefore.rows.length], [0, 4], 'for comparison, the same CSV before the paths are filled: 0 rows added');
+// A row that already holds the WebCTRL reference name of a unit is that unit: a name with another spelling is not listed as missing, and a name on two units is settled.
+const refUnits = [unit('Test Building 1', 'First Floor', 'Mechnical Room - AHU-1'), unit('Test Building 1', 'First Floor', 'Room 9 - VAV-9'), unit('Test Building 1', 'First Floor', 'Room 9 - VAV-9')];
+refUnits.forEach((one, index) => { one.ref = '#synthetic_unit_' + index; });
+const refRows = () => refUnits.map((one, index) => row('Test Building 1', index ? one.name : 'Mechanical Room - AHU-1', { id: 'ref-row-' + index, serverName: 'test_server_one', unitRef: one.ref }));
+const planOfRefs = (server) => BasBackup.plan({ units: refUnits, rows: refRows(), buildingMap: { 'Test Building 1': 'Test Building 1' }, airStore: null, fromText: FROM, server });
+const joinedByRef = planOfRefs('test_server_one');
+eq([joinedByRef.matched.length, joinedByRef.several.length, joinedByRef.notInMatrix.length, joinedByRef.notInBackup.length], [3, 0, 0, 0], 'rows that hold the reference name of their unit are matched, with another spelling or with a shared name');
+check(joinedByRef.matched.every((pair) => pair.row.unitRef === pair.unit.ref), 'each of them is matched to the unit of its reference name');
+const otherServer = planOfRefs('test_server_two');
+eq([otherServer.matched.length, otherServer.notInMatrix.length, otherServer.notInBackup.length], [0, 1, 1], 'a reference name of another server joins nothing');
 // The matrix building has another name than the building of the path (a map was needed): the CSV makes new rows with and without the filled paths. The fill changes nothing here.
 const mapRows = () => ['Room 101 - VAV-1', 'Room 102 - VAV-2'].map((name) => row('Short Name', name));
 const mapUnits = [unit('TST Long Name', 'First Floor', 'Room 101 - VAV-1'), unit('TST Long Name', 'First Floor', 'Room 102 - VAV-2')];

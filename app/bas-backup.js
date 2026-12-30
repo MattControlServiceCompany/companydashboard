@@ -595,7 +595,8 @@
   }
 
   /**
-   * The review of an import. input = { units, rows (every Equipment Matrix row, sub programs too: the backup holds them as units), buildingMap, airStore (en_bas_airsource_<pid>), fromText }.
+   * The review of an import. input = { units, rows (every Equipment Matrix row, sub programs too: the backup holds them as units), buildingMap, airStore (en_bas_airsource_<pid>), fromText,
+   * server (the WebCTRL server of the backup: a row that already holds the reference name of a unit of this server is that unit, however its name is spelled) }.
    * Nothing is written. -> { buildings, matched [{unit,row}], several [{name,units,rows}], notInMatrix [unit], notInProject (units), notInBackup [row],
    *   areas { fill [{row,unit,location}], equal, different [{row,unit,location}] },
    *   air { added [{row,unit,source}], changed [{row,unit,source,was}], same, two [{row,unit,names}], notInBuilding [{row,unit,source}], oneWay, changes { rowId: { source, from } } } }
@@ -616,8 +617,17 @@
           out.notInProject += group.length;
           return;
         }
-        var unitsOfName = groupBy(group, function (unit) { return normal(unit.name); });
-        var rowsOfName = groupBy(rowsBy[target], function (row) { return normal(row.equipName); });
+        var rowsOfRef = groupBy(rowsBy[target].filter(function (row) { return input.server && row.serverName === input.server && row.unitRef; }), function (row) { return row.unitRef; });
+        var joinedRows = [];
+        var unitsByName = group.filter(function (unit) {
+          var rowsHere = rowsOfRef[unit.ref];
+          if (!rowsHere || rowsHere.length !== 1) return true;
+          joinedRows.push(rowsHere[0]);
+          out.matched.push({ unit: unit, row: rowsHere[0] });
+          return false;
+        });
+        var unitsOfName = groupBy(unitsByName, function (unit) { return normal(unit.name); });
+        var rowsOfName = groupBy(rowsBy[target].filter(function (row) { return joinedRows.indexOf(row) < 0; }), function (row) { return normal(row.equipName); });
         Object.keys(unitsOfName).forEach(function (key) {
           if (!rowsOfName[key]) unitsOfName[key].forEach(function (unit) { out.notInMatrix.push(unit); });
           else matchOneName(unitsOfName[key], rowsOfName[key], out);
@@ -1748,7 +1758,7 @@
     var data = emLoadMatrix(session.pid);
     var refresh = refreshOf(session, data);
     var after = MatrixRefresh.previewRows(data.rows, data.deletedRows, refresh); // the rows as they will be: the units are joined to these
-    var review = plan({ units: session.pack.units, rows: after.rows, buildingMap: session.map, airStore: sget(EC_AIR_KEY + session.pid, null), fromText: fromTextOf(session.pack) });
+    var review = plan({ units: session.pack.units, rows: after.rows, buildingMap: session.map, airStore: sget(EC_AIR_KEY + session.pid, null), fromText: fromTextOf(session.pack), server: session.pack.info._header.server });
     review.refresh = refresh;
     return review;
   }
