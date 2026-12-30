@@ -115,13 +115,12 @@
   var AIR_NOT_KNOWN = '__none'; // the value of the "Not known" choice of the air handler filter
   // A row with a WebCTRL path names the building as the report does. A row of a points list with no path holds the building name of the project
   // ("North Offices" for "FAC North Offices"): projectBuilding (btTzBuildingOfUnits: the name, the saved alias, else the units of the report) says which one it is.
+  // The rule is EquipmentCheck.rowInBuilding (app/equipment-check.js): the Equipment Check page matches a box to its unit with the same one.
   function rowInBuilding(row, building, projectBuilding) {
-    var name = row.bacnetLocation ? BasDiff.buildingOf(row.bacnetLocation) : row.building || '';
-    if (String(name).toLowerCase() === String(building).toLowerCase()) return true;
-    return !row.bacnetLocation && !!projectBuilding && projectBuilding.holds(row);
+    return EquipmentCheck.rowInBuilding(row, building, projectBuilding);
   }
   function pathText(location) {
-    return BasDiff.pathParts(location).join('/').toLowerCase();
+    return EquipmentCheck.pathText(location);
   }
   // Sets box.airHandler (the name or "Not known") and box.airKnown on each box. -> the air handler names of the building, for the filter.
   function addAirHandlers(evaluated, pid, building) {
@@ -726,6 +725,17 @@
   }
 
   // The message is one line ("2 files read. Reports saved for 6 boxes. 1 file not used.") and, closed under it, one line per file with its reason.
+  // Reads and saves the point list reports for one project. -> { line, lines, lastBuilding } (the words of the message).
+  async function importFilesInto(pid, files) {
+    var entries = await readReportFiles(files); // the files are read first, then the key is read again
+    var saved = await saveReports(pid, entries, 'VAV Check: import point list reports'); // many files can take longer than a click counts
+    var notUsed = entries.filter(function (one) { return !one.used; }).length;
+    return {
+      line: plural(files.length, 'file', 'files') + ' read. Reports saved for ' + plural(saved.boxesSaved, 'box', 'boxes') + '.' + (notUsed ? ' ' + plural(notUsed, 'file', 'files') + ' not used.' : ''),
+      lines: entryLines(entries),
+      lastBuilding: saved.lastBuilding,
+    };
+  }
   async function importFiles(files, input) {
     if (!files.length) return;
     if (!state.pid) {
@@ -733,16 +743,9 @@
       render();
       return;
     }
-    var pid = state.pid;
-    var entries = await readReportFiles(files); // the files are read first, then the key is read again
-    var saved = await saveReports(pid, entries, 'VAV Check: import point list reports'); // many files can take longer than a click counts
-    if (saved.lastBuilding) state.building = saved.lastBuilding;
-    var notUsed = entries.filter(function (one) { return !one.used; }).length;
-    setMessage(
-      plural(files.length, 'file', 'files') + ' read. Reports saved for ' + plural(saved.boxesSaved, 'box', 'boxes') + '.' + (notUsed ? ' ' + plural(notUsed, 'file', 'files') + ' not used.' : ''),
-      entryLines(entries),
-      'Show each file',
-    );
+    var done = await importFilesInto(state.pid, files);
+    if (done.lastBuilding) state.building = done.lastBuilding;
+    setMessage(done.line, done.lines, 'Show each file');
     if (input) input.value = '';
     render();
   }
@@ -871,18 +874,22 @@
       render();
       return;
     }
-    var pid = state.pid;
-    var entries = await readTrendFiles(pid, files);
-    var saved = await saveTrends(pid, entries, 'VAV Check: import trend zips'); // the key is read again now, after the zips are read
-    if (saved.lastBuilding) state.building = saved.lastBuilding;
-    var notUsed = entries.filter(function (one) { return !one.used; }).length;
-    setMessage(
-      plural(files.length, 'zip', 'zips') + ' read. Trend results saved for ' + plural(saved.savedCount, 'box', 'boxes') + '.' + (notUsed ? ' ' + plural(notUsed, 'zip', 'zips') + ' not used.' : '') + noSampleText(entries),
-      entryLines(entries),
-      'Show each zip',
-    );
+    var done = await importTrendZipsInto(state.pid, files);
+    if (done.lastBuilding) state.building = done.lastBuilding;
+    setMessage(done.line, done.lines, 'Show each zip');
     if (input) input.value = '';
     render();
+  }
+  // Reads the trend zips, matches them to the boxes of one project and saves the results. -> { line, lines, lastBuilding } (the words of the message).
+  async function importTrendZipsInto(pid, files) {
+    var entries = await readTrendFiles(pid, files);
+    var saved = await saveTrends(pid, entries, 'VAV Check: import trend zips'); // the key is read again now, after the zips are read
+    var notUsed = entries.filter(function (one) { return !one.used; }).length;
+    return {
+      line: plural(files.length, 'zip', 'zips') + ' read. Trend results saved for ' + plural(saved.savedCount, 'box', 'boxes') + '.' + (notUsed ? ' ' + plural(notUsed, 'zip', 'zips') + ' not used.' : '') + noSampleText(entries),
+      lines: entryLines(entries),
+      lastBuilding: saved.lastBuilding,
+    };
   }
 
   // --- the folder of this PC (backlog 10eba04b) ---------------------------------------------------------------------------------
@@ -1405,6 +1412,18 @@
       .filter(function (entry) {
         return entry.at > 0;
       });
+  };
+  // For the Equipment Check page: the same reads and saves for a project it names (no draw of this page, no state of this page changes but the project of the folder run).
+  window.vcImportFilesFor = function (pid, files) {
+    return importFilesInto(String(pid), files);
+  };
+  window.vcImportTrendZipsFor = function (pid, files) {
+    if (typeof btReadTrendZip !== 'function') return Promise.resolve({ line: 'The trend zip reader is not loaded.', lines: [], lastBuilding: '' });
+    return importTrendZipsInto(String(pid), files);
+  };
+  window.vcLoadFromFolderFor = function (pid) {
+    state.pid = String(pid);
+    return autoFolderLoad();
   };
   window.vcRenderPage = render;
   window.vcOpenPage = openPage;

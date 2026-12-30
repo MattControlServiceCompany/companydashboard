@@ -2219,7 +2219,35 @@
     return state.results;
   }
 
+  // What the results of ONE unit mean for a list of problems (the page "Faults and energy" and the Equipment Check page both read it):
+  // listed = the results to show (an opportunity or a check; a result of the group 'data', samples missing, is never listed), judged = the unit was judged
+  // (the data checks and the impossible values alone do not count), gaps = the sentences of the samples that are missing, why = the words when it was not judged.
+  function isListed(result) {
+    return result.group !== 'data' && (result.state === 'opportunity' || result.state === 'check');
+  }
+  function classify(found) {
+    var listed = found.filter(isListed);
+    return {
+      listed: listed,
+      judged: found.some(function (r) {
+        return r.group !== 'data' && r.id !== 'value-impossible' && (r.state === 'ok' || isListed(r));
+      }),
+      gaps: found.filter(function (r) {
+        return r.group === 'data' && r.state === 'check';
+      }).map(function (r) {
+        return r.sentence;
+      }),
+      why: found.filter(function (r) {
+        return r.state === 'no-point';
+      }).map(function (r) {
+        return r.sentence;
+      }).slice(0, 3).join('; ') || (found[0] ? found[0].sentence : 'No points'),
+    };
+  }
+
   var api = {
+    isListed: isListed,
+    classify: classify,
     LIMITS: LIMITS,
     limit: limit,
     roleOf: roleOf,
