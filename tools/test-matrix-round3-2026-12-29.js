@@ -234,6 +234,31 @@ check(!coverOf('ef', ['RTU-2 Outside Air Fan Status', 'RTU-2 Outside Air Fan Spe
   const column = sandbox.emMapPointToColumn(entry[1], '', entry[0]);
   check(entry[2] ? !!column : !column, entry[1] + ' (' + entry[0] + ') ' + (entry[2] ? 'has its table column' : 'has no table column'));
 });
+// The number stands with its part, the medium stays in the label, and a set point signal is no temperature (last label check, 2026-12-29).
+[
+  ["rtu", "Diagnostic: Demand Defrost Fault A Ckt 1", "0", "Demand Defrost Fault A Circuit 1 Diagnostic"],
+  ["fire", "Exhaust Dmpr 2A Failed To Open", "Normal", "Exhaust Damper 2A Failed To Open Alarm / Fault Flag"],
+  ["fire", "FCP 2A Status", "3.0", "Fire Command Panel 2A Status"],
+  ["heater", "Zone 1 Effective Heating Setpoint ANI", "65.0", "Zone 1 Effective Heating Setpoint"],
+  ["chwp", "Sys 1 Compressor 1 Run", "Off", "System 1 Compressor 1 Run Status"],
+  ["chwp", "Plant Shutdown Activated - 1 Or More Equipment Systems Unavailable", "Normal", "Plant Shutdown Alarm / Fault Flag"],
+  ["chwp", "Chiller 4 Activated - Low Condenser Water Sump Level", "Normal", "Low Condenser Water Sump Level Alarm / Fault Flag"],
+  ["chwp", "Chilled Water Pumps Online - Primary", "2.0", "Chilled Water Primary Pump Online Count"],
+  ["hwp", "Boiler 1 High Gas Pressure Alarm", "Normal", "High Boiler 1 Gas Pressure Alarm / Fault Flag"],
+  ["hwp", "Boiler 1 0-10 Volt Input Status", "0.0 V", "Boiler 1 0-10 V Input Signal"],
+  ["hwp", "Boiler 1 Setpoint", "6.1 %", "Boiler 1 Hot Water Supply Temperature Setpoint Signal"],
+  ["hwp", "Boiler 1 Setpoint", "120.02", "Boiler 1 Hot Water Supply Temperature Setpoint"],
+  ["zone", "GEV-145 Offset ANI", "10.0", "Zone Exhaust Offset"],
+  ["erv", "Energy Recovery Coil Leaving Temperature", "60.0 F", "Energy Recovery Coil Leaving Temperature"],
+  ["ahu", "Cool Source Status", "Running Normal", "Cool Source Status"],
+  ["fcu", "Cool Source Communications Lost", "Normal", "Cool Source Communication Lost Alarm / Fault Flag"],
+  ["lighting", "Flash-Warn", "Off", "Flash Warning Command"],
+  ["vav", "Heating PID Status", "0.0", "Heating PID Status"],
+  ["doas", "Active Supply Air Setpoint", "60.0", "Active Supply Air Temperature Setpoint"],
+].forEach(function (entry) {
+  const shown = sandbox.emPointPanelInfo(entry[1], entry[0], entry[2]).label;
+  check(shown === entry[3], entry[1] + ' (' + entry[0] + ') = ' + shown);
+});
 // An object literal keeps only the last value of a repeated key: a guard that stands twice is silently lost.
 ['_EM_CAT_NAME_GUARDS', '_EM_UNKNOWN_ROW_GUARDS', 'EM_KEY_PARTS'].forEach(function (tableName) {
   const start = matrixSource.indexOf('var ' + tableName + ' = {');

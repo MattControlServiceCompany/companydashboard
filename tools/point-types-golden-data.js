@@ -262,7 +262,7 @@ module.exports = [
   ["chwp","Bypass Valve","5.5 V","Bypass Valve Signal"],
   ["chwp","C1 Has A Fault","Off","Chiller Alarm / Fault Flag"],
   ["chwp","Capacity Limited","Off","Chiller Capacity Limited Status / State"],
-  ["chwp","CH-1 Chilled Water Set Point","0.0 V","Chilled Water Supply Temperature Setpoint"],
+  ["chwp","CH-1 Chilled Water Set Point","0.0 V","Chilled Water Supply Temperature Setpoint Signal"],
   ["chwp","CH-1 Condenser Bypass Valve","0.0 V","Condenser Water Bypass Valve Signal"],
   ["chwp","CH-1 Condenser Pressure","45.0 psi","Chiller Condenser Refrigerant Pressure"],
   ["chwp","CH-1 Latched Failure","Active","Chiller Alarm / Fault Flag"],
