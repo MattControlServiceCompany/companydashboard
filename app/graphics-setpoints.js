@@ -1198,26 +1198,29 @@ function egfxRefresh(projId) {
     const annKwh = r12Use.kwh;
     const annGas = r12Use.therms;
     const annProp = r12Use.gal;
-    // computeSourceEUI lives in computations/eui.js (loaded before this file)
-    const srcEui = typeof computeSourceEUI === 'function' ? computeSourceEUI(annKwh, annGas, annProp, sqft) : 0;
-    const score = srcEui > 0 && typeof estimateEnergyStarScore === 'function' ? estimateEnergyStarScore(srcEui) : 0;
-    if (score > 0) {
-      estarScoreEl.textContent = '~' + score;
+    // energyStarEstimate lives in computations/eui.js (loaded before this file): the one owner of the score and every word shown.
+    // Energy and area of the SAME buildings: r12Use.sqft is the area of the buildings with a 12-month window (a building without one is in neither).
+    // The type is the building type of each of those buildings (else the project type), no default: a building without a known type has no estimate.
+    const estar = energyStarEstimate(
+      { kwh: annKwh, therms: annGas, propaneGal: annProp, sqft: r12Use.sqft },
+      r12Use.perBuilding.map((pb) => pb.b.type || p.type || ''),
+    );
+    const estarCount = ' · ' + r12Use.buildings + ' of ' + r12Use.of + ' buildings with 12 months of bills';
+    if (estar.kind === 'score') {
+      estarScoreEl.textContent = estar.headline;
       // Color: green ≥75, yellow 50–74, red <50
-      const scoreColor = score >= 75 ? 'var(--green)' : score >= 50 ? 'var(--amber)' : 'var(--danger)';
-      estarScoreEl.style.color = scoreColor;
-      if (estarScoreSubEl) {
-        estarScoreSubEl.style.color = 'var(--text2)';
-        estarScoreSubEl.innerHTML =
-          (blEui > 0 ? '' : 'no baseline set; ') +
-          'source Energy Use Intensity ' +
-          srcEui.toFixed(0) +
-          ' kBtu/ft²' +
-          ' <span title="Based on source Energy Use Intensity vs CBECS K-12 data. Official score requires Portfolio Manager." style="cursor:help;color:var(--text3)">&#9432;</span>';
-      }
+      estarScoreEl.style.color = estar.score >= 75 ? 'var(--green)' : estar.score >= 50 ? 'var(--amber)' : 'var(--danger)';
     } else {
       estarScoreEl.textContent = '—';
-      if (estarScoreSubEl) estarScoreSubEl.textContent = 'source Energy Use Intensity estimate';
+    }
+    if (estarScoreSubEl) {
+      estarScoreSubEl.style.color = 'var(--text2)';
+      estarScoreSubEl.innerHTML =
+        (estar.kind === 'score' && !(blEui > 0) ? 'no baseline set; ' : '') +
+        _escHtml(estar.sub + estarCount) +
+        ' <span title="' +
+        _escHtml(estar.hover) +
+        '" style="cursor:help;color:var(--text3)">&#9432;</span>';
     }
   }
 
@@ -2267,18 +2270,6 @@ function egfxRefresh(projId) {
           }
           const estarStatus = estar ? (latestEui <= estar ? '✓ Eligible' : '✗ Above') : '—';
           const estarColor = estar ? (latestEui <= estar ? 'var(--green)' : 'var(--text3)') : 'var(--text3)';
-          // Compute per-building source EUI and estimated ENERGY STAR score
-          // Use rolling 12-month raw fuel from _bldgR12 (kwh/gas/propane are site values)
-          let bSrcEui = 0;
-          let bEstScore = 0;
-          if (bR12.kwh != null || bR12.gas != null || bR12.propane != null) {
-            bSrcEui =
-              typeof computeSourceEUI === 'function'
-                ? computeSourceEUI(bR12.kwh || 0, bR12.gas || 0, bR12.propane || 0, bSqft)
-                : 0;
-            bEstScore =
-              bSrcEui > 0 && typeof estimateEnergyStarScore === 'function' ? estimateEnergyStarScore(bSrcEui) : 0;
-          }
           // Trend: rolling 12-month EUI vs baseline EUI for this building
           let trend = '';
           if (bBlEui > 0) {
@@ -2302,8 +2293,6 @@ function egfxRefresh(projId) {
             estarStatus,
             estarColor,
             pctileLabel,
-            srcEui: bSrcEui,
-            estScore: bEstScore,
             trend,
           };
         })

@@ -64,7 +64,9 @@ function factsInPage(pid) {
   const l12 = bldgsAnnualUse(pid, bl.filter((b) => parseInt(b.sqft || 0) > 0)); const s = l12 ? { kwh: l12.kwh, th: l12.therms, gal: l12.gal } : { kwh: 0, th: 0, gal: 0 };
   const cur12 = l12 ? computeRolling12EUI(computeKBtu(s.kwh, s.th, s.gal), 12, l12.sqft) : 0;
   const ann = l12 ? 1 : 0;
-  const score = estimateEnergyStarScore(computeSourceEUI(s.kwh * ann, s.th * ann, s.gal * ann, sqft));
+  // ENERGY STAR estimate: energyStarEstimate (computations/eui.js, the one owner), ranked against the type of each building (its own type, else the project type)
+  const projType = ((sget('en_projects', []) || []).find((x) => String(x.id) === String(pid)) || {}).type || '';
+  const score = energyStarEstimate({ kwh: s.kwh * ann, therms: s.th * ann, propaneGal: s.gal * ann, sqft: l12 ? l12.sqft : 0 }, l12 ? l12.perBuilding.map((pb) => pb.b.type || projType || '') : []).headline; // energy and area of the same buildings (those with a 12-month window)
   let proj = 0, projHas = false;
   bl.forEach((b) => { const ms = getBldgMeasureSavingsByMo(pid, b.id); if (ms) { projHas = true; proj += ms.reduce((a, v) => a + v, 0); } });
   const order = []; const CO = ['Electric', 'Gas', 'Propane', 'Water', 'Sewer', 'Stormwater']; // table order of egfxRenderPerfVerify
@@ -73,7 +75,7 @@ function factsInPage(pid) {
   let blNoWater = 0; // baseline cost of the Electric, Gas and Propane meters: getMeterBaselineTotals (the owner behind getProjectBaselineTotals)
   eligible.forEach(({ m, b }) => { if (m.commodity === 'Water') return; blNoWater += getMeterBaselineTotals(m, (m.bills || []).slice().sort((a, x) => (a.start || '').localeCompare(x.start || '')), m.inclusive !== false, getProjectCostBasis(pid), getWeatherForBuilding(pid, b.id).byYm).cost; });
   const cards = {}; [...document.querySelectorAll('#egfx-commodity-savings-' + pid + ' .card')].forEach((e) => (cards[e.children[0].textContent.trim()] = [e.children[1].textContent.trim(), e.children[2].textContent.trim()]));
-  return { shown: { blEui: T('blEui'), curEui: T('curEui'), curEuiSub: T('curEuiSub'), estar: T('estarScore'), projSav: T('projSav'), projSub: T('projSavSub'), curSav: T('curSav'), curSub: T('curSavSub'), detail: T('eui-detail'), cards },
+  return { shown: { blEui: T('blEui'), curEui: T('curEui'), curEuiSub: T('curEuiSub'), estar: T('estarScore'), estarSub: T('estarScoreSub'), projSav: T('projSav'), projSub: T('projSavSub'), curSav: T('curSav'), curSub: T('curSavSub'), detail: T('eui-detail'), cards },
     own: { bldg: bl.map((b) => ({ id: b.id, name: b.name, base: getProjectBaselineTotals(pid, b.id).cost, sav: Object.entries(getBuildingSavingsByYM(b, pid)).reduce((a, [ym, v]) => a + (ym.startsWith(yr) ? v : 0), 0) })), order, blEui: base.eui, blCost: base.cost, blNoWater, cur12, l12: l12.length, score, billTotal: bill.total, billMeasured: bill.measured, s2All, s2Year, unitsYr, dolYr, proj, projHas, byBldgYm, perMeter: per, yms } };
 }
 const fmtN = (v) => (Math.round(v) < 0 ? '−' : '') + Math.round(Math.abs(v)).toLocaleString('en-US'); // a loss has its minus sign
@@ -105,7 +107,8 @@ async function main(base) {
     console.log('NUMBERS');
     check(sh.blEui === own.blEui.toFixed(1), 'Baseline EUI card ' + sh.blEui + ' = getProjectBaselineTotals().eui ' + own.blEui.toFixed(1) + ' (the project header owner)');
     check(sh.curEui === own.cur12.toFixed(1) && /12 months/.test(sh.curEuiSub), 'Rolling 12-month EUI card ' + sh.curEui + ' = computeRolling12EUI of the latest 12 bill months ' + own.cur12.toFixed(1) + ' (' + sh.curEuiSub + ')');
-    check(sh.estar === '~' + own.score + ' source Energy Use Intensity'.slice(0, 0) || sh.estar.startsWith('~' + own.score), 'ENERGY STAR card ' + sh.estar.slice(0, 6) + ' = estimateEnergyStarScore(computeSourceEUI) ~' + own.score);
+    check(sh.estar === own.score, 'ENERGY STAR card ' + sh.estar + ' = energyStarEstimate(source Energy Use Intensity of the rolling 12 months, type of the buildings).headline ' + own.score);
+    check(/\d+ of \d+ buildings with 12 months of bills/.test(sh.estarSub || '') && /estimate/.test(sh.estarSub || ''), 'ENERGY STAR card sub line names the estimate and the buildings counted: ' + sh.estarSub);
     check(new RegExp('12-Month: ' + own.cur12.toFixed(1) + ' kBtu/ft²').test(sh.detail) && new RegExp('vs baseline ' + own.blEui.toFixed(1)).test(sh.detail), 'EUI detail row: 12-Month value and its baseline equal the two cards (' + sh.detail.slice(0, 160) + ')');
     check(own.projHas && sh.projSav === fmtD(own.proj) && sh.projSub === (own.proj / own.blNoWater * 100).toFixed(1) + '% projected', 'Projected Savings card ' + sh.projSav + ' = sum of getBldgMeasureSavingsByMo ' + fmtD(own.proj) + '; label ' + sh.projSub + ' = measures / baseline cost of the Electric, Gas, Propane meters ' + own.blNoWater.toFixed(2));
     check(sh.curSav === (own.billTotal < 0 ? '-' : '') + fmtD(own.billTotal) && near(own.billTotal, own.s2Year, 0.01), 'Current Savings card ' + sh.curSav + ' = billableSavingsWithPresented ' + own.billTotal.toFixed(2) + ' = getProjectSavingsByYM of ' + own.yms.length + ' months ' + own.s2Year.toFixed(2));
@@ -210,7 +213,7 @@ async function main(base) {
     const docx = await P.evaluate(async (b64) => { const z = await JSZip.loadAsync(b64, { base64: true }); const x = await z.file('word/document.xml').async('string'); return x.replace(/<\/w:p>/g, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' '); }, fs.readFileSync(w.f).toString('base64'));
     const pd = await dl('Download PDF', 'pdf');
     let pdfTxt = ''; try { pdfTxt = execFileSync('pdftotext', ['-layout', path.join(tmp, 'sc.pdf'), '-'], { encoding: 'utf8' }).replace(/\s+/g, ' '); } catch (e) { pdfTxt = ''; }
-    const tok = { es: /(\d+) ES SCORE/.exec(sc.txt), sav: /(\$\d+k) Savings/.exec(sc.txt), eui: /(\d+) Energy Use Intensity/.exec(sc.txt), lf: /(\d+%) Load Factor/.exec(sc.txt), cps: /(\$[\d.]+) Cost per Square Foot/.exec(sc.txt), cars: /(\d+) cars removed/.exec(sc.txt), trees: /(\d+) trees planted/.exec(sc.txt) };
+    const tok = { es: /(\d+) ESTIMATE/.exec(sc.txt), sav: /(\$\d+k) Savings/.exec(sc.txt), eui: /(\d+) Energy Use Intensity/.exec(sc.txt), lf: /(\d+%) Load Factor/.exec(sc.txt), cps: /(\$[\d.]+) Cost per Square Foot/.exec(sc.txt), cars: /(\d+) cars removed/.exec(sc.txt), trees: /(\d+) trees planted/.exec(sc.txt) };
     const gauges = await P.evaluate(async (b64) => { const z = await JSZip.loadAsync(b64, { base64: true }); return Object.keys(z.files).filter((n) => /^word\/media\/image1\d\d\.png$/.test(n)).length; }, fs.readFileSync(w.f).toString('base64'));
     check(/\.docx$/.test(w.name) && Object.values(tok).every(Boolean) && [m[1], sc.name, tok.cars[1] + 'cars removed', tok.trees[1] + 'trees planted'].every((k) => docx.includes(k)) && !docx.includes('Download Word') && gauges >= 4, 'scorecard Download Word (' + w.name + '): the building name, the savings ' + m[1] + ', cars ' + tok.cars[1] + ' and trees ' + tok.trees[1] + ' equal the screen; no button text; ' + gauges + ' gauge pictures (the KPI numbers are inside the pictures: not read)');
     if (!HAS_PDFTOTEXT) console.log('  SKIP scorecard PDF text check: pdftotext is not installed'); else check(/\.pdf$/.test(pd.name) && pdfTxt.length > 100 && [tok.es[1], tok.sav[1], tok.eui[1], tok.lf[1], tok.cps[1], m[1].slice(0, 0) || sc.name].every((k) => pdfTxt.includes(k)) && !pdfTxt.includes('Download Word'), 'scorecard Download PDF (' + pd.name + '): ES score ' + tok.es[1] + ', savings ' + tok.sav[1] + ', EUI ' + tok.eui[1] + ', load factor ' + tok.lf[1] + ', cost/sqft ' + tok.cps[1] + ' and the building name equal the screen (text layer ' + pdfTxt.length + ' chars)');
