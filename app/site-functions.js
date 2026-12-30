@@ -2503,6 +2503,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.30.522', date: '2026-12-30', title: 'ENERGY STAR estimate by building type',
+    items: [
+      { type: 'changed', text: 'ENERGY STAR estimate: a building is compared with buildings of its own type (schools, offices, libraries, courthouses, detention centers and more). Before, every building was compared with schools. The estimates change.' },
+      { type: 'fix', text: 'ENERGY STAR estimate: a building with no electricity bills in the 12 months shows a dash and the reason. Before, it had a score that was much too good.' },
+      { type: 'changed', text: 'ENERGY STAR estimate: hover the number to see the formula, the comparison table and the number of surveyed buildings. It is an estimate, not an official ENERGY STAR score.' },
+    ] },
   { v: 'v2026.12.30.521', date: '2026-12-30', title: 'Bills to upload on the PDF / OCR page',
     items: [
       { type: 'feature', text: 'PDF / OCR: the page lists the missing bills of the baseline meters of a project: building, utility, account and service dates. The list updates when a bill is saved.' },

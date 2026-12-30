@@ -3000,10 +3000,14 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
     // Load factor — average of trailing-12 monthly values
     const loadFactor = loadFactorCount > 0 ? loadFactorSum / loadFactorCount : null;
 
-    // ENERGY STAR estimate (source EUI, K-12 table)
-    const srcEui = typeof computeSourceEUI === 'function' ? computeSourceEUI(kwh12, gas12, prop12, sqft) : 0;
-    const energyStar =
-      srcEui > 0 && typeof estimateEnergyStarScore === 'function' ? estimateEnergyStarScore(srcEui) : null;
+    // ENERGY STAR estimate (computations/eui.js energyStarEstimate): ranked against the building type (the building's own type, else the project type; no default).
+    // Only a ranked estimate is a radar axis value; a dash with its reason is shown in the table and tooltip.
+    const _radarProject = (sget('en_projects', []) || []).find((x) => String(x.id) === String(projId));
+    const estar = energyStarEstimate(
+      { kwh: kwh12, therms: gas12, propaneGal: prop12, sqft },
+      b.type || (_radarProject && _radarProject.type) || '',
+    );
+    const energyStar = estar.kind === 'score' ? estar.score : null;
 
     // Demand intensity — peak kW / sqft
     const demandIntensity = sqft > 0 && peakKW > 0 ? peakKW / sqft : null;
@@ -3016,6 +3020,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       savingsPct,
       loadFactor,
       energyStar,
+      estar,
       demandIntensity,
     };
   });
@@ -3086,7 +3091,8 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       const fmtCost = r.costPerSqft != null ? '$' + r.costPerSqft.toFixed(2) + '/sf' : '—';
       const fmtSav = r.savingsPct != null ? savingsSign(r.savingsPct, 1) + r.savingsPct.toFixed(1) + '%' : '—';
       const fmtLF = r.loadFactor != null ? (r.loadFactor * 100).toFixed(0) + '%' : '—';
-      const fmtES = r.energyStar != null ? '~' + r.energyStar : '—';
+      const fmtES = r.estar.headline;
+      const titleES = _escHtml(r.estar.hover || r.estar.sub);
       const fmtDem = r.demandIntensity != null ? r.demandIntensity.toFixed(4) + ' kW/sf' : '—';
       return `<tr>
       <td style="padding:5px 8px;white-space:nowrap">
@@ -3101,7 +3107,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtCost}</td>
       <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:${r.savingsPct != null ? savingsSignColor(r.savingsPct, 1, 'var(--em)', 'var(--danger)', 'var(--text)') : 'var(--danger)'};text-align:right">${fmtSav}</td>
       <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtLF}</td>
-      <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtES}</td>
+      <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right" title="${titleES}">${fmtES}</td>
       <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtDem}</td>
     </tr>`;
     })
@@ -3128,14 +3134,14 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
             <th style="${thS2}">$ per Square Foot</th>
             <th style="${thS2}">Savings</th>
             <th style="${thS2}">Load Factor</th>
-            <th style="${thS2}">ENERGY STAR</th>
+            <th style="${thS2}">ENERGY STAR estimate</th>
             <th style="${thS2}">Demand per Square Foot</th>
           </tr></thead>
           <tbody id="bldgCompareRows">${selectorRows}</tbody>
         </table>
         <div style="margin-top:10px;font-size:10px;color:var(--text3);line-height:1.5">
           Energy Use Intensity: lower is better &nbsp;|&nbsp; $ per square foot: lower is better &nbsp;|&nbsp; Savings: higher is better<br>
-          Load Factor: higher is better &nbsp;|&nbsp; ENERGY STAR: higher is better &nbsp;|&nbsp; Dem/sqft: lower is better
+          Load Factor: higher is better &nbsp;|&nbsp; ENERGY STAR estimate: higher is better (a dash means no estimate; hover the cell for the reason) &nbsp;|&nbsp; Demand per square foot: lower is better
         </div>
       </div>
     </div>`;
@@ -3199,7 +3205,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
                     actual = raw.loadFactor != null ? (raw.loadFactor * 100).toFixed(0) + '%' : '—';
                     break;
                   case 'ENERGY STAR':
-                    actual = raw.energyStar != null ? '~' + raw.energyStar : '—';
+                    actual = raw.estar.kind === 'score' ? raw.estar.headline : '— (' + raw.estar.sub + ')';
                     break;
                   case 'Demand per Square Foot':
                     actual = raw.demandIntensity != null ? raw.demandIntensity.toFixed(4) + ' kW/sf' : '—';

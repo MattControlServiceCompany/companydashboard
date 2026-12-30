@@ -96,8 +96,9 @@ function _scRingGauge(opts) {
   );
 }
 
-/* ── ENERGY STAR badge ── */
-function _scStarBadge(score) {
+/* ── ENERGY STAR badge ── est = energyStarEstimate() (computations/eui.js): a ranked estimate or a dash with the reason */
+function _scStarBadge(est) {
+  var score = est.kind === 'score' ? est.score : 0;
   var color, ring;
   if (score >= 75) {
     color = '#22c55e';
@@ -108,16 +109,25 @@ function _scStarBadge(score) {
   } else if (score >= 25) {
     color = '#f97316';
     ring = '#c2410c';
-  } else {
+  } else if (score > 0) {
     color = '#f43f5e';
     ring = '#be123c';
+  } else {
+    color = '#94a3b8';
+    ring = '#64748b';
   }
+  var caption =
+    score > 0
+      ? 'ENERGY STAR estimate, ranked against ' +
+        est.typeName +
+        (est.sampleBuildings < 100 ? ', based on ' + est.sampleBuildings + ' surveyed buildings' : '')
+      : 'ENERGY STAR: ' + est.sub;
 
   var size = 100;
   var sw = 8;
   var r = (size - sw) / 2;
   var circ = 2 * Math.PI * r;
-  var pct = Math.min(1, Math.max(0, score / 100));
+  var pct = Math.min(1, Math.max(0, score / 100)); // 0 with no estimate
   var dash = pct * circ;
   var gap = circ - dash;
   var cx = size / 2;
@@ -182,8 +192,15 @@ function _scStarBadge(score) {
     '" y="' +
     (cy + 18) +
     '" text-anchor="middle" dominant-baseline="middle"' +
-    ' style="font-family:var(--font);font-size:7px;font-weight:700;fill:#ffffff;letter-spacing:.8px;text-transform:uppercase">ES Score</text>' +
+    ' style="font-family:var(--font);font-size:7px;font-weight:700;fill:#ffffff;letter-spacing:.8px;text-transform:uppercase">' +
+    'estimate' +
+    '</text>' +
     '</svg>' +
+    '<div style="max-width:120px;margin-top:2px;font-size:8px;line-height:1.2;text-align:center;color:var(--text3)" title="' +
+    _escHtml(est.hover || est.sub) +
+    '">' +
+    _escHtml(caption) +
+    '</div>' +
     '</div>'
   );
 }
@@ -352,8 +369,14 @@ function renderBuildingScorecardPane(pane, b, projId) {
   var annualUse = buildingAnnualUse(projId, b.id);
   var scWindowLabel = annualUse ? annualUse.label : '';
   var euiVal = annualUse && annualUse.eui != null ? Math.round(annualUse.eui) : 0; // computePeriodEUI inside the owner
-  var sourceEUI = annualUse && sqft > 0 ? computeSourceEUI(annualUse.kwh, annualUse.therms || 0, annualUse.propaneGal, sqft) : 0;
-  var esScore = sourceEUI > 0 ? estimateEnergyStarScore(sourceEUI) : 0;
+  // ENERGY STAR estimate: ranked against the building type (the building's own type, else the project type; no default). energyStarEstimate: computations/eui.js.
+  var scProject = (sget('en_projects', []) || []).find(function (x) {
+    return String(x.id) === String(projId);
+  });
+  var esEstimate = energyStarEstimate(
+    { kwh: annualUse ? annualUse.kwh : 0, therms: annualUse ? annualUse.therms || 0 : 0, propaneGal: annualUse ? annualUse.propaneGal : 0, sqft: sqft },
+    b.type || (scProject && scProject.type) || '',
+  );
   var costPerSqft = annualUse && annualUse.costPerSqft != null ? annualUse.costPerSqft : 0;
   // Load factor: eaLoadFactor (computations/energy-analysis.js) over the same 12 months: kWh / (peak kW x hours of the bill periods).
   var loadFactor = 0;
@@ -487,7 +510,7 @@ function renderBuildingScorecardPane(pane, b, projId) {
     '</div>' +
     '</div>' +
     '<div class="sc-header-right">' +
-    _scStarBadge(esScore) +
+    _scStarBadge(esEstimate) +
     '<div class="sc-grade-badge" style="color:' +
     gradeColor +
     ';border-color:' +
