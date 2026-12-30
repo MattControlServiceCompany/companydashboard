@@ -206,5 +206,22 @@ check(!lacks('fcu', { 'Temperature': '70', 'Humidity': '40' }, 'zoneTemp') && la
 const packagedPoints = { 'Supply Fan Enable': 'On', 'Supply Air Temperature': '60', 'Zone Temp': '70', 'Cooling Enable': 'On' };
 check(!lacks('rtu', packagedPoints, 'clgValve', { subtype: 'sz' }) && lacks('rtu', packagedPoints, 'htgValve', { subtype: 'sz' }), 'packaged unit with a cooling enable: no cooling valve is missing; heating is still required');
 
+// ── 2026-12-30: one point shows the fan speed (the command or the reading); no false gap and no blocked reset sequence ──
+const airPoints = { 'Supply Fan Enable': 'On', 'Supply Fan Status': 'On', 'Supply Air Temperature': '60', 'Outside Air Temperature': '50', 'Duct Static Pressure': '1.1' };
+const airUnit = (id, extra) => seqFor({ id: 'syn-speed-' + id, category: 'ahu', subtype: 'vav', equipName: 'SYN AHU-7', equipType: 'SYN AHU-7', points: Object.assign({}, airPoints, extra) });
+const speedGaps = (unit) => unit.comp.missingPoints.map((p) => p.categoryKey).filter((key) => /^sfSpeed/.test(key));
+const speedCommand = airUnit('a', { 'Supply Fan VFD Speed': '60 %' });
+const speedReading = airUnit('b', { 'Supply Fan Speed Feedback': '60 %' });
+const noSpeed = airUnit('c', {});
+check(!speedGaps(speedCommand).length && speedCommand.seq.ahu_sat_reset.status === 'ready' && speedCommand.seq.ahu_dsp_reset.status === 'ready', 'air handler with a fan speed command: no speed point is missing and both resets are ready (got ' + speedGaps(speedCommand) + ', ' + speedCommand.seq.ahu_sat_reset.status + ', ' + speedCommand.seq.ahu_dsp_reset.status + ')');
+check(!speedGaps(speedReading).length, 'air handler with a fan speed reading: no speed point is missing (got ' + speedGaps(speedReading) + ')');
+check(speedGaps(noSpeed).length === 2 && noSpeed.seq.ahu_sat_reset.status !== 'ready', 'air handler with no fan speed point: the speed is still missing (got ' + speedGaps(noSpeed) + ')');
+
+// ── 2026-12-30: a selector or an alarm named "Chilled Water Pump 1" is no proof of a primary pump; a pump permissive is the pump command ──
+const secondaryOnly = { 'Chiller Status': 'On', 'Chiller 1 Enable': 'On', 'Secondary CHW Pump 1 VFD Status': 'On', 'Secondary CHW Pump 1 VFD Enable': 'On', 'Chilled Water Pump 1 H-O-A': 'Auto', 'Chilled Water Pump 1 VFD Fault': 'Off' };
+check(!lacks('chwp', secondaryOnly, 'pchwpStatus') && lacks('chwp', Object.assign({ 'Chilled Water Pump 1 Enable': 'On' }, secondaryOnly), 'pchwpStatus'), 'chilled water plant: only a real primary pump point makes its status required');
+const pumpCommand = (name) => seqFor({ id: 'syn-dhw-' + name, category: 'dhw', equipName: 'SYN DHW', equipType: 'SYN DHW', points: { [name]: 'On', 'Supply Temperature': '120' } }).comp.coveredPoints.some((p) => p.categoryKey === 'dhwPumpEnable');
+check(pumpCommand('Domestic Hot Water Pump Permissive') && pumpCommand('Circulation Pump Enable') && !pumpCommand('Water Heater Enable'), 'hot water pump: a permissive or a circulation pump enable is the pump command; a heater enable is not');
+
 console.log(passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -19,7 +19,7 @@ vm.runInContext(slice('function rptBuildingNameSort', '\n}\n', 0) + '\n}\n', sb)
 vm.runInContext(slice('function _a36TopLibraries', '// "1 opportunity"'), sb);
 // the rule text counts in words (rptCountWord, report-engine.js): a stand-in with the same words for one to nine
 sb.rptCountWord = (n) => ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][n] || String(n);
-vm.runInContext(slice('var A36_POWER_METER_MIN_AIR', '\n}\n') + '\n}\n', sb);
+vm.runInContext(slice('var A36_AIR_UNIT_CATS', '\n}\n') + '\n}\n', sb);
 // the helpers _a36PowerMeterWorthIt calls
 sb.rptBuildingDisplayName = (n) => String(n);
 sb.rptCount = (n) => String(n);
@@ -36,6 +36,7 @@ ok(names({}) === '', 'no libraries: none');
 const grp = (category, n) => ({ category, units: new Array(n).fill(0) });
 ok(sb._a36PowerMeterWorthIt([grp('ahu', 2), grp('vav', 9)]) === '', 'under the rule: no meter recommended');
 ok(sb._a36PowerMeterWorthIt([grp('ahu', 3)]) !== '' && sb._a36PowerMeterWorthIt([grp('vav', 10)]) !== '' && sb._a36PowerMeterWorthIt([grp('hwp', 1)]) !== '', 'a plant, 3 air handling units or 10 terminal units recommend a meter');
+ok(sb._a36PowerMeterWorthIt([grp('furnace', 3)]) !== '', 'a furnace is an air handling unit of the rule (2026-12-30)');
 ok(/three or more air handling units or 10 or more terminal units/.test(sb.A36_POWER_METER_RULE_TEXT), 'the rule text prints the same thresholds as the rule: ' + sb.A36_POWER_METER_RULE_TEXT);
 
 // 3. source checks of the wording and owner changes

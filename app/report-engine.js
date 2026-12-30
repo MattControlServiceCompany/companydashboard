@@ -19397,6 +19397,8 @@ function _a36ExecDeviceGroups(d) {
 // outdoor air units included), or 10 or more zone terminal units. Returns the equipment phrase ("one hot water plant, 4 air handling units
 // and 31 terminal units") when it is worth it, else ''. groups: the equipment groups of the building (_a36DetGroups).
 // The size rule in words, for the building pages (M-07: the page says which equipment decides, not the floor area).
+// The equipment types that move and condition air for a building. A furnace with cooling and an outdoor air damper is one of them.
+var A36_AIR_UNIT_CATS = ['ahu', 'rtu', 'doas', 'furnace'];
 var A36_POWER_METER_MIN_AIR = 3;
 var A36_POWER_METER_MIN_TERMINAL = 10;
 var A36_POWER_METER_RULE_TEXT = 'a meter is justified by a heating or cooling water plant, ' + rptCountWord(A36_POWER_METER_MIN_AIR) + ' or more air handling units or ' + A36_POWER_METER_MIN_TERMINAL + ' or more terminal units';
@@ -19405,7 +19407,7 @@ function _a36PowerMeterWorthIt(groups) {
     return (groups || []).reduce(function (sum, g) { return sum + (cats.indexOf(g.category) > -1 ? g.units.length : 0); }, 0);
   };
   var plants = n(['hwp', 'chwp']);
-  var air = n(['ahu', 'rtu', 'doas']);
+  var air = n(A36_AIR_UNIT_CATS);
   var term = n(['vav', 'fpb', 'ddvav', 'zone']);
   if (!(plants > 0 || air >= A36_POWER_METER_MIN_AIR || term >= A36_POWER_METER_MIN_TERMINAL)) return '';
   var parts = [];
@@ -28907,7 +28909,7 @@ function _a36DetPlantLockout(g, rowsById) {
 // has no stored points. The constant speed rule of a hot water plant is the pricing rule _pricingDriveIsPriced (the text says "constant speed"
 // exactly where the report prices a missing drive).
 function _a36DetConfig(g, rowsById) {
-  var kind = g.category === 'hwp' || g.category === 'chwp' ? 'plant' : g.category === 'ahu' || g.category === 'rtu' || g.category === 'doas' ? 'air' : A36_DET_TERMINALS[g.category] ? 'terminal' : g.category === 'ef' ? 'ef' : '';
+  var kind = g.category === 'hwp' || g.category === 'chwp' ? 'plant' : A36_AIR_UNIT_CATS.indexOf(g.category) > -1 ? 'air' : A36_DET_TERMINALS[g.category] ? 'terminal' : g.category === 'ef' ? 'ef' : '';
   if (!kind || typeof emPlantConfig !== 'function' || typeof emAirConfig !== 'function' || typeof emTerminalConfig !== 'function' || typeof emExhaustFanConfig !== 'function') return null;
   var units = [];
   for (var i = 0; i < g.units.length; i++) {
@@ -29167,7 +29169,7 @@ function _a36DetGroupParams(g, rowsById) {
     (seen[k] = seen[k] || []).push(v);
     (seenNames[k] = seenNames[k] || []).push(curName);
   }
-  var singleUnit = (g.category === 'ahu' || g.category === 'rtu') && !A36_DET_MULTI_ZONE_RE.test(g.label);
+  var singleUnit = (g.category === 'ahu' || g.category === 'rtu' || g.category === 'furnace') && !A36_DET_MULTI_ZONE_RE.test(g.label);
   var zoneGroup = A36_DET_TERMINALS[g.category] || g.category === 'fcu' || singleUnit;
   var zone = { n: g.units.length, unit: singleUnit, occHeat: [], occCool: [], unoccHeat: [], unoccCool: [] };
   g.units.forEach(function (eq) {
@@ -29353,10 +29355,16 @@ function _a36TerminalStandardText(ts) {
 
 // The classes of a group that a sequence sentence names: 'hwp' and 'chwp' (plants, both also 'plant'), 'air' (air handling, rooftop and
 // dedicated outdoor air units), 'term' (terminals), 'fcu', 'heater', 'ef'.
+// True when a point name of the unit is a command ("Water Heater Enable"): a report never says that the system only monitors such a unit (2026-12-30).
+function _a36DetHasCommandPoint(row) {
+  return Object.keys((row && row.pointsRaw) || {}).some(function (name) {
+    return /\b(?:enable|command|cmd|permissive|start\/stop)\b/i.test(name) && !/\b(?:alarm|status|feedback|override|set ?point)\b/i.test(name);
+  });
+}
 function _a36DetSeqClasses(category) {
   if (category === 'hwp') return ['hwp', 'plant'];
   if (category === 'chwp') return ['chwp', 'plant'];
-  if (category === 'ahu' || category === 'rtu' || category === 'doas') return ['air'];
+  if (A36_AIR_UNIT_CATS.indexOf(category) > -1) return ['air'];
   if (A36_DET_TERMINALS[category]) return ['term'];
   return [category];
 }
@@ -29805,7 +29813,7 @@ function _a36DetLibraryFacts(ctx) {
       var row = rowsById[eq.id];
       var pts = row ? row.pointsRaw || row.points : null;
       if (!pts) return;
-      if (x.category === 'ahu' || x.category === 'rtu' || x.category === 'doas') out.ahTotal++;
+      if (A36_AIR_UNIT_CATS.indexOf(x.category) > -1) out.ahTotal++;
       else if (A36_DET_TERMINALS[x.category]) {
         var t = emTerminalConfig(pts);
         ['air', 'heat', 'cool'].forEach(function (k) {
@@ -30500,7 +30508,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (reqs.length) add(who + ' sends ' + requestWords(reqs) + '.', 'requests');
     }
     sensorSentences((tz && sps ? ['discFlow', 'dat', 'co2'] : ['zoneTemp', 'discFlow', 'dat', 'co2']).filter(function (k) { return !(measured && k === 'discFlow'); }), who, 'terminal');
-  } else if (cat === 'ahu' || cat === 'rtu' || cat === 'doas') {
+  } else if (A36_AIR_UNIT_CATS.indexOf(cat) > -1) {
     var multi = A36_DET_MULTI_ZONE_RE.test(g.label);
     var airCfg = proof.cfg && proof.cfg.kind === 'air' ? proof.cfg : null;
     var onlyAh = lib.ahTotal === 1 && total === 1;
@@ -31024,7 +31032,10 @@ function _a36DetDescriptionParas(g, ctx) {
   }
   // A domestic hot water pump with an Enable point has a command point: it is not "monitoring points only" (2026-12-09, A8).
   var dhwPumpEnable = g.category === 'dhw' && f.covered.keys.indexOf('dhwPumpEnable') > -1;
-  if (!body.length) body.push({ fn: '', text: dhwPumpEnable ? 'The building automation system sends the pump an on/off command and monitors the rest of this equipment.' : f.covered.keys.length ? 'The building automation system only monitors this equipment.' : 'The building automation system shows no readings or commands for this equipment.' });
+  var commandedUnit = g.units.some(function (eq) {
+    return _a36DetHasCommandPoint(ctx.rowsById[eq.id]);
+  });
+  if (!body.length) body.push({ fn: '', text: dhwPumpEnable ? 'The building automation system sends the pump an on/off command and monitors the rest of this equipment.' : commandedUnit ? 'The building automation system sends this equipment an on/off command and monitors it.' : f.covered.keys.length ? 'The building automation system only monitors this equipment.' : 'The building automation system shows no readings or commands for this equipment.' });
   body = _a36DetMergeShareSentences(body);
   // One paragraph for each part of the description (what the system has, how it is controlled, the sequences, the protection, the sensors): the
   // sentences of one part (fn) form one paragraph. A paragraph of one sentence joins the paragraph before it (the first joins the next one), so

@@ -28053,11 +28053,12 @@ function emIsPrimaryPumpKey(category, catKey) {
   return false;
 }
 // True when any point name of a plant names a chilled water pump without a secondary word: "Chilled Water Pump 1 Enable", "CHWP-1 Status", "Primary CHW Pump".
-// A plain pump name is the primary pump. A name that only says "Pump 1" or "CHW Pumps Running ..." names no chilled water pump by number, so it shows nothing.
+// A plain pump name is the primary pump. A hand-off-auto selector, a fault or an alarm names no pump of its own: programs give the secondary pump a plain "Chilled Water Pump 1 H-O-A" (2026-12-30). A name that only says "Pump 1" or "CHW Pumps Running ..." names no chilled water pump by number, so it shows nothing.
 function emShowsPrimaryPump(pointNames) {
   for (var i = 0; i < pointNames.length; i++) {
     var pointName = pointNames[i];
     if (/\b(?:secondary|schwp|shwp|distribution|sec)\b/i.test(pointName)) continue;
+    if (/\bh-?o-?a\b|\bfault\b|\balarm\b|\bfail\w*|\bexceeded\b|\b(?:en|dis)abled, status\b/i.test(pointName)) continue;
     if (/\b(?:chilled[\s-]?water|chw|chwp|pchwp)[\s-]*pump[\s-]*\d|\bpchwp\b|\bchwp[\s-]*\d|\bprimary\b.*\bpump\b/i.test(pointName)) return true;
   }
   return false;
@@ -28076,6 +28077,12 @@ function emExhaustTerminalEvidence(equipRow, rawNames) {
   var tagged = /\bVAVE-?\w*\d/i.test((equipRow && equipRow.equipName) || '');
   var follows = names.some(function (name) { return /associated zone (?:cfm|air ?flow)|exhaust (?:cfm|air ?flow)/i.test(name); });
   return tagged || follows ? 'exhaust air box: it controls airflow only' : '';
+}
+// The BAS shows the speed of the supply fan drive by one point: the speed command or the speed reading. A unit that has one of them never "lacks the supply fan speed point" (2026-12-30).
+function emFanSpeedShown(catKey, coveredKeys) {
+  if (catKey !== 'sfSpeed' && catKey !== 'sfSpeedCmd') return null;
+  var shownBy = coveredKeys[EM_COMMAND_FEEDBACK_PAIRS[catKey]];
+  return shownBy ? { reason: 'the BAS shows the supply fan speed by the point "' + shownBy.rawName + '"', source: 'fanSpeedShown' } : null;
 }
 // The one place that says a point category is not applicable to a unit on positive evidence (round 1b items 2, 5, 7; 2026-11-14):
 //   dampCmd / coldDampCmd / hotDampCmd: a zone damper position point or an airflow control loop (the damper actuator exists, positioned by
@@ -28168,7 +28175,7 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
   return why ? { reason: why, source: source } : null;
 }
 // Point categories that a source of N/A below counts as satisfied for a sequence that needs them (emComputeSequenceReadiness).
-var EM_NA_SATISFIES_SEQUENCE = { coilType: true, noWaterCoil: true, noPlant: true, reheatType: true, damperEvidence: true };
+var EM_NA_SATISFIES_SEQUENCE = { coilType: true, noWaterCoil: true, noPlant: true, reheatType: true, damperEvidence: true, fanSpeedShown: true };
 // A source of N/A below makes the sequence that needs the category N/A for the unit: a terminal with no heating device (or fed hot deck air)
 // has no reheat to control (round 7 R1). A unit whose points show no water coil has no coil for freeze protection to protect (2026-12-07, H-10: the
 // Freeze Protection sequence is not counted for it). The other sources above only count the category as satisfied.
@@ -28386,7 +28393,7 @@ var EM_KEY_PARTS = {
   // prefer: when several raw points match, the first one whose name fits this pattern is taken (supply before return).
   dhwTemp: { m: ['temperature'], s: ['dhwWater', 'dhwHeater', 'dhwMixingValve', 'dhwPump'], prefer: /supply|\bsup\b|\bsupp\b|discharge/i, not: /dew ?point|wet ?bulb|enthalpy|humidity|\boa|outdoor|outside/i, or: [{ m: ['*'], s: ['*'], types: ['dhw'], need: /^dhw sensor$/i }] },
   dhwPumpStatus: { m: ['status', 'amps'], s: ['dhwPump'], or: [{ m: ['status', 'amps'], s: ['*'], types: ['dhw'], need: /^pump (?:status|amperage|amps)\b/i }] },
-  dhwPumpEnable: { m: ['enable'], s: ['dhwPump'], or: [{ m: ['enable'], s: ['*'], types: ['dhw'], need: /^pump enable\b/i }] },
+  dhwPumpEnable: { m: ['enable'], s: ['dhwPump'], or: [{ m: ['enable'], s: ['*'], types: ['dhw'], need: /^pump enable\b/i }, { m: ['*'], s: ['*'], types: ['dhw'], need: /^(?:domestic hot water |circ(?:ulation|ulating)? )?pump (?:enable|perm[ei]ssive|premissive)$|^rp-\d+ enable$/i }] },
   dhwHeaterStatus: { m: ['status'], s: ['dhwHeater'], or: [{ m: ['status'], s: ['*'], types: ['dhw'], need: /^burner status\b/i }] },
   dhwMixingValve: { m: ['position', 'command', 'temperature'], s: ['dhwMixingValve'] },
 };
@@ -28744,7 +28751,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
   var naEv = {};
   for (var _nei = 0; _nei < catDefs.length; _nei++) {
     if (!coveredKeys[catDefs[_nei].key]) {
-      var _ne = emNaEvidence(equipRow, category, catDefs[_nei].key, rawNames, _coilEv);
+      var _ne = emNaEvidence(equipRow, category, catDefs[_nei].key, rawNames, _coilEv) || emFanSpeedShown(catDefs[_nei].key, coveredKeys);
       if (_ne) naEv[catDefs[_nei].key] = _ne;
     }
   }

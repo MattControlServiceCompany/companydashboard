@@ -95,7 +95,7 @@ recognised('"Outside Temperature"', 'ahu', ['Outside Temperature'], 'oat');
   const c2 = comp('Synthetic RTU', 'rtu', ['Supply Fan Speed ANI']);
   check(covered(c2, 'sfSpeed') && !covered(c2, 'sfSpeedCmd'), 'a lone "Supply Fan Speed ANI" (a network input) covers the speed feedback, not the command: ' + JSON.stringify(c2.coveredPoints.map((one) => one.categoryKey)));
   const c3 = comp('Synthetic RTU', 'rtu', ['Supply Fan VFD Speed']);
-  check(covered(c3, 'sfSpeedCmd') && missing(c3, 'sfSpeed'), 'a command-only "Supply Fan VFD Speed" stays a command: the speed feedback is still missing');
+  check(covered(c3, 'sfSpeedCmd') && !covered(c3, 'sfSpeed') && !missing(c3, 'sfSpeed'), 'a command-only "Supply Fan VFD Speed" stays a command: it is not counted as the feedback, and no speed point is reported missing (2026-12-30)');
 }
 // exhaust and terminal units
 recognised('"Exhaust Fan Amps"', 'ef', ['Exhaust Fan Amps'], 'fanStatus');

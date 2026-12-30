@@ -223,7 +223,9 @@ const onlySecondary = ['Secondary CHW Pump 1 VFD Enable', 'Secondary CHW Pump 1 
 ['pchwpEnable', 'pchwpStatus'].forEach((k) => {
   const na = naFor(onlySecondary, k);
   check(na && na.source === 'noPrimaryPump' && /points? shown/.test(na.reason) && !/has no|no such pump/i.test(na.reason), '8: ' + k + ' is N/A on a plant whose points show only secondary pumps; the reason says what the points show');
-  check(naFor(onlySecondary.concat(['Chilled Water Pump 1 H-O-A']), k) === null, '8: ' + k + ' stays a gap when a plain "Chilled Water Pump 1 H-O-A" is present (a plain pump name is the primary pump)');
+  check(naFor(onlySecondary.concat(['Chilled Water Pump 1 Enable']), k) === null, '8: ' + k + ' stays a gap when a plain "Chilled Water Pump 1 Enable" is present (a plain pump name is the primary pump)');
+  // 2026-12-30: read in a control program: the selector and the alarms of the secondary pump have the plain name "Chilled Water Pump 1".
+  check(naFor(onlySecondary.concat(['Chilled Water Pump 1 H-O-A', 'Chilled Water Pump 1 VFD Fault']), k) !== null, '8: ' + k + ' is N/A when only a selector or an alarm has the plain pump name');
   check(naFor(['Chilled Water Pump 1 Enable', 'Chilled Water Pump 1 Status'], k) === null, '8: ' + k + ' is not N/A on a plant with unnamed pumps only');
   check(naFor(['Chilled Water Supply Temperature', 'Chiller 1 Status'], k) === null, '8: ' + k + ' is not N/A on a plant with no pump point at all (no positive evidence)');
   check(naFor(['Primary CHW Pump Status', 'Secondary CHW Pump 1 VFD Status'], k) === null, '8: ' + k + ' stays a gap when a primary pump is named');
