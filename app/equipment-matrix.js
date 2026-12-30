@@ -3191,7 +3191,7 @@ function emAirUnitSubtype(pointNames) {
   if (staticPoint && speed && (has(/static.*set ?point/i) || !has(/^(?:zone|space|room) temp/i))) return 'vav';
   if (has(/air.?source.?mode/i)) return '';
   if (has(/zone.?temp|room.?temp|space.?temp/i) && !has(/^zone temperature [2-9]/i)) return 'sz';
-  if (has(/^return (?:air )?temp/i) && !staticPoint) return 'sz';
+  if (has(/^return (?:air )?temp/i) && !staticPoint && !speed) return 'sz'; // a fan speed drive with no zone temperature is no proof of one zone
   return '';
 }
 

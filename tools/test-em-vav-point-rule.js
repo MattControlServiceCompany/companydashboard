@@ -114,6 +114,16 @@ const realRtuLoadPt = verify({
 });
 check(realRtuLoadPt.category === 'rtu', 'a rooftop unit with a supply fan and one load point stays rtu (got ' + realRtuLoadPt.category + ')');
 
+// ── an air handler with a fan speed drive, a return air temperature, no zone temperature and no duct static pressure (2026-12-30) ──
+// Its missing duct static pressure sensor is an opportunity; read as a single zone unit it would disappear from the Audit and the estimate.
+const driveNoStatic = { 'Supply Air Temp': '55', 'Return Air Temp': '72', 'Mixed Air Temp': '60', 'Supply Fan Status': 'On', 'Supply Fan VFD Speed Command': '60', 'OA Damper Command': '30', 'Cooling Valve': '20' };
+const driveUnit = verify({ category: 'ahu', equipName: 'SYN AHU-2', pointValues: driveNoStatic });
+check(driveUnit.category === 'ahu' && driveUnit.subtype === 'vav', 'a fan speed drive with no zone temperature is a variable air volume air handler (got ' + driveUnit.category + ' ' + driveUnit.subtype + ')');
+const noDrive = Object.assign({}, driveNoStatic);
+delete noDrive['Supply Fan VFD Speed Command'];
+const noDriveUnit = verify({ category: 'ahu', equipName: 'SYN AHU-3', pointValues: noDrive });
+check(noDriveUnit.subtype === 'sz', 'the same unit with no fan speed point stays a single zone air handler (got ' + noDriveUnit.subtype + ')');
+
 // ── 848ba9b2 defect 3: emLoadMatrix Pass A must not turn "EF-n | VAV x" into a VAV ──
 let loadSeq = 0;
 function loadRows(rows) {

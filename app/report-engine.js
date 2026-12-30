@@ -27597,10 +27597,10 @@ function _a36DetScopedWork(d, b, groups) {
   var building = { sensors: [], seqs: [] };
   // Item 11 (2026-11-14): a catalog row counts one category of one building. When a category has two groups (a single-zone and a
   // multi-zone air handler type), the row quantity is split by the units of each group that really lack the point or sequence.
-  // Allocation (2026-12-17, 3c32fa0a): the units that lack a point or sequence are the capacity of each group, and ALL rows of the same
+  // Allocation (2026-12-17, 3c32fa0a): the missing devices or sequences of the units are the capacity of each group, and ALL rows of the same
   // point or sequence of one category share that capacity (a row does not use again the units that an earlier row used). Each group gets
-  // min(its capacity left, quantity left); a remainder stays with the first group of the category. A group with lacking units that gets
-  // no quantity (the quantity of the rows is less than the units that lack it) is still named on the first row of that point or sequence
+  // min(its capacity left, quantity left); a remainder stays with the first group that lacks it. A group with lacking units that gets
+  // no quantity (the quantity of the rows is less than the devices its units lack) is still named on the first row of that point or sequence
   // with quantity 0, so that every unit that lacks it is named by one cost line. The quantity of every row is unchanged.
   var allocated = {}; // 'category|kind|key' -> { used: { group index: units already given }, named: { group index: true }, first: {row, label}, lacks: fn }
   function allocation(cat, kind, key, row, lacks) {
@@ -27619,7 +27619,8 @@ function _a36DetScopedWork(d, b, groups) {
     }
     var left = qty;
     idx.forEach(function (gi) {
-      var capacity = groups[gi].units.filter(lacks).length - (alloc.used[gi] || 0);
+      var missingInGroup = groups[gi].units.reduce(function (count, eq) { return count + Number(lacks(eq)); }, 0);
+      var capacity = missingInGroup - (alloc.used[gi] || 0);
       var n = Math.min(left, Math.max(capacity, 0));
       if (n > 0) {
         out[gi] = n;
@@ -27629,14 +27630,18 @@ function _a36DetScopedWork(d, b, groups) {
       }
     });
     if (left > 0) {
-      out[idx[0]] = (out[idx[0]] || 0) + left;
-      alloc.named[idx[0]] = true;
+      // the remainder stays with a group that lacks the point; a group that lacks nothing would print an opportunity with no unit
+      var home = idx.filter(function (gi) { return groups[gi].units.some(lacks); })[0];
+      if (home === undefined) home = idx[0];
+      out[home] = (out[home] || 0) + left;
+      alloc.named[home] = true;
     }
     return out;
   }
   sensors.forEach(function (r) {
+    // the number of devices the unit lacks: a unit without the outdoor and the return air damper actuator lacks two, as its price row counts them
     var lacks = function (eq) {
-      return _a36DetUnitMissing(eq, r._pointKey).length > 0;
+      return _a36DetUnitMissing(eq, r._pointKey).length;
     };
     var alloc = allocation(r.category, 'sensor', r._pointKey, r, lacks);
     var parts = split(r.category, r.qty || 0, lacks, alloc);

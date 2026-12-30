@@ -30,11 +30,13 @@ const ok = (c, m) => {
         return { name, category: 'ahu', compliance: { missingPoints: missingKeys.map((k) => ({ categoryKey: k, categoryLabel: k })), naPoints: [] }, seqReadiness };
       };
       const single = { category: 'ahu', label: 'Single Zone Air Handling Unit', singleZone: true, units: [unit('S1', ['sfSpeedCmd'], ['ahu_economizer'])] };
-      const vav = { category: 'ahu', label: 'Variable Air Volume Air Handling Unit', units: [unit('V1', ['sfSpeedCmd'], ['ahu_economizer']), unit('V2', ['sfSpeedCmd'], ['ahu_economizer']), unit('V3', ['sfSpeedCmd'], [])] };
+      const vav = { category: 'ahu', label: 'Variable Air Volume Air Handling Unit', units: [unit('V1', ['sfSpeedCmd', 'oaDampCmd', 'raDampCmd'], ['ahu_economizer']), unit('V2', ['sfSpeedCmd'], ['ahu_economizer']), unit('V3', ['sfSpeedCmd'], [])] };
       const b = { name: 'Test Library' };
       const rows = [
         // priced point row: quantity 1 for 3 units that lack it (the priced quantity is less than the units)
         { building: 'Test Library', category: 'ahu', item: 'Fan speed command', qty: 1, phase: 1, _pointKey: 'sfSpeedCmd' },
+        // one unit (V1) lacks both damper actuators: two devices, one unit; the single-zone group (first) lacks none
+        { building: 'Test Library', category: 'ahu', item: 'Damper position control', qty: 2, phase: 1, _pointKey: 'damperPositionControl' },
         // two priced rows of one sequence, quantity 1 each (3 units lack it: S1, V1, V2); the old split gave both rows to the first group
         { building: 'Test Library', item: 'Economizer', qty: 1, phase: 2, seqKey: 'ahu_economizer', categoryQty: { ahu: 1 } },
         { building: 'Test Library', item: 'Economizer', qty: 1, phase: 2, seqKey: 'ahu_economizer', categoryQty: { ahu: 1 } },
@@ -48,6 +50,8 @@ const ok = (c, m) => {
         pointVav: named(1, 'sensors', 'sfSpeedCmd'),
         seqSingle: named(0, 'seqs', 'ahu_economizer'),
         seqVav: named(1, 'seqs', 'ahu_economizer'),
+        damperSingle: named(0, 'sensors', 'damperPositionControl'),
+        damperVavQty: work.byGroup[1].sensors.filter((w) => w.row._pointKey === 'damperPositionControl').map((w) => w.qty).join(','),
         pointQty: qtyOf('sensors', 'sfSpeedCmd'),
         seqQty: qtyOf('seqs', 'ahu_economizer'),
         auditOnlyRows: work.sensors.concat(work.seqs).filter((r) => r.auditOnly).length,
@@ -58,6 +62,8 @@ const ok = (c, m) => {
     ok(out.pointVav > 0, 'the variable air volume group that lacks the priced point is named on a cost line (quantity 1 for 4 units)');
     ok(out.seqSingle > 0, 'the single-zone group that lacks the sequence is named on a cost line');
     ok(out.seqVav > 0, 'the variable air volume group that lacks the sequence is named on a cost line (the two rows share the 3 units)');
+    ok(out.damperSingle === 0, 'the group with no missing damper actuator is not named (no opportunity without a unit), got ' + out.damperSingle);
+    ok(out.damperVavQty === '2', 'the group of the unit that lacks two damper actuators gets both devices, got ' + out.damperVavQty);
     ok(out.pointQty === 1, 'the quantity of the point row is unchanged (1), got ' + out.pointQty);
     ok(out.seqQty === 2, 'the quantity of the sequence rows is unchanged (1 + 1 = 2), got ' + out.seqQty);
   } finally {
