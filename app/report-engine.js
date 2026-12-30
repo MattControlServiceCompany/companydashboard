@@ -19412,7 +19412,9 @@ function _a36PowerMeterWorthIt(groups) {
   if (!(plants > 0 || air >= A36_POWER_METER_MIN_AIR || term >= A36_POWER_METER_MIN_TERMINAL)) return '';
   var parts = [];
   if (plants) parts.push(rptCountWord(plants) + (plants === 1 ? ' heating or cooling water plant' : ' heating and cooling water plants'));
-  if (air) parts.push(rptCountWord(air) + (air === 1 ? ' air handling unit' : ' air handling units'));
+  var furnaces = n(['furnace']); // the building table lists them as furnaces, so the phrase does too
+  if (air > furnaces) parts.push(rptCountWord(air - furnaces) + (air - furnaces === 1 ? ' air handling unit' : ' air handling units'));
+  if (furnaces) parts.push(rptCountWord(furnaces) + (furnaces === 1 ? ' furnace' : ' furnaces'));
   if (term) parts.push(rptCountWord(term) + (term === 1 ? ' terminal unit' : ' terminal units'));
   return _a36DetJoin(parts);
 }

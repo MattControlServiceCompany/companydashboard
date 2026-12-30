@@ -36,7 +36,7 @@ ok(names({}) === '', 'no libraries: none');
 const grp = (category, n) => ({ category, units: new Array(n).fill(0) });
 ok(sb._a36PowerMeterWorthIt([grp('ahu', 2), grp('vav', 9)]) === '', 'under the rule: no meter recommended');
 ok(sb._a36PowerMeterWorthIt([grp('ahu', 3)]) !== '' && sb._a36PowerMeterWorthIt([grp('vav', 10)]) !== '' && sb._a36PowerMeterWorthIt([grp('hwp', 1)]) !== '', 'a plant, 3 air handling units or 10 terminal units recommend a meter');
-ok(sb._a36PowerMeterWorthIt([grp('furnace', 3)]) !== '', 'a furnace is an air handling unit of the rule (2026-12-30)');
+ok(sb._a36PowerMeterWorthIt([grp('furnace', 3)]) === 'three furnaces' && sb._a36PowerMeterWorthIt([grp('ahu', 2), grp('furnace', 1)]) === 'two air handling units, one furnace', 'a furnace counts for the rule and the phrase names it (2026-12-30)');
 ok(/three or more air handling units or 10 or more terminal units/.test(sb.A36_POWER_METER_RULE_TEXT), 'the rule text prints the same thresholds as the rule: ' + sb.A36_POWER_METER_RULE_TEXT);
 
 // 3. source checks of the wording and owner changes
