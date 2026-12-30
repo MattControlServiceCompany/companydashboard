@@ -947,6 +947,9 @@ function sv(id, btn) {
   if (id === 'vavcheck' && typeof vcOpenPage === 'function') {
     vcOpenPage();
   }
+  if (id === 'equipcheck' && typeof ecOpenPage === 'function') {
+    ecOpenPage();
+  }
   if (id === 'eq-matrix' && typeof initEquipMatrix === 'function') {
     initEquipMatrix(emGetActiveProjId());
   }

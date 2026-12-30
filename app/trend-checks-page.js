@@ -56,13 +56,30 @@
     }
     return list;
   }
+  // The data the rules read. The Trend Graphs page reads its own state (_btG, _btTree). Another page (Equipment Check) gives its own with btTcEngine.use:
+  // { G: a graph state from btGraphLoadScope, tree: { byKey: { unit key: { parts, program } } } }.
+  var _source = null;
+  // The Trend Graphs page takes its own data back when it draws (mount). A change of the data stops the run on the old data.
+  function useSource(source) {
+    if ((source || null) === _source) return;
+    _source = source || null;
+    _index = null;
+    _btTc.run = null;
+  }
+  function graphState() {
+    return _source ? _source.G : _btG;
+  }
+  function treeState() {
+    return _source ? _source.tree : _btTree;
+  }
   // ONE index per run: the points with samples by unit key, and the loaded unit keys by building. A run never scans all points for each unit.
   var _index = null;
   function buildIndex() {
     var byUnit = {};
     var byBuilding = {};
-    if (_btG)
-      _btG.points.forEach(function (point) {
+    var graph = graphState();
+    if (graph)
+      graph.points.forEach(function (point) {
         if (point.remote || !point.t || !point.t.length) return;
         (byUnit[point.unitKey] = byUnit[point.unitKey] || []).push(point);
       });
@@ -77,8 +94,9 @@
     return _index || buildIndex();
   }
   function unitState(key) {
-    if (!_btG) return 'missing';
-    if (_btG.remoteUnits && _btG.remoteUnits[key]) return 'remote';
+    var graph = graphState();
+    if (!graph) return 'missing';
+    if (graph.remoteUnits && graph.remoteUnits[key]) return 'remote';
     return index().byUnit[key] ? 'loaded' : 'missing';
   }
   function pointsOf(key) {
@@ -89,7 +107,8 @@
     return parts[0] + '|' + parts[1];
   }
   function treeUnit(key) {
-    return _btTree.byKey && _btTree.byKey[key];
+    var tree = treeState();
+    return tree.byKey && tree.byKey[key];
   }
 
   // ---- what the rules get ------------------------------------------------------------------------------------------------------------------------
@@ -117,11 +136,11 @@
     var pts = pointsOf(key);
     var total = 0;
     pts.forEach(function (point) { total += point.t.length; });
-    return (_btG.stamps && _btG.stamps[key]) + '|' + pts.length + '|' + total;
+    return (graphState().stamps && graphState().stamps[key]) + '|' + pts.length + '|' + total;
   }
   function siblingKeys(key) {
     return (index().byBuilding[buildingOf(key)] || []).filter(function (other) {
-      return other !== key && !(_btG.remoteUnits && _btG.remoteUnits[other]);
+      return other !== key && !(graphState().remoteUnits && graphState().remoteUnits[other]);
     });
   }
   function areaParentKeys(key) {
@@ -167,7 +186,7 @@
     var matrix = emLoadMatrix(box.projId);
     var link = btAirLinkOf((matrix && matrix.rows) || [], { links: sget('en_bas_airsource_' + box.projId, null) }, box.unit, [box.bldgName, self.parts[1]]);
     if (!link.known) return null;
-    var fan = btGraphAirPlan(_btG.points, box, link.source).fan;
+    var fan = btGraphAirPlan(graphState().points, box, link.source).fan;
     return { name: link.source, fan: fan ? { t: fan.t, y: fan.y } : null };
   }
   function versionOf(key) {
@@ -175,7 +194,7 @@
     var total = 0;
     pts.forEach(function (point) { total += point.t.length; });
     var links = sget('en_bas_airsource_' + key.split('|')[0], null); // a new air handler link: the box is judged again
-    return (_btG.stamps && _btG.stamps[key]) + '|' + pts.length + '|' + total + '|' + siblingKeys(key).length + '|' + ((links && links.savedAt) || '');
+    return (graphState().stamps && graphState().stamps[key]) + '|' + pts.length + '|' + total + '|' + siblingKeys(key).length + '|' + ((links && links.savedAt) || '');
   }
 
   // ---- the run in small slices -----------------------------------------------------------------------------------------------------------------------
@@ -275,7 +294,7 @@
   // ---- the numbers of a unit for the tree and the list --------------------------------------------------------------------------------------------
   // A row of the list: an opportunity or a check. A result of the group 'data' (samples missing) is no row, marks no unit and is not counted in "with results".
   function listed(result) {
-    return result.group !== 'data' && (result.state === 'opportunity' || result.state === 'check');
+    return TrendChecks.isListed(result);
   }
   /** The tree mark of a unit: "attention" when the checks found an opportunity or a check. */
   function unitStatus(key) {
@@ -320,19 +339,18 @@
       var found = results(unit.key);
       if (!found) return model.pending++;
       model.checked++;
-      var shown = found.filter(listed);
-      found.forEach(function (r) {
-        if (r.group === 'data' && r.state === 'check') model.dataGaps.push({ unit: unit, sentence: r.sentence });
+      var judging = TrendChecks.classify(found);
+      var shown = judging.listed;
+      judging.gaps.forEach(function (sentence) {
+        model.dataGaps.push({ unit: unit, sentence: sentence });
       });
-      // the data checks (group 'data') and the impossible values alone do not mean that the unit was judged
-      var judgedAny = found.some(function (r) { return r.group !== 'data' && r.id !== 'value-impossible' && (r.state === 'ok' || listed(r)); });
       if (shown.length) {
         model.withResults++;
         shown.forEach(function (result, index) {
           model.rows.push({ key: unit.key, unit: unit, result: result, index: found.indexOf(result) });
         });
-      } else if (judgedAny) model.nothing.push(unit);
-      else model.notJudged.push({ unit: unit, why: found.filter(function (r) { return r.state === 'no-point'; }).map(function (r) { return r.sentence; }).slice(0, 3).join('; ') || (found[0] ? found[0].sentence : 'No points') });
+      } else if (judging.judged) model.nothing.push(unit);
+      else model.notJudged.push({ unit: unit, why: judging.why });
     });
     // by rank, then by hours (largest first)
     model.rows.sort(function (a, b) {
@@ -661,6 +679,7 @@
   // ---- hooks used by app/bas-trends.js ---------------------------------------------------------------------------------------------------------------
   /** The page was drawn (btRenderTrendGraphsPage): the shell is there, the view is the one the user chose. */
   function mount() {
+    useSource(null);
     ensureShell();
     var hasUnits = !!(_btTree && _btTree.units && _btTree.units.length);
     var sw = document.getElementById('tc-switch');
@@ -682,6 +701,18 @@
     return { mode: _btTc.mode, filter: _btTc.filter, opened: _btTc.opened, maxSliceMs: _btTc.maxSliceMs, steps: _btTc.steps, cached: Object.keys(_btTc.cache).length, cache: _btTc.cache };
   }
 
+  /** The checks of the rules for another page: it gives its data (use), asks for the results of units (analyze, results) and reads their state. */
+  root.btTcEngine = {
+    use: useSource,
+    analyze: analyze,
+    results: results,
+    pending: pending,
+    unitState: unitState,
+    pointsOf: function (key) {
+      return pointsOf(key);
+    },
+    listed: listed,
+  };
   root.btTcMount = mount;
   root.btTcGraphHost = graphHost;
   root.btTcTreeChanged = treeChanged;

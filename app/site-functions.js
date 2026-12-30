@@ -2523,6 +2523,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.30.528', date: '2026-12-30', title: 'Equipment Check: one page for what is not working right',
+    items: [
+      { type: 'new', text: 'Equipment Check: every unit of a project in one tree, with one list of problems: what is wrong, the measured value, what it should be, since when, and what to do.' },
+      { type: 'new', text: 'Equipment Check: units that work correctly and units that are not tested yet are counted, with the reason and the file that is needed.' },
+      { type: 'new', text: 'Equipment Check: Open graph shows the unit on the Trend Graphs page. Trend Graphs and VAV Check stay until the Graph tab is complete.' },
+    ] },
   { v: 'v2026.12.30.527', date: '2026-12-30', title: 'Calendar counts agree',
     items: [
       { type: 'fix', text: 'Calendar: the number of covered events in the first line is the same as in the covered list. An event whose schedule was added in WebCTRL now counts as covered in both.' },

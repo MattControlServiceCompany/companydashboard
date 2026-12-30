@@ -8584,6 +8584,29 @@ function btGraphAddUnit(state, u, rec, sharing, all) {
   });
 }
 
+/**
+ * The trend data of a scope as a graph state, with no DOM: { scope, units, points, missing, unitFlags, remoteUnits, waiting, loading, stamps }. The ONE loader
+ * of the samples of this browser and of the shared units: the Trend Graph (btRenderTrendGraphIn) and the Equipment Check page both call it, and both fill
+ * the points through btGraphAddUnit. Resolves null when the scope holds no unit.
+ */
+function btGraphLoadScope(scope) {
+  var units = btGraphScopeUnits(scope);
+  if (!units.length) return Promise.resolve(null);
+  var sharing = btShareAvailable();
+  var all = scope.projId === null;
+  return Promise.all(
+    units.map(function (u) {
+      return btGraphGet(btGraphKey(u.projId, u.bldgId, u.tag));
+    }),
+  ).then(function (recs) {
+    var state = { scope: scope, units: units, points: [], missing: [], unitFlags: {}, remoteUnits: {}, waiting: {}, loading: {}, stamps: btGraphStamps(units) };
+    recs.forEach(function (rec, ri) {
+      btGraphAddUnit(state, units[ri], rec, sharing, all);
+    });
+    return state;
+  });
+}
+
 /** One Trend Graph, drawn into host. Both views use it: the project's Trend Graph tab and the Trend Graphs page. */
 function btRenderTrendGraphIn(host, scope) {
   if (!host) return;
@@ -8607,21 +8630,13 @@ function btRenderTrendGraphIn(host, scope) {
   host.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">Loading trend data...</div>';
   var token = {};
   _btGraphToken = token;
-  var sharing = btShareAvailable();
-  Promise.all(
-    units.map(function (u) {
-      return btGraphGet(btGraphKey(u.projId, u.bldgId, u.tag));
-    }),
-  ).then(function (recs) {
+  btGraphLoadScope(scope).then(function (loaded) {
     if (_btGraphToken !== token) return;
-    var points = [];
-    var missing = []; // units whose samples are nowhere (not here, not shared): named in the summary line, never skipped without a word
-    var unitFlags = {}; // unit key -> { label, kind, reason }: shown on the unit and in the summary line
-    var remoteUnits = {}; // unit key -> unit: shared, not in this browser (or an older copy): downloaded only when one of its points is selected
-    var waiting = {}; // unit key -> true: local data that waits for an upload step (not a fault)
-    recs.forEach(function (rec, ri) {
-      btGraphAddUnit({ points: points, missing: missing, unitFlags: unitFlags, remoteUnits: remoteUnits, waiting: waiting }, units[ri], rec, sharing, all);
-    });
+    var points = loaded.points;
+    var missing = loaded.missing; // units whose samples are nowhere (not here, not shared): named in the summary line, never skipped without a word
+    var unitFlags = loaded.unitFlags; // unit key -> { label, kind, reason }: shown on the unit and in the summary line
+    var remoteUnits = loaded.remoteUnits; // unit key -> unit: shared, not in this browser (or an older copy): downloaded only when one of its points is selected
+    var waiting = loaded.waiting; // unit key -> true: local data that waits for an upload step (not a fault)
     if (!points.length) {
       host.innerHTML =
         '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">The trend samples are not stored in this browser. Import the trend file again here (WebCTRL Trend Export zip or PulseForge trend CSV).' +
@@ -8646,7 +8661,7 @@ function btRenderTrendGraphIn(host, scope) {
       remoteUnits: remoteUnits,
       waiting: waiting,
       loading: {},
-      stamps: btGraphStamps(units),
+      stamps: loaded.stamps,
       loadMs: Date.now() - t0,
     };
     var prevSel = keep ? keep.selected : null;
@@ -8672,7 +8687,9 @@ function btRenderTrendGraphIn(host, scope) {
     btGraphAutoShare();
     if (_btTemplate.id && !(all && _btTree.sel)) btTemplateApply(); // a chosen template stays true after a new render
     else if (all) {
-      if (!any && !_btTree.sel) btTreeSelectNewest(); // nothing chosen yet: the unit with the newest data, not six loose points
+      if (_btTree.openUnit) btTreeSelectUnit(_btTree.openUnit); // the Equipment Check page asked for the graph of this unit (btOpenGraphOfUnit)
+      else if (!any && !_btTree.sel) btTreeSelectNewest(); // nothing chosen yet: the unit with the newest data, not six loose points
+      _btTree.openUnit = '';
       btTreeApply(); // the tree row that is selected stays true after a new render
     }
   });
@@ -8781,7 +8798,7 @@ var BT_TREE_CSS =
   '<style>.tgt-split{display:flex;align-items:flex-start;}.tgt-main{flex:1;min-width:0;}' +
   '.tgt-tree{flex:0 0 320px;width:320px;min-width:0;position:sticky;top:10px;height:calc(100vh - 175px);min-height:300px;margin:10px 0 0 20px;}' +
   '.tgt-tree[hidden]{display:none;}</style>';
-var _btTree = { view: null, units: [], byKey: {}, sel: null, note: null, token: null }; // sel: { id, label, kind, page }; note: { text, labels, pages }
+var _btTree = { view: null, units: [], byKey: {}, sel: null, note: null, token: null, openUnit: '' }; // openUnit: the unit key that btOpenGraphOfUnit wants selected; sel: { id, label, kind, page }; note: { text, labels, pages }
 
 /** "Site / Building / Area / Unit" of a zip as a list, or null when the path has no building and unit (fewer than 3 parts). BasDiff.pathParts is the one reader of a path. */
 function btTreePathParts(path) {
@@ -8933,6 +8950,28 @@ function btTreeSelectNewest() {
   if (!_btTree.sel || !_btTree.view) return;
   _btTree.view.update(_btTree.units, _btTree.sel.id);
   _btTree.view.reveal(_btTree.sel.id);
+}
+
+/** Selects the tree row of one unit (a user's click on it). The units of this browser and the shared ones both have a row. */
+function btTreeSelectUnit(unitKey) {
+  (function find(nodes) {
+    return nodes.some(function (node) {
+      if (node.kind !== 'unit') return find(node.children);
+      if (node.unitKey !== unitKey) return false;
+      _btTree.sel = { id: node.id, label: node.label, kind: node.kind };
+      return true;
+    });
+  })(BasTree.build(_btTree.units, { order: 'natural' }));
+  if (!_btTree.sel || !_btTree.view) return;
+  _btTree.view.update(_btTree.units, _btTree.sel.id);
+  _btTree.view.reveal(_btTree.sel.id);
+}
+
+/** Opens the Trend Graphs page on the graph of one unit (unit key "project|building|tag"). "Open graph" of the Equipment Check page. */
+function btOpenGraphOfUnit(unitKey) {
+  if (typeof btTcSetMode === 'function') btTcSetMode('graph');
+  _btTree.openUnit = unitKey;
+  if (typeof sv === 'function') sv('trendgraphs', document.querySelector('.sidebar .s-item[data-sidebar-id="trendgraphs"]'));
 }
 
 /** A measured zone temperature (the pane kind of the point: the zone pane, and not a set point). */
@@ -11297,13 +11336,13 @@ function btGraphRefreshPanel() {
  * unit as "Shared data not available: <reason>" and the points stay in the list (a new selection tries again). The download is stored
  * in this browser with its sha256, so the next open does not download it again.
  */
-function btGraphLoadUnit(unitKey) {
-  var ctx = _btG;
+function btGraphLoadUnit(unitKey, graphState) {
+  var ctx = graphState || _btG; // graphState: the state of another page (Equipment Check: btGraphLoadScope); the Trend Graphs page passes none
   var u = ctx.remoteUnits[unitKey];
   if (!u) return Promise.resolve();
   if (ctx.loading[unitKey]) return ctx.loading[unitKey];
   ctx.unitFlags[unitKey] = { label: u.label, kind: 'Loading shared data', reason: '' };
-  btGraphRenderSummary();
+  if (ctx === _btG) btGraphRenderSummary();
   function fail(reason) {
     ctx.unitFlags[unitKey] = { label: u.label, kind: 'Shared data not available', reason: reason };
   }
