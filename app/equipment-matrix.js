@@ -29557,6 +29557,58 @@ function emCloseCreateBldgsModal() {
   _emCreateBldgsRows = [];
 }
 
+/* ── emCreateProjectBuildings ───────────────────────────────────────────────
+   The ONE creator of project buildings from the Equipment Matrix: the Create Buildings modal and the WebCTRL backup import (app/bas-backup.js) call it.
+   Creates each name on the CUSTOMER's building list (buildings are shared; addUDBldg) and pushes the new id onto the project's own scope.buildingIds.
+   A name that the customer has already (any case) or that repeats in the list is not created again. The new building has no meters and 0 square feet.
+   -> null (no project) | { created: [building], existing: [name], saved: Promise (the project record) }. */
+function emCreateProjectBuildings(pid, names) {
+  var proj = (typeof projects !== 'undefined' ? projects : sget('en_projects', [])).find(function (p) {
+    return String(p.id) === String(pid);
+  });
+  if (!proj) return null;
+  var customerId = proj.customerId || 'cust_' + proj.id;
+  var lower = {};
+  getCustomerBuildings(customerId).forEach(function (b) {
+    lower[(b.name || '').toLowerCase()] = true;
+  });
+  proj.scope = proj.scope || { buildingIds: [], meterExcludeIds: [] };
+  if (!Array.isArray(proj.scope.buildingIds)) proj.scope.buildingIds = [];
+  var created = [];
+  var existing = [];
+  names.forEach(function (name, ci) {
+    var key = String(name).toLowerCase();
+    if (lower[key]) existing.push(name);
+    else {
+      lower[key] = true;
+      var bldg = { id: 'b' + (Date.now() + ci), name: name, addr: '', sqft: 0, zip: '', addrAliases: [], meters: [] };
+      addUDBldg(customerId, bldg);
+      proj.scope.buildingIds.push(bldg.id);
+      created.push(bldg);
+    }
+  });
+  var saved = Promise.resolve();
+  if (created.length) {
+    saved = sset('en_projects', typeof projects !== 'undefined' ? projects : sget('en_projects', []));
+    if (typeof saveUtilityData === 'function') saveUtilityData(pid);
+  }
+  return { created: created, existing: existing, saved: saved };
+}
+
+/* ── emAddBuildingNames ─────────────────────────────────────────────────────
+   Puts building names that the matrix rows now use into data.buildings (the list of the matrix, sorted as emDeleteRow sorts it). Names that are there stay. -> data. */
+function emAddBuildingNames(data, names) {
+  var list = Array.isArray(data.buildings) ? data.buildings.slice() : [];
+  names.forEach(function (name) {
+    if (name && list.indexOf(name) < 0) list.push(name);
+  });
+  list.sort(function (a, b) {
+    return (a || '').toLowerCase() < (b || '').toLowerCase() ? -1 : 1;
+  });
+  data.buildings = list;
+  return data;
+}
+
 /* ── emExecuteCreateBuildings ───────────────────────────────────────────────
    Reads checked rows from the modal, creates building records in utility
    data for the active project, then refreshes all relevant views.        */
@@ -29597,57 +29649,17 @@ function emExecuteCreateBuildings() {
     return;
   }
 
-  // Write-site fix: create on the CUSTOMER's building list (buildings are shared) and
-  // push each new id onto the triggering project's own scope.buildingIds so it's visible
-  // in THIS project immediately (BLOCKER A fix point 3 / Write-site fix).
+  // Write-site fix: the ONE creator of project buildings from the Equipment Matrix (also used by the WebCTRL backup import, app/bas-backup.js).
   if (typeof getCustomerBuildings !== 'function' || typeof addUDBldg !== 'function') {
     showToast('Cannot access project data');
     return;
   }
-  var _emcProj = (typeof projects !== 'undefined' ? projects : sget('en_projects', [])).find(function (p) {
-    return String(p.id) === String(pid);
-  });
-  if (!_emcProj) return;
-  var _emcCustomerId = _emcProj.customerId || 'cust_' + _emcProj.id;
-  var existingBuildings = getCustomerBuildings(_emcCustomerId) || [];
+  var made = emCreateProjectBuildings(pid, toCreate);
+  if (!made) return;
+  skippedExisting += made.existing.length;
+  var created = made.created.length;
 
-  // Dedup within batch (case-insensitive) and against existing buildings
-  var existingNamesLower = {};
-  for (var ei = 0; ei < existingBuildings.length; ei++) {
-    existingNamesLower[(existingBuildings[ei].name || '').toLowerCase()] = true;
-  }
-
-  _emcProj.scope = _emcProj.scope || { buildingIds: [], meterExcludeIds: [] };
-  if (!Array.isArray(_emcProj.scope.buildingIds)) _emcProj.scope.buildingIds = [];
-
-  var created = 0;
-  var batchSeen = {};
-  for (var ci = 0; ci < toCreate.length; ci++) {
-    var bname = toCreate[ci];
-    var bnameLower = bname.toLowerCase();
-    if (existingNamesLower[bnameLower] || batchSeen[bnameLower]) {
-      skippedExisting++;
-      continue;
-    }
-    batchSeen[bnameLower] = true;
-    var _newBldg = {
-      id: 'b' + (Date.now() + ci),
-      name: bname,
-      addr: '',
-      sqft: 0,
-      zip: '',
-      addrAliases: [],
-      meters: [],
-    };
-    addUDBldg(_emcCustomerId, _newBldg);
-    _emcProj.scope.buildingIds.push(_newBldg.id);
-    created++;
-  }
-  sset('en_projects', typeof projects !== 'undefined' ? projects : sget('en_projects', []));
-
-  // Persist and refresh — scope to this modal's target project (pid), not
-  // whatever project happens to be active in the Utility Data tab.
-  if (typeof saveUtilityData === 'function') saveUtilityData(pid);
+  // The helper saved the project and the utility data of THIS modal's target project (pid), not of the project that is active in the Utility Data tab.
   if (typeof renderUDProjList === 'function') renderUDProjList();
   if (typeof renderUDDetail === 'function') renderUDDetail();
   if (typeof renderProjTable === 'function') renderProjTable();

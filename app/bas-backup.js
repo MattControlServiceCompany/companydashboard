@@ -19,7 +19,7 @@
 // Pure functions first (CommonJS module, tested by tools/test-bas-backup-2026-12-23.js), then the screens (browser only).
 //
 // Record en_bas_backup_<pid>:
-//   { v:1, servers: { "<server>": { backupDate:"YYYY-MM-DD", backupLocal, file, importedAt, by, buildingMap:{ "<backup building>": "<matrix building>" | "" },
+//   { v:1, servers: { "<server>": { backupDate:"YYYY-MM-DD", backupLocal, file, importedAt, by, buildingMap:{ "<backup building>": "<matrix building>" | "" }, declined:[backup building the user chose not to add],
 //       programs:[name], controllers:[ref], units:{ "<row id>": { ref, program:index, controller:index, occupancy:[unit name], notes, graphics:n, logic:n, trendPoints:n } },
 //       share:{ key, sha256, size, files, bytes } } } }
 //   share = the pointer to the list of the stored files of this backup (files, bytes = how many files and bytes the store holds for it). A record that
@@ -34,6 +34,8 @@
   var MatrixRefresh = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./matrix-refresh.js') : root.MatrixRefresh;
   var KEY_PREFIX = 'en_bas_backup_';
   var NO_BUILDING = '(directly under the site)';
+  // The choice "Add as new building" in session.map (a value that no building name has). resolveBuildingMap() turns it into the name of the new building.
+  var NEW_BUILDING = '__new_building__';
 
   function normal(text) {
     return AirSource.normalName(text);
@@ -186,7 +188,9 @@
   /**
    * The proposal of the building map: for each backup building the matrix building that holds the most EQUAL full unit names (at least half of the
    * units of the smaller side, and at least twice as many as the second best); else the building whose name matches (matchName, btMatchBuildingName).
-   * A matrix building is proposed once. -> { map: { backup building: matrix building | '' }, how: { backup building: 'names' | 'name' | '' }, equal: { backup building: n } }
+   * A matrix building is proposed once. options.extraNames = the names of project buildings that no matrix row holds (a building with no rows yet): the name rule tries them too, with the name of the
+   * backup building and with the name that a new building would get (newBuildingName), so a building is not added twice under a near name.
+   * -> { map: { backup building: matrix building | '' }, how: { backup building: 'names' | 'name' | '' }, equal: { backup building: n }, add: { backup building with no match: the name of the new building } }
    */
   function proposeBuildingMap(units, rows, options) {
     options = options || {};
@@ -227,17 +231,53 @@
       how[pick.backup] = 'names';
       equal[pick.backup] = pick.equal;
     });
+    var candidates = matrixNames.concat((options.extraNames || []).filter(function (name) { return name && matrixNames.indexOf(name) < 0; }));
+    var add = {};
     Object.keys(unitsBy).forEach(function (backupName) {
       if (!backupName || map[backupName]) {
         if (!backupName) map[backupName] = '';
         return;
       }
-      var found = matchName(backupName, matrixNames.filter(function (name) { return !taken[name]; }).map(function (name) { return { id: name, name: name }; }));
+      var open = candidates.filter(function (name) { return !taken[name]; }).map(function (name) { return { id: name, name: name }; });
+      var found = matchName(backupName, open) || matchName(newBuildingName(backupName), open);
       map[backupName] = found || '';
       how[backupName] = found ? 'name' : '';
       if (found) taken[found] = true;
+      else add[backupName] = newBuildingName(backupName);
     });
-    return { map: map, how: how, equal: equal };
+    return { map: map, how: how, equal: equal, add: add };
+  }
+
+  /** The name of a building that the import adds to the project: the backup name with a leading project number ("P26067 - ") cut off (MatrixRefresh.plainBuildingName, the one rule of that cut). */
+  function newBuildingName(backupName) {
+    return MatrixRefresh.plainBuildingName(backupName);
+  }
+
+  /**
+   * The choices of the review as the refresh and the record need them. choices = session.map ({ backup building: a building name | '' (do not add) | NEW_BUILDING }); existingNames = the buildings of the project.
+   * -> { map: { backup building: building name | '' }, newNames: [the buildings to create, each once], declined: [backup buildings set to "Do not add"] }.
+   * A new name that equals a building of the project (any case) is that building, spelled as the project spells it: it is not created again.
+   */
+  function resolveBuildingMap(choices, existingNames) {
+    var out = { map: {}, newNames: [], declined: [] };
+    var spelled = {};
+    (existingNames || []).forEach(function (name) { if (name) spelled[String(name).toLowerCase()] = name; });
+    Object.keys(choices || {}).sort().forEach(function (backupName) {
+      var choice = choices[backupName];
+      if (choice !== NEW_BUILDING) {
+        out.map[backupName] = choice || '';
+        if (backupName && !choice) out.declined.push(backupName);
+        return;
+      }
+      var name = newBuildingName(backupName);
+      var key = name.toLowerCase();
+      if (!spelled[key]) {
+        spelled[key] = name;
+        out.newNames.push(name);
+      }
+      out.map[backupName] = spelled[key];
+    });
+    return out;
   }
 
   /* ── the match and the review ───────────────────────────────────────────────────────────────────────────── */
@@ -597,7 +637,7 @@
   /**
    * The review of an import. input = { units, rows (every Equipment Matrix row, sub programs too: the backup holds them as units), buildingMap, airStore (en_bas_airsource_<pid>), fromText,
    * server (the WebCTRL server of the backup: a row that already holds the reference name of a unit of this server is that unit, however its name is spelled) }.
-   * Nothing is written. -> { buildings, matched [{unit,row}], several [{name,units,rows}], notInMatrix [unit], notInProject (units), notInBackup [row],
+   * Nothing is written. -> { buildings, matched [{unit,row}], several [{name,units,rows}], notInMatrix [unit], notInProject (units), notAdded [{unit, reason}] (the units of notInProject, each with its reason), notInBackup [row],
    *   areas { fill [{row,unit,location}], equal, different [{row,unit,location}] },
    *   air { added [{row,unit,source}], changed [{row,unit,source,was}], same, two [{row,unit,names}], notInBuilding [{row,unit,source}], oneWay, changes { rowId: { source, from } } } }
    */
@@ -606,7 +646,7 @@
     var buildingMap = input.buildingMap || {};
     var rowsBy = groupBy(rows, function (row) { return row.building || ''; });
     var unitsBy = groupBy(input.units || [], function (unit) { return unit.building || ''; });
-    var out = { buildings: [], matched: [], several: [], notInMatrix: [], notInProject: 0, notInBackup: [], areas: { fill: [], equal: 0, different: [] }, air: null };
+    var out = { buildings: [], matched: [], several: [], notInMatrix: [], notInProject: 0, notAdded: [], notInBackup: [], areas: { fill: [], equal: 0, different: [] }, air: null };
     Object.keys(unitsBy)
       .sort()
       .forEach(function (backupName) {
@@ -615,6 +655,7 @@
         out.buildings.push({ name: backupName, unitCount: group.length, matrixName: target });
         if (!backupName || !target || !rowsBy[target]) {
           out.notInProject += group.length;
+          group.forEach(function (unit) { out.notAdded.push({ unit: unit, reason: !backupName ? 'The unit is directly under the site, with no building.' : !target ? 'The backup building is set to "Do not add".' : 'The building "' + target + '" has no row after the refresh.' }); });
           return;
         }
         var rowsOfRef = groupBy(rowsBy[target].filter(function (row) { return input.server && row.serverName === input.server && row.unitRef; }), function (row) { return row.unitRef; });
@@ -718,7 +759,7 @@
   /* ── the record ─────────────────────────────────────────────────────────────────────────────────────────── */
 
   /**
-   * The record with this backup added (the record of another server is kept as it is; an earlier backup of the same server is replaced). args = { header (pack-info _header), file, now (ISO), by, buildingMap,
+   * The record with this backup added (the record of another server is kept as it is; an earlier backup of the same server is replaced). args = { header (pack-info _header), file, now (ISO), by, buildingMap, declined [backup building the user chose not to add],
    * review (plan result), unitNames: { ref: name }, pictureCounts: { ref: { graphic, program } }, trendCounts: { ref: n } (trendCountsOf; absent when the pack has no trend-points.csv),
    * share: the pointer to the list of the stored files (absent when the files are not in the shared store) }.
    */
@@ -768,6 +809,7 @@
       units: units,
     };
     if (args.share) servers[args.header.server].share = args.share;
+    if (args.declined && args.declined.length) servers[args.header.server].declined = args.declined.slice().sort(); // backup buildings that the user chose not to add (the next import keeps that choice)
     return { v: 1, servers: servers };
   }
 
@@ -1695,6 +1737,12 @@
     return Object.keys(seen).sort(function (a, b) { return a.localeCompare(b); });
   }
 
+  /** The names of the buildings of the project (the utility data, scope of the project: getUDBldgs, the one list). */
+  function projectBuildingNames(pid) {
+    var list = typeof getUDBldgs === 'function' ? getUDBldgs(pid) || [] : [];
+    return list.map(function (building) { return building && building.name; }).filter(Boolean);
+  }
+
   function fromTextOf(pack) {
     return 'WebCTRL backup of ' + dateText(pack.info._header.backupDate);
   }
@@ -1709,11 +1757,16 @@
         var record = sget(KEY_PREFIX + pid, null);
         var earlier = heldServerOf(record, header.server, file.name);
         var saved = (earlier && record.servers[earlier].buildingMap) || null;
-        var proposal = proposeBuildingMap(pack.units, data.rows, { matchName: btMatchBuildingName });
+        var projectNames = projectBuildingNames(pid);
+        var proposal = proposeBuildingMap(pack.units, data.rows, { matchName: btMatchBuildingName, extraNames: projectNames });
         var matrixNames = matrixBuildingNames(data.rows);
+        projectNames.forEach(function (name) { if (matrixNames.indexOf(name) < 0) matrixNames.push(name); });
+        matrixNames.sort(function (a, b) { return a.localeCompare(b); });
+        var declined = (earlier && record.servers[earlier].declined) || [];
         var map = {};
+        // The default of a backup building: the building that was chosen before, else "Do not add" when the user chose that before, else the building whose name matches, else a NEW building (never dropped).
         Object.keys(proposal.map).forEach(function (name) {
-          map[name] = saved && saved[name] !== undefined && matrixNames.indexOf(saved[name]) >= 0 ? saved[name] : proposal.map[name];
+          map[name] = saved && saved[name] !== undefined && matrixNames.indexOf(saved[name]) >= 0 ? saved[name] : declined.indexOf(name) >= 0 ? '' : proposal.map[name] || (name ? NEW_BUILDING : '');
         });
         _bk.session = { pid: pid, stage: 'review', pack: pack, map: map, proposal: proposal, ticked: {}, matrixNames: matrixNames, review: null, message: '' };
         renderReview();
@@ -1737,7 +1790,7 @@
     Object.keys(priorUnits).forEach(function (rowId) { priorRefs[rowId] = priorUnits[rowId].ref; });
     var knownRowIds = {}; // the rows that any server of the record holds
     Object.keys((record && record.servers) || {}).forEach(function (name) { Object.keys(record.servers[name].units || {}).forEach(function (rowId) { knownRowIds[rowId] = true; }); });
-    var map = session.map;
+    var map = resolveBuildingMap(session.map, session.matrixNames).map;
     var matrixFunctions = { detectColMap: emDetectColMap, extractGroups: emExtractEquipmentGroups, groupToRow: emGroupToMatrixRow };
     return MatrixRefresh.compute(
       { knownRowIds: knownRowIds, server: header.server, backupDate: header.backupDate, matrixImportedAt: data.importedAt || '', rows: data.rows, deletedRows: data.deletedRows || [], units: session.pack.units, buildingMap: map, priorRefs: priorRefs, programs: session.pack.programs || {}, changes: session.pack.changes || [] },
@@ -1759,7 +1812,7 @@
     var data = emLoadMatrix(session.pid);
     var refresh = refreshOf(session, data);
     var after = MatrixRefresh.previewRows(data.rows, data.deletedRows, refresh); // the rows as they will be: the units are joined to these
-    var review = plan({ units: session.pack.units, rows: after.rows, buildingMap: session.map, airStore: sget(EC_AIR_KEY + session.pid, null), fromText: fromTextOf(session.pack), server: session.pack.info._header.server });
+    var review = plan({ units: session.pack.units, rows: after.rows, buildingMap: resolveBuildingMap(session.map, session.matrixNames).map, airStore: sget(EC_AIR_KEY + session.pid, null), fromText: fromTextOf(session.pack), server: session.pack.info._header.server });
     review.refresh = refresh;
     return review;
   }
@@ -1844,6 +1897,24 @@
     return html;
   }
 
+  /** The backup buildings that are not matched to a building of the project: each with its name, its unit count, what Import does, and its units. */
+  function newBuildingsHtml(session, review) {
+    var resolved = resolveBuildingMap(session.map, session.matrixNames);
+    var unitsOf = groupBy(session.pack.units, function (unit) { return unit.building || ''; });
+    var html = '';
+    review.buildings.forEach(function (building) {
+      var choice = session.map[building.name];
+      if (!building.name || (choice !== NEW_BUILDING && choice !== '')) return;
+      var made = choice === NEW_BUILDING;
+      var name = resolved.map[building.name];
+      var action = made
+        ? (resolved.newNames.indexOf(name) >= 0 ? 'Import adds the building "' + name + '" to this project, with no meters and no area, and one row for each of its units.' : 'Import adds one row for each unit to the building "' + name + '" of this project.')
+        : 'Import adds nothing of this building. Choose "Add as new building" or a building of this project to add its units.';
+      html += para('<b data-bk-new-building>' + _escHtml(building.name) + ': ' + plural(building.unitCount, 'unit', 'units') + '.</b> ' + _escHtml(action)) + listHtml('data-bk-new-building-units', (unitsOf[building.name] || []).map(unitLabel));
+    });
+    return html;
+  }
+
   function renderReview() {
     var session = _bk.session;
     if (!session || session.stage !== 'review') return;
@@ -1860,10 +1931,11 @@
       .map(function (building) {
         var choose = building.name
           ? '<select data-bk-building="' + _escHtml(building.name) + '" aria-label="Building in this project for ' + _escHtml(building.name) + '" style="font-size:12px;padding:3px 6px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:4px;max-width:100%">' +
-            option('', 'Not in this project', !building.matrixName) +
-            session.matrixNames.map(function (name) { return option(name, name, name === building.matrixName); }).join('') +
-            '</select>'
-          : 'Not in this project';
+            option(NEW_BUILDING, 'Add as new building: ' + newBuildingName(building.name), session.map[building.name] === NEW_BUILDING) +
+            option('', 'Do not add', session.map[building.name] === '') +
+            session.matrixNames.map(function (name) { return option(name, name, session.map[building.name] === name); }).join('') +
+            '</select>' + (session.map[building.name] && session.map[building.name] !== NEW_BUILDING && session.proposal.how[building.name] === 'name' && session.map[building.name] === session.proposal.map[building.name] ? '<div data-bk-name-like style="font-size:11px;color:var(--text2);margin-top:2px">The name looks like "' + _escHtml(session.map[building.name]) + '". Check that this is the same building, or choose another.</div>' : '')
+          : 'Not added: the unit is directly under the site';
         return '<tr><td style="padding:2px 6px 2px 0">' + _escHtml(building.name || NO_BUILDING) + '</td><td style="padding:2px 6px;text-align:center">' + building.unitCount.toLocaleString() + '</td><td style="padding:2px 0">' + choose + '</td></tr>';
       })
       .join('');
@@ -1884,6 +1956,7 @@
       para('<b>Server ' + _escHtml(header.server) + '.</b> State of the server on ' + _escHtml(dateText(header.backupDate)) + ' (' + _escHtml(header.backupLocal) + '). Nothing is saved until you press Import. Import brings the Equipment Matrix up to this backup: each unit gets one row with its present name and the points of its present program. No row id changes, no value is replaced, and nothing is erased.') +
       heading('Buildings') +
       '<table style="border-collapse:collapse;color:var(--text);width:100%"><thead><tr><th style="text-align:left;padding:2px 6px 2px 0">Building in the backup</th><th style="padding:2px 6px">Units</th><th style="text-align:left;padding:2px 0">Building in this project</th></tr></thead><tbody>' + buildingRows + '</tbody></table>' +
+      newBuildingsHtml(session, review) +
       heading('Units') +
       para('<b>Matched to one row: ' + counts.matched.toLocaleString() + '.</b>') +
       para('<b>Matched to several rows: ' + plural(counts.severalUnits, 'unit', 'units') + '.</b> A name that is on more than one unit, and nothing else that is equal settles it. These are listed, not set.') +
@@ -1892,7 +1965,7 @@
       listHtml('data-bk-notinmatrix', review.notInMatrix.map(unitLabel)) +
       para('<b>In the matrix, not in the backup: ' + counts.notInBackup.toLocaleString() + '.</b> There is no proof that WebCTRL deleted these. They stay as they are.') +
       listHtml('data-bk-notinbackup', review.notInBackup.map(function (row) { return row.building + ' / ' + rowLabel(row); })) +
-      (counts.notInProject ? para('Units of backup buildings that are not in this project: ' + counts.notInProject.toLocaleString() + '.') : '') +
+      (counts.notInProject ? para('<b>Units not added: ' + counts.notInProject.toLocaleString() + '.</b> Each unit is listed with its reason. Nothing is skipped without a line here.') + listHtml('data-bk-not-added', review.notAdded.map(function (item) { return unitLabel(item.unit) + ' (' + (item.unit.building || NO_BUILDING) + '): ' + item.reason; })) : '') +
       refreshHtml(review.refresh, session.pack) +
       heading('Areas') +
       para('<b>Get an area: ' + counts.fill.toLocaleString() + '.</b> The row has no WebCTRL path. It gets the path of the backup. <b>Equal already: ' + counts.equal.toLocaleString() + '.</b> <b>Another area: ' + counts.different.toLocaleString() + '.</b> These rows keep their path.') +
@@ -1939,13 +2012,15 @@
 
   function buildRecord(review) {
     var session = _bk.session;
+    var resolved = resolveBuildingMap(session.map, session.matrixNames);
     var header = session.pack.info._header;
     return withBackup(sget(KEY_PREFIX + session.pid, null), {
       header: header,
       file: session.pack.file.name,
       now: new Date().toISOString(),
       by: _faWho(),
-      buildingMap: session.map,
+      buildingMap: resolved.map,
+      declined: resolved.declined,
       review: review,
       unitNames: session.pack.unitNames,
       pictureCounts: pictureCountsOf(session.pack),
@@ -2099,10 +2174,26 @@
     }
     var review = currentReview();
     var refreshed = refreshChangeCount(review.refresh);
+    // The buildings first: the one creator of project buildings (app/equipment-matrix.js). A name that the project holds is never created again, so a second press of Import (or a second import) adds nothing twice.
+    var resolved = resolveBuildingMap(session.map, session.matrixNames);
+    var buildingsAdded = 0;
+    var buildingsSaved = Promise.resolve();
+    if (resolved.newNames.length) {
+      var made = emCreateProjectBuildings(pid, resolved.newNames);
+      if (!made) {
+        session.message = 'The project was not found. The buildings were not added.';
+        return renderReview();
+      }
+      buildingsAdded = made.created.length;
+      buildingsSaved = made.saved;
+      resolved.newNames.forEach(function (name) { if (session.matrixNames.indexOf(name) < 0) session.matrixNames.push(name); }); // a retry after a failed save finds the building and adds no second one
+      session.buildingsAdded = (session.buildingsAdded || 0) + buildingsAdded;
+    }
     if (refreshed) {
       data.deletedRows = (data.deletedRows || []).map(function (row) { return Object.assign({}, row); }); // the stored rows are not changed before the save
       MatrixRefresh.applyInPlace(data, review.refresh);
       if (data.deletedRows) data.deletedRows = data.deletedRows.map(emStoredRowForSave);
+      emAddBuildingNames(data, review.refresh.newRows.map(function (newRow) { return newRow.building; })); // the matrix list of buildings holds each building that now has rows
     }
     var filled = fillLocations(data.rows, review);
     var changes = airChangesToSave(review, session.ticked);
@@ -2111,7 +2202,7 @@
     var record = buildRecord(review);
     var recordChanged = !(oldRecord && sameFacts(oldRecord, record));
     var date = dateText(session.pack.info._header.backupDate);
-    var chain = Promise.resolve();
+    var chain = buildingsSaved;
     if (filled || refreshed) chain = chain.then(function () { return emSaveMatrix(pid, data); });
     if (linkCount) chain = chain.then(function () { return sset(EC_AIR_KEY + pid, AirSource.withLinks(sget(EC_AIR_KEY + pid, null), changes, _faWho(), new Date().toISOString())); });
     if (recordChanged) chain = chain.then(function () { return sset(KEY_PREFIX + pid, record); });
@@ -2120,7 +2211,10 @@
         _bk.lastRecordBytes = JSON.stringify(record).length;
         btGraphDel(SENT_PREFIX + session.pack.share.manifest.sha256);
         closeDialog();
-        showToast('WebCTRL backup of ' + date + ': ' + refreshed.toLocaleString() + ' rows refreshed, ' + filled.toLocaleString() + ' areas set, ' + linkCount.toLocaleString() + ' air handler links saved, ' + review.matched.length.toLocaleString() + ' units matched. Every user can open its data now.', 'success');
+        var unitsAdded = review.refresh.lists.added.length;
+        var notAdded = review.notInProject + review.notInMatrix.length;
+        var addedText = plural(session.buildingsAdded || 0, 'building', 'buildings') + ' and ' + plural(unitsAdded, 'unit', 'units') + ' added' + (notAdded ? ', ' + plural(notAdded, 'unit', 'units') + ' not added (each is listed in the review)' : '');
+        showToast('WebCTRL backup of ' + date + ': ' + addedText + '; ' + refreshed.toLocaleString() + ' rows refreshed, ' + filled.toLocaleString() + ' areas set, ' + linkCount.toLocaleString() + ' air handler links saved, ' + review.matched.length.toLocaleString() + ' units matched. Every user can open its data now.', 'success');
         var fresh = emLoadMatrix(pid);
         if (fresh && typeof emRenderTable === 'function') emRenderTable(fresh, _emFilters);
         mountButton(pid);
@@ -2555,6 +2649,9 @@
     unitArea: unitArea,
     unitLabel: unitLabel,
     proposeBuildingMap: proposeBuildingMap,
+    resolveBuildingMap: resolveBuildingMap,
+    newBuildingName: newBuildingName,
+    NEW_BUILDING: NEW_BUILDING,
     plan: plan,
     refreshChangeCount: refreshChangeCount,
     refreshHtml: refreshHtml,

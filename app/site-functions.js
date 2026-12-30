@@ -2523,6 +2523,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.30.525', date: '2026-12-30', title: 'WebCTRL backup import adds new buildings',
+    items: [
+      { type: 'feature', text: 'WebCTRL backup import: a building of the backup that is not in the project is added with all of its units. Before, its units were left out. The review lets you match it to a building of the project, or choose "Do not add".' },
+      { type: 'feature', text: 'WebCTRL backup import: each unit that is not added is listed with the reason.' },
+    ] },
   { v: 'v2026.12.30.524', date: '2026-12-30', title: 'Equipment Matrix shows the table first',
     items: [
       { type: 'changed', text: 'Equipment Matrix: the table fills the page. The filters, views and facts are in two thin lines above it. The building list shows only in the Checklist view.' },

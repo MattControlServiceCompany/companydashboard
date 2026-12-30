@@ -264,10 +264,28 @@ async function main(srv, readerPort, work) {
   const text = await S.page.evaluate(() => document.querySelector('#bk-dialog').innerText);
   check(/test_server_one/.test(text) && /December 1, 2026/.test(text) && /2026-12-01 05:15:17 CST/.test(text), '2: the review names the server and the backup date');
   const review = await S.page.evaluate(() => ({ counts: BasBackup.reviewCounts(BasBackup._state.session.review), buildings: BasBackup._state.session.review.buildings, map: BasBackup._state.session.map }));
-  check(review.map[BACKUP_BUILDING] === BUILDING && review.map['TST Test Building 9'] === '', '2: the building map is proposed from equal unit names (' + JSON.stringify(review.map) + ')');
+  check(review.map[BACKUP_BUILDING] === BUILDING && review.map['TST Test Building 9'] === await S.page.evaluate(() => BasBackup.NEW_BUILDING), '2: the building map is proposed from equal unit names; a backup building with no match is added as a new building by default (' + JSON.stringify(review.map) + ')');
+  // Backlog af61fbbb: the default of a backup building with no match is "Add as new building": its unit gets a row in the new building, nothing is "not in this project".
+  const newDefault = { matched: 7, severalUnits: 0, notInMatrix: 0, notInBackup: 2, notInProject: 0, fill: 5, equal: 2, different: 0, airAdded: 1, airChanged: 1, airSame: 0, airTwo: 1, airNotInBuilding: 0, refreshPaired: 5, refreshRenamed: 0, refreshSplit: 0, refreshAdded: 2, refreshDeleted: 0, refreshPointsAdded: 5, refreshPointsRenamed: 0, refreshPointsMarked: 1, refreshPointsOpen: 0 };
+  check(JSON.stringify(review.counts) === JSON.stringify(newDefault), '2: the counts with the new building (' + JSON.stringify(review.counts) + ')');
+  const newLook = await S.page.evaluate(() => ({
+    selected: document.querySelector('select[data-bk-building="TST Test Building 9"]').selectedOptions[0].textContent,
+    options: [...document.querySelector('select[data-bk-building="TST Test Building 9"]').options].map((o) => o.textContent),
+    line: (document.querySelector('[data-bk-new-building]') || {}).textContent || '',
+    units: (document.querySelector('[data-bk-new-building-units]') || {}).textContent || '',
+    ann: document.querySelector('#bk-dialog').innerText.indexOf('Import adds the building "TST Test Building 9" to this project, with no meters and no area, and one row for each of its units.') >= 0,
+  }));
+  check(newLook.selected === 'Add as new building: TST Test Building 9' && newLook.options[1] === 'Do not add' && newLook.options.indexOf('Test Building 1') >= 0, '2: the choice per building: add as new (default), do not add, or a building of the project (' + JSON.stringify(newLook.options) + ')');
+  check(/^TST Test Building 9: 1 unit\./.test(newLook.line) && /Room 900 - VAV-90/.test(newLook.units) && newLook.ann, '2: the review names the new building, its unit count and its units, and says what Import does (' + newLook.line + ')');
+  // "Do not add": the unit is listed with its reason and nothing is made of it (the counts of the code before this change)
+  await S.page.selectOption('select[data-bk-building="TST Test Building 9"]', '');
+  await sleep(300);
+  const declinedText = await S.page.evaluate(() => ({ list: (document.querySelector('[data-bk-not-added]') || {}).textContent || '', count: BasBackup.reviewCounts(BasBackup._state.session.review).notInProject }));
+  check(declinedText.count === 1 && /Room 900 - VAV-90/.test(declinedText.list) && /The backup building is set to "Do not add"\./.test(declinedText.list), '2: with "Do not add" the unit is listed with its reason (' + declinedText.list + ')');
   // The refresh (backlog b1ef7486) gives a unit with no row a new row: it is matched, and the unit is not in the list "not in the matrix" any more.
   const expectCounts = { matched: 6, severalUnits: 0, notInMatrix: 0, notInBackup: 2, notInProject: 1, fill: 5, equal: 1, different: 0, airAdded: 1, airChanged: 1, airSame: 0, airTwo: 1, airNotInBuilding: 0, refreshPaired: 5, refreshRenamed: 0, refreshSplit: 0, refreshAdded: 1, refreshDeleted: 0, refreshPointsAdded: 5, refreshPointsRenamed: 0, refreshPointsMarked: 1, refreshPointsOpen: 0 };
-  check(JSON.stringify(review.counts) === JSON.stringify(expectCounts), '2: the counts (' + JSON.stringify(review.counts) + ')');
+  const declinedCounts = await S.page.evaluate(() => BasBackup.reviewCounts(BasBackup._state.session.review));
+  check(JSON.stringify(declinedCounts) === JSON.stringify(expectCounts), '2: the counts with "Do not add" for the new building (' + JSON.stringify(declinedCounts) + ')');
   check(await S.page.evaluate(() => /Room 109 - VAV-9/.test(document.querySelector('[data-bk-added]').textContent)), '2: a unit that has no row is listed as a new row of the refresh, with its area and room')
   check(await S.page.evaluate(() => /Room 103 - VAV-3/.test(document.querySelector('[data-bk-air-two]').textContent) && /AHU-1 or AHU-2/.test(document.querySelector('[data-bk-air-two]').textContent)), '2: two candidate air handlers are listed, not set');
   check(await S.page.evaluate(() => { const tick = document.querySelector('[data-bk-tick]'); return !!tick && !tick.checked; }), '2: a changed air handler is unticked by default');
@@ -462,6 +480,38 @@ async function main(srv, readerPort, work) {
   await importAgain(S);
   check(await S.page.evaluate((pid) => !!sget('en_bas_backup_' + pid, null).servers.test_server_one.share, PID), '4c: after Import the record has its pointer to the stored files');
   check((await S.page.evaluate(() => (document.getElementById('em-backup-line') || {}).textContent || '')) === '', '4c: and the line is gone');
+  console.log('[4d a backup building that is not in the project: Import adds it]');
+  const NEW_B = 'TST Test Building 9';
+  const NEW_ID = NEW_B + '||Room 900 - VAV-90';
+  await openReview(S);
+  const keptChoice = await S.page.evaluate((name) => ({ map: BasBackup._state.session.map[name], none: BasBackup.NEW_BUILDING }), NEW_B);
+  check(keptChoice.map === '', '4d: the choice "Do not add" of the first import is kept (' + JSON.stringify(keptChoice) + ')');
+  const buildingsBefore = await S.page.evaluate((pid) => ({ names: getUDBldgs(pid).map((b) => b.name), scope: projects.find((p) => String(p.id) === String(pid)).scope, customer: getCustomerBuildings(projects.find((p) => String(p.id) === String(pid)).customerId || 'cust_' + pid).length, rows: emLoadMatrix(pid).rows.length }), PID);
+  await S.page.selectOption('select[data-bk-building="' + NEW_B + '"]', await S.page.evaluate(() => BasBackup.NEW_BUILDING));
+  await sleep(300);
+  check(await S.page.evaluate(() => { const b = document.querySelector('[data-bk-import]'); return !b.disabled && b.textContent === 'Import'; }), '4d: with "Add as new building" Import is offered');
+  await S.takeWrites();
+  await S.page.click('[data-bk-import]');
+  await S.page.waitForFunction(() => !document.getElementById('bk-dialog'), null, { timeout: 60000 });
+  await sleep(900);
+  const toast = await c.toastText(S, /WebCTRL backup of .*building.* added/);
+  check(/1 building and 1 unit added/.test(toast), '4d: the message says how many buildings and units were added (' + toast + ')');
+  const added = (await S.takeWrites()).data.map((w) => String(w.k).replace(/^.*::/, '')).sort();
+  check(added.indexOf('en_eqmatrix_' + PID) >= 0 && added.indexOf('en_bas_backup_' + PID) >= 0 && added.indexOf('en_projects') >= 0 && added.every((k) => /^(en_eqmatrix_|en_bas_backup_|en_projects|en_utility)/.test(k)), '4d: Import saves the project, its utility data, the matrix and the record, and nothing else (' + added.join(', ') + ')');
+  const buildingsAfter = await S.page.evaluate(({ pid, name }) => {
+    const proj = projects.find((p) => String(p.id) === String(pid));
+    const made = getUDBldgs(pid).filter((b) => b.name === name);
+    const data = emLoadMatrix(pid);
+    return { names: getUDBldgs(pid).map((b) => b.name), scope: proj.scope, made: made.map((b) => ({ sqft: b.sqft, meters: b.meters })), customer: getCustomerBuildings(proj.customerId || 'cust_' + pid).length, rows: data.rows.length, newRow: data.rows.filter((r) => r.building === name).map((r) => [r.id, r.unitRef, r.serverName, r.program, r.bacnetLocation]), list: data.buildings, record: sget('en_bas_backup_' + pid, null).servers.test_server_one };
+  }, { pid: PID, name: NEW_B });
+  check(buildingsAfter.names.length === buildingsBefore.names.length + 1 && buildingsAfter.names.indexOf(NEW_B) >= 0 && buildingsAfter.scope.buildingIds.length === buildingsBefore.scope.buildingIds.length + 1 && buildingsAfter.customer === buildingsBefore.customer + 1, '4d: the project has one new building, in its scope (' + buildingsBefore.names.length + ' -> ' + buildingsAfter.names.length + ')');
+  check(buildingsAfter.made.length === 1 && buildingsAfter.made[0].sqft === 0 && buildingsAfter.made[0].meters.length === 0, '4d: the new building has no meters and no area (' + JSON.stringify(buildingsAfter.made) + ')');
+  check(buildingsAfter.rows === buildingsBefore.rows + 1 && JSON.stringify(buildingsAfter.newRow) === JSON.stringify([[NEW_ID, '#vav_x', 'test_server_one', 'prog_a', '/Test Site/' + NEW_B + '/Ground']]) && buildingsAfter.list.indexOf(NEW_B) >= 0, '4d: the unit has its row in the new building, with the reference, server, program and area (' + JSON.stringify(buildingsAfter.newRow) + ')');
+  check(buildingsAfter.record.buildingMap[NEW_B] === NEW_B && !buildingsAfter.record.declined && !!buildingsAfter.record.units[NEW_ID], '4d: the record keeps the building name for the next import and holds the unit (' + JSON.stringify(buildingsAfter.record.buildingMap) + ')');
+  await openReview(S);
+  const secondNew = await S.page.evaluate((name) => ({ off: document.querySelector('[data-bk-import]').disabled, text: document.querySelector('[data-bk-import]').textContent, chosen: document.querySelector('select[data-bk-building="' + name + '"]').value, notAdded: !!document.querySelector('[data-bk-not-added]') }), NEW_B);
+  check(secondNew.off && /Nothing to import/.test(secondNew.text) && secondNew.chosen === NEW_B && !secondNew.notAdded, '4d: a second import adds nothing: the building is matched by its name (' + JSON.stringify(secondNew) + ')');
+  await S.page.click('[data-bk-cancel]');
   readerUp = false; // from here on no reader runs: every view must work without it
 
   console.log('[5 the Checklist]');
@@ -480,14 +530,14 @@ async function main(srv, readerPort, work) {
   const u101air = u101 && u101[12];
   check(u101air === 'Fed by AHU-1', '5: the air handler cell shows the link of the backup (' + u101air + ')');
   const summary = await S.page.evaluate(() => [...document.querySelectorAll('#ec-summary [data-ec-line]')].map((e) => e.innerText.trim()));
-  check(summary.some((l) => /^WebCTRL backup: 6 of 9 units\. Backup of December 1, 2026, server test_server_one/.test(l)), '5: the block "What we have" says the backup date and server (' + summary.filter((l) => /backup/i.test(l)).join(' | ') + ')');
+  check(summary.some((l) => /^WebCTRL backup: 7 of 10 units\. Backup of December 1, 2026, server test_server_one/.test(l)), '5: the block "What we have" says the backup date and server (' + summary.filter((l) => /backup/i.test(l)).join(' | ') + ')');
   check(u101 && u101[9] === 'None. 3 in WebCTRL', '5: the Trends cell adds the count of WebCTRL (' + (u101 && u101[9]) + ')');
   const noPoints = await cells(S, 'AHU-1');
   check(noPoints && noPoints[9] === 'None. 0 in WebCTRL', '5: a unit with no trend point in the backup says 0 (' + (noPoints && noPoints[9]) + ')');
   const noBackup = await cells(S, 'Room 300 - VAV-30');
   check(noBackup && noBackup[9] === 'None', '5: a unit with no backup record keeps the present text (' + (noBackup && noBackup[9]) + ')');
-  check(summary.some((l) => /^Trends: .*\. WebCTRL has trend points on 3 of 9 units \(backup of December 1, 2026\)$/.test(l)), '5: the Trends line says how many units have trend points in WebCTRL (' + summary.filter((l) => /^Trends/.test(l)).join(' | ') + ')');
-  check(summary.some((l) => /^WebCTRL areas: 6 of 9 units/.test(l)), '5: "WebCTRL areas" counts the 6 filled paths');
+  check(summary.some((l) => /^Trends: .*\. WebCTRL has trend points on 3 of 10 units \(backup of December 1, 2026\)$/.test(l)), '5: the Trends line says how many units have trend points in WebCTRL (' + summary.filter((l) => /^Trends/.test(l)).join(' | ') + ')');
+  check(summary.some((l) => /^WebCTRL areas: 7 of 10 units/.test(l)), '5: "WebCTRL areas" counts the 7 filled paths (the unit of the new building has its path)');
 
   console.log('[6 the viewer]');
   const viewerWrites = await actDump(S, async () => {

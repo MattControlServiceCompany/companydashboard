@@ -276,8 +276,15 @@
   function areaParts(location) {
     return String(location || '').split('/').filter(Boolean).slice(2);
   }
+  // A name with a leading project number of the form "P26067 - " cut off (the text is kept as it is spelled). The ONE rule of this cut: the match below and the name of a building
+  // that the backup import adds ("P26067 - Developmental Service Building" -> "Developmental Service Building") both use it. A name that is only the number stays as it is.
+  function plainBuildingName(name) {
+    var text = String(name == null ? '' : name);
+    var plain = text.replace(/^\s*p\d{5}\s*-\s*/i, '').trim();
+    return plain || text.trim();
+  }
   function withoutProjectNumber(name) {
-    return norm(String(name).replace(/^\s*p\d{5}\s*-\s*/i, ''));
+    return norm(plainBuildingName(name));
   }
 
   /** The names a row or unit was known by, from the rename lines of the log: { "<name>": ["<later name>", ...] } (every name follows its lineage to the last name). */
@@ -399,7 +406,7 @@
     var mappedUnits = units.filter(function (unit) { return targetOfUnit(unit); });
     units.forEach(function (unit) {
       if (targetOfUnit(unit)) return;
-      out.lists.unmappedUnits.push({ building: unit.building || '', name: unit.name, ref: unit.ref, reason: unit.building ? 'No building of this project is chosen for the backup building "' + unit.building + '".' : 'The unit is directly under the site, with no building.' });
+      out.lists.unmappedUnits.push({ building: unit.building || '', name: unit.name, ref: unit.ref, reason: unit.building ? 'The backup building "' + unit.building + '" is not added to this project. Choose "Add as new building" or a building of this project for it.' : 'The unit is directly under the site, with no building.' });
     });
     var mappedTargets = {};
     mappedUnits.forEach(function (unit) { mappedTargets[targetOfUnit(unit)] = true; });
@@ -854,7 +861,7 @@
     return row;
   }
 
-  var api = { compute: compute, previewRows: previewRows, applyInPlace: applyInPlace, buildRowThroughImport: buildRowThroughImport, expectedPoints: expectedPoints, matchPoints: matchPoints, programChanged: programChanged, defaultRepeatedName: defaultRepeatedName };
+  var api = { plainBuildingName: plainBuildingName, compute: compute, previewRows: previewRows, applyInPlace: applyInPlace, buildRowThroughImport: buildRowThroughImport, expectedPoints: expectedPoints, matchPoints: matchPoints, programChanged: programChanged, defaultRepeatedName: defaultRepeatedName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MatrixRefresh = api;
 })(typeof window !== 'undefined' ? window : globalThis);

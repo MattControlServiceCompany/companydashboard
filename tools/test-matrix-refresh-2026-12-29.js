@@ -3,6 +3,7 @@
 // The real functions of app/equipment-matrix.js (the point list import) make the new rows, so the type of a new row comes from the type functions of the matrix.
 //   A join by the reference name   B rename (record, log, project number, one letter)   C unit with no row: new row, dash points, type   D split   E deleted in WebCTRL and back
 //   F points: added, marked, open, same name   G second import   H older backup   I two users   J buildings with no match   K no user data lost   L the pack tool (python)
+//   P a backup building that is not in the project (backlog af61fbbb): new building, second import, near name, do not add, unit with no row, the one creator of project buildings
 // NOOP=1 replaces the refresh by a refresh that changes nothing (the code before this change): every check of A to F, I and K that needs a change must fail.
 // Run: node tools/test-matrix-refresh-2026-12-29.js
 'use strict';
@@ -523,6 +524,104 @@ section('X an exhaust air box', () => {
   check(missingOf('Lab 108 - VAV-109', { 'Air Flow': '600', 'Air Flow Set Point': '600' }).indexOf('zoneTemp') >= 0, 'X2 a supply box with no zone temperature still lacks it');
   const withZone = { 'Zone Temperature': '70', 'Air Flow': '600' };
   eq(sandbox.emComputeCompliance(row('Lab 108 - VAVE-109-1', { id: '', pointsRaw: withZone, points: withZone })).naPoints.filter((one) => one.source === 'exhaustTerminal'), [], 'X3 a box with a zone temperature is no exhaust box');
+});
+
+// ---- P. units of a building that is not in the project, and units with no row in a known building (backlog af61fbbb). SYNTHETIC names only.
+section('P new buildings', () => {
+  // The real btNormalize and btMatchBuildingName of app/bas-trends.js (the text of the two functions, run in a Function).
+  const trendSource = fs.readFileSync(path.join(REPO, 'app', 'bas-trends.js'), 'utf8');
+  const grab = (name) => {
+    const start = trendSource.indexOf('function ' + name + '(');
+    let depth = 0;
+    let k = trendSource.indexOf('{', start);
+    for (; k < trendSource.length; k++) {
+      if (trendSource[k] === '{') depth++;
+      else if (trendSource[k] === '}' && --depth === 0) break;
+    }
+    return trendSource.slice(start, k + 1);
+  };
+  const matchName = new Function(grab('btNormalize') + '\n' + grab('btMatchBuildingName') + '\nreturn btMatchBuildingName;')();
+  const NEW_BACKUP = 'P99999 - Test Annex Building'; // the backup name, with a project number in front
+  const NEW_NAME = 'Test Annex Building';
+  const newUnit = (name, ref, extra) => unit(name, ref, Object.assign({ building: NEW_BACKUP, path: [SITE, NEW_BACKUP, 'Area A'] }, extra || {}));
+  const annex = [newUnit('FTU-1-01', '#ftu_1_01'), newUnit('FTU-1-02', '#ftu_1_02'), newUnit('Outside Air Conditions - TAB', '#oa_tab', { program: 'prog_oa' })];
+  const known = [row('Room 101 - VAV-1', { unitRef: '#vav_1', serverName: SERVER })];
+
+  // the name of the new building: only a leading project number goes
+  eq(BasBackup.newBuildingName(NEW_BACKUP), NEW_NAME, 'P1 a leading project number ("P99999 - ") is cut from the name of a new building');
+  eq([BasBackup.newBuildingName('TST Test Building 1'), BasBackup.newBuildingName('P123 - Short Number'), BasBackup.newBuildingName('Annex P99999 - X')], ['TST Test Building 1', 'P123 - Short Number', 'Annex P99999 - X'], 'P2 a name with no number of the form P + 5 digits in front stays as it is');
+
+  // the default of an import: a backup building with no match is added as a new building, never dropped
+  const proposed = BasBackup.proposeBuildingMap(annex.concat([unit('Room 101 - VAV-1', '#vav_1')]), known, { matchName });
+  eq(proposed.map[NEW_BACKUP], '', 'P3 no matching building: the proposal is empty');
+  eq(proposed.add[NEW_BACKUP], NEW_NAME, 'P3b the proposal names the new building that Import would add');
+
+  // P4 the new building: rows through the matrix point list import, with the unit reference, server, area, program and points
+  const resolved = BasBackup.resolveBuildingMap({ [NEW_BACKUP]: BasBackup.NEW_BUILDING, [B1]: M1 }, [M1]);
+  eq(resolved, { map: { [NEW_BACKUP]: NEW_NAME, [B1]: M1 }, newNames: [NEW_NAME], declined: [] }, 'P4 "Add as new building" becomes the name without the number, and the building is to be created once');
+  const result = run({ rows: known, units: annex, buildingMap: resolved.map, programs: { prog_vav: PROG_VAV, prog_oa: { program: 'prog_oa', points: [block('oat', 'm$baix1', 'Outside Air Temperature')], others: [] } } }, resolved.map);
+  eq(result.newRows.map((r) => r.equipName), ['FTU-1-01', 'FTU-1-02', 'Outside Air Conditions - TAB'], 'P4a each unit of the new building gets one row');
+  check(result.newRows.every((r) => r.building === NEW_NAME && r.serverName === SERVER && /^#/.test(r.unitRef) && r.bacnetLocation === '/Test Site/' + NEW_BACKUP + '/Area A'), 'P4b each row has the building, the server, the unit reference and the area of the unit');
+  check(result.newRows[0].program === 'prog_vav' && Object.keys(result.newRows[0].pointsRaw).length > 0 && result.newRows[2].program === 'prog_oa', 'P4c each row has the program and the points of its program');
+  check(typeof result.newRows[0].category === 'string' && result.newRows[0].category === result.newRows[1].category && result.newRows[0].equipType !== undefined, 'P4d the type fields are set by the point list import of the matrix (' + result.newRows.map((r) => r.category + '/' + r.equipType).join(', ') + ')');
+  eq(result.lists.added.map((x) => x.building), [NEW_NAME, NEW_NAME, NEW_NAME], 'P4e the three units are listed as added');
+  eq(result.lists.unmappedUnits.length, 0, 'P4f no unit is left without a building');
+  const after = apply(known, [], result);
+  const review = BasBackup.plan({ units: annex, rows: after.rows, buildingMap: resolved.map, airStore: null, fromText: '', server: SERVER });
+  eq([review.matched.length, review.notInProject, review.notInMatrix.length], [3, 0, 0], 'P4g after the refresh every unit of the new building is matched to its row');
+  check(known.every((r, i) => JSON.stringify(after.rows[i]) === JSON.stringify(r)), 'P4h the rows that were there are not changed');
+
+  // P5 a second import adds nothing
+  const second = run({ rows: after.rows, units: annex, buildingMap: { [NEW_BACKUP]: NEW_NAME }, priorRefs: {}, programs: { prog_vav: PROG_VAV, prog_oa: { program: 'prog_oa', points: [block('oat', 'm$baix1', 'Outside Air Temperature')], others: [] } } }, { [NEW_BACKUP]: NEW_NAME });
+  eq([second.newRows.length, second.deletedIds.length, second.lists.added.length], [0, 0, 0], 'P5 a second import of the same backup adds no row');
+  const again = BasBackup.resolveBuildingMap({ [NEW_BACKUP]: NEW_NAME }, [M1, NEW_NAME]);
+  eq(again.newNames, [], 'P5b the building is in the project now: it is not created again');
+  const retry = BasBackup.resolveBuildingMap({ [NEW_BACKUP]: BasBackup.NEW_BUILDING }, [M1, NEW_NAME.toUpperCase()]);
+  eq([retry.newNames, retry.map[NEW_BACKUP]], [[], NEW_NAME.toUpperCase()], 'P5c "Add as new" on a building of the project (any case) uses that building, spelled as the project spells it');
+
+  // P6 a near name: the building is offered as a match, never added again beside it
+  const near = BasBackup.proposeBuildingMap(annex, [], { matchName, extraNames: ['Test Annex Building East'] });
+  eq([near.map[NEW_BACKUP], near.how[NEW_BACKUP], near.add[NEW_BACKUP]], ['Test Annex Building East', 'name', undefined], 'P6 a project building whose name holds the new name (a building with no rows yet) is proposed as the match');
+  const alike = BasBackup.proposeBuildingMap(annex, known, { matchName, extraNames: [NEW_NAME] });
+  eq(alike.map[NEW_BACKUP], NEW_NAME, 'P6b a project building with the same name once the number is cut is the match: the backup building is not added twice');
+
+  // P7 "Do not add": nothing is added, every unit is listed with its reason, and the choice is kept for the next import
+  const declined = BasBackup.resolveBuildingMap({ [NEW_BACKUP]: '', [B1]: M1 }, [M1]);
+  eq([declined.map[NEW_BACKUP], declined.declined, declined.newNames], ['', [NEW_BACKUP], []], 'P7 "Do not add" gives no building and is kept as a choice');
+  const none = run({ rows: known, units: annex, buildingMap: declined.map }, declined.map);
+  eq([none.newRows.length, none.lists.unmappedUnits.length], [0, 3], 'P7b no row is made, and each of the 3 units is listed');
+  check(none.lists.unmappedUnits.every((x) => /is not added to this project/.test(x.reason)), 'P7c each listed unit has its reason');
+  const planNone = BasBackup.plan({ units: annex, rows: known, buildingMap: declined.map, airStore: null, fromText: '' });
+  eq([planNone.notInProject, planNone.notAdded.length, planNone.notAdded[0].reason], [3, 3, 'The backup building is set to "Do not add".'], 'P7d the review lists the units that are not added, each with its reason');
+  const unitUnderSite = BasBackup.plan({ units: [unit('Weather', '#weather', { building: '', path: [SITE] })], rows: known, buildingMap: { '': '' }, airStore: null, fromText: '' });
+  eq(unitUnderSite.notAdded.map((x) => x.reason), ['The unit is directly under the site, with no building.'], 'P7e a unit directly under the site is listed with its reason');
+  const rec = BasBackup.withBackup(null, { header: { server: SERVER, backupDate: DAY, backupLocal: 'x' }, file: 'x_20261228_1200_full.zip', now: '2026-12-28T00:00:00Z', buildingMap: declined.map, declined: declined.declined, review: planNone });
+  eq(rec.servers[SERVER].declined, [NEW_BACKUP], 'P7f the record holds the buildings that were not added');
+  eq(BasBackup.sameFacts(rec, BasBackup.withBackup(null, { header: { server: SERVER, backupDate: DAY, backupLocal: 'x' }, file: 'x_20261228_1200_full.zip', now: '2026-12-29T00:00:00Z', buildingMap: declined.map, declined: declined.declined, review: planNone })), true, 'P7g the same choices are the same record');
+
+  // P8 a unit with no row in a known building gets a row (the refresh), and nothing existing changes
+  const lonely = run({ rows: known, units: [unit('Room 101 - VAV-1', '#vav_1'), unit('Room 555 - VAV-55', '#vav_55')], buildingMap: MAP }, MAP);
+  eq([lonely.newRows.map((r) => r.equipName), lonely.newRows[0].building], [['Room 555 - VAV-55'], M1], 'P8 a unit with no row in a known building gets one row in that building');
+  const planLonely = BasBackup.plan({ units: [unit('Room 101 - VAV-1', '#vav_1'), unit('Room 555 - VAV-55', '#vav_55')], rows: apply(known, [], lonely).rows, buildingMap: MAP, airStore: null, fromText: '', server: SERVER });
+  eq(planLonely.notInMatrix.length, 0, 'P8b after the refresh no unit of a known building is left without a row');
+  eq(Object.keys(lonely.patches).filter((id) => id !== known[0].id).length, 0, 'P8c no other row is changed');
+
+  // P9 the one creator of project buildings (app/equipment-matrix.js) and the list of buildings of the matrix
+  const text = fs.readFileSync(path.join(REPO, 'app', 'equipment-matrix.js'), 'utf8').replace(/\r\n/g, '\n');
+  const take = (name) => new RegExp('function ' + name + '\\([\\s\\S]*?\\n\\}').exec(text)[0];
+  const store = { buildings: [{ id: 'b1', name: 'Existing Hall' }] };
+  const proj = { id: 7, customerId: 'cust_7', scope: { buildingIds: ['b1'], meterExcludeIds: [] } };
+  const saved = [];
+  const ctx = vm.createContext({ projects: [proj], sget: (k, fb) => fb, sset: (k, v) => { saved.push(k); return Promise.resolve(); }, getCustomerBuildings: () => store.buildings, addUDBldg: (cid, b) => { store.buildings.push(b); return b; }, saveUtilityData: (pid) => saved.push('utility:' + pid), Date });
+  vm.runInContext(take('emCreateProjectBuildings') + '\n' + take('emAddBuildingNames'), ctx);
+  const made = ctx.emCreateProjectBuildings(7, [NEW_NAME, 'existing hall', NEW_NAME.toUpperCase()]);
+  eq([made.created.map((b) => b.name), made.existing], [[NEW_NAME], ['existing hall', NEW_NAME.toUpperCase()]], 'P9 the creator makes a new name once; a name that the customer has (any case) is not made again');
+  const bldg = made.created[0];
+  eq([bldg.sqft, bldg.meters, proj.scope.buildingIds.length, proj.scope.buildingIds[1] === bldg.id], [0, [], 2, true], 'P9b the new building has no meters and no area and is in the scope of the project');
+  eq(saved, ['en_projects', 'utility:7'], 'P9c the project and its utility data are saved');
+  const again2 = ctx.emCreateProjectBuildings(7, [NEW_NAME]);
+  eq([again2.created.length, again2.existing], [0, [NEW_NAME]], 'P9d the second call makes nothing');
+  eq(ctx.emAddBuildingNames({ buildings: ['b', 'A'] }, ['a2', 'b', '']).buildings, ['A', 'a2', 'b'], 'P9e the list of the matrix keeps its names and gets the new ones, sorted');
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed' + (NOOP ? ' (NOOP=1: the refresh changes nothing, failures are expected)' : ''));
