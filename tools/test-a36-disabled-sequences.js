@@ -45,7 +45,7 @@ function slice(a, b) {
   };
   const sb = { A36_DET_TERMINALS: {}, _a36DisplayName: (b) => b.name, _a36DetEquipName: (n) => n, _a36DetSequenceIds: (n) => rowsByUnit[n] || [] };
   vm.createContext(sb);
-  vm.runInContext([slice('var A36_DET_DISABLED', '// _a36DetDisabledSequences('), fnSrc('_a36DetJoin'), fnSrc('_a36DetUpperFirst'), fnSrc('_a36DetSeqClasses'), fnSrc('_a36DetDisabledSequences')].join('\n'), sb);
+  vm.runInContext([slice('var A36_AIR_UNIT_CATS', 'var A36_POWER_METER_MIN_AIR'), slice('var A36_DET_DISABLED', '// _a36DetDisabledSequences('), fnSrc('_a36DetJoin'), fnSrc('_a36DetUpperFirst'), fnSrc('_a36DetSeqClasses'), fnSrc('_a36DetDisabledSequences')].join('\n'), sb);
   const groups = [
     { category: 'hwp', units: [{ name: 'Hot Water System' }] },
     { category: 'chwp', units: [{ name: 'Chilled Water System' }] },
