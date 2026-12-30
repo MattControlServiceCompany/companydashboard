@@ -9160,6 +9160,18 @@ function emBuildPointsGoneHtml(row) {
   );
 }
 
+/* The points of one unit that count toward the ASHRAE 36 score (blue in the Points panel) and all its points. */
+function emPanelPointIsScored(pointInfo) {
+  return !pointInfo.notScored && !pointInfo.isOther;
+}
+function emCountPanelPoints(row) {
+  var pointNames = emRowPointNames(row);
+  var scoredNames = pointNames.filter(function (pointName) {
+    return emPanelPointIsScored(emPointPanelInfo(pointName, row.category, row.pointsRaw && row.pointsRaw[pointName]));
+  });
+  return { total: pointNames.length, scored: scoredNames.length };
+}
+
 function emBuildAllPointsTableHtml(row) {
   var html = '';
   if (row.schema >= 2 && row.pointsRaw && Object.keys(row.pointsRaw).length > 0) {
@@ -9223,7 +9235,7 @@ function emBuildAllPointsTableHtml(row) {
       // internal camelCase key ("mixedAirTemp"). Full key still available via title tooltip.
       var _arLabel = _arInfo.label;
       // Phase 2 (2026-11-13): blue = counts toward the ASHRAE 36 score (the legend). A column that is not scored, or a named category, is grey.
-      var _arScored = !_arInfo.notScored && !_arInfo.isOther;
+      var _arScored = emPanelPointIsScored(_arInfo);
       var _arBadge = _arScored
         ? '<span style="background:var(--accent);color:#fff;border-radius:3px;padding:1px 5px;font-size:10px;' +
           'display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35;vertical-align:bottom"' +
@@ -14097,34 +14109,22 @@ function emShowAutoKeyDetail(rowId) {
   if (!row) return;
 
   var equipName = row.equipName || row.name || rowId;
-  var normPts = emGetNormalizedPoints(row);
 
-  // Count ASHRAE-mapped vs Other (auto_) points for the intro line. The full side-by-side
-  // table (blue = ASHRAE 36, "Other" = unmapped) is rendered by emBuildAllPointsTableHtml,
-  // the same combined builder used by the Sensor Coverage detail panel (561fe067).
-  var _ashraeCt = 0,
-    _otherCt = 0;
-  for (var k in normPts) {
-    if (!Object.prototype.hasOwnProperty.call(normPts, k)) continue;
-    if (k.indexOf('auto_') === 0) _otherCt++;
-    else _ashraeCt++;
-  }
+  // The intro line counts the same points, with the same blue/grey rule, as the table below it (emBuildAllPointsTableHtml).
+  var pointCounts = emCountPanelPoints(row);
 
-  // Build list HTML — ASHRAE Points shown next to Other BAS Points, expanded by default.
   var listHtml =
     '<div style="margin-bottom:16px">' +
     '<div style="font-weight:600;font-size:12px;color:var(--text2);text-transform:uppercase;' +
     'letter-spacing:0.05em;margin-bottom:8px">All Building Automation System Points</div>' +
     '<div style="font-size:11px;color:var(--text3);margin-bottom:10px">' +
     '<strong>' +
-    _ashraeCt +
-    '</strong> ASHRAE 36 point' +
-    (_ashraeCt === 1 ? '' : 's') +
-    ' (counted toward coverage) shown next to <strong>' +
-    _otherCt +
-    '</strong> Other Building Automation System point' +
-    (_otherCt === 1 ? '' : 's') +
-    ' (found on the equipment, not scored).' +
+    pointCounts.scored +
+    '</strong> of ' +
+    pointCounts.total +
+    ' points count toward the ASHRAE 36 score. The other <strong>' +
+    (pointCounts.total - pointCounts.scored) +
+    '</strong> are found on the equipment and are not scored.' +
     '</div>' +
     emBuildAllPointsTableHtml(row) +
     '</div>';

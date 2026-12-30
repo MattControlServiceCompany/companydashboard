@@ -273,6 +273,8 @@ const typeNameOf = (category) => sandbox.emFormatEquipTypeLabel({ category: cate
 [['furnace', 'Furnace'], ['fcu', 'Fan Coil Unit'], ['doas', 'Dedicated Outdoor Air System'], ['heater', 'Heater']].forEach((pair) => check(typeNameOf(pair[0]) === pair[1], pair[0] + ' = ' + typeNameOf(pair[0])));
 sandbox._escHtml = (text) => String(text);
 const panelTable = sandbox.emBuildAllPointsTableHtml({ schema: 2, category: 'ahu', equipName: 'AHU-1', pointsRaw: { 'Cooling Valve Capacity GPM': '123.0', 'Supply Air Temperature': '55.0 F' } });
+const panelCounts = sandbox.emCountPanelPoints({ schema: 2, category: 'ahu', equipName: 'AHU-1', pointsRaw: { 'Cooling Valve Capacity GPM': '123.0', 'Supply Air Temperature': '55.0 F' } });
+check(panelCounts.total === 2 && panelCounts.scored === (panelTable.match(/<span style="background:var\(--accent\);color:#fff;border-radius:3px;padding:1px 5px/g) || []).length, 'the count line of the Points panel equals the table: ' + JSON.stringify(panelCounts)); // skip-ok: no match = 0 blue names
 const categoryBadges = panelTable.split('<td').filter((cell) => /border-radius:3px;padding:1px 5px/.test(cell));
 check(categoryBadges.length === 2 && categoryBadges.every((cell) => !/ellipsis|nowrap" title/.test(cell)), 'the Points panel shows the full category');
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
