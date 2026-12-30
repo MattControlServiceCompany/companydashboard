@@ -1806,7 +1806,7 @@ function billsToUploadHtml(projList, projId, rows, folder, folderBusy, reading) 
   const note = reading
     ? '<div class="ud-upl-note">Reading ' + _escHtml(reading) + '</div>'
     : scope
-    ? '<div class="ud-upl-note">' + (scope.read === 1 ? '1 file was read.' : scope.read + ' files were read.') +
+    ? '<div class="ud-upl-note">' + (Number(scope.read) === 1 ? '1 file was read.' : (Number(scope.read) || 0) + ' files were read.') +
       (scope.since ? ' Files older than ' + _escHtml(fmtDate(scope.since)) + ' were not read. <button type="button" class="btn btn-ghost" onclick="billsFolderPick(true)"' + (folderBusy ? ' disabled' : '') + '>Check older files too</button>' : '') + '</div>'
     : '';
   if (!rows.length) return head + note + '<div>No baseline bills are missing.</div>';
@@ -1983,6 +1983,8 @@ async function billsFolderCheck(files, olderToo) {
         await renderBillsToUpload();
         rec.files[hash] = await billsFolderReadFile(cands[i], hash, rows, accounts);
         _uplCheckState.reading = '';
+        rec.scope.read = countRead();
+        await sset(key, rec); // a closed or crashed tab keeps the files already read
       }
       rec.scope.read = countRead();
       await renderBillsToUpload();
