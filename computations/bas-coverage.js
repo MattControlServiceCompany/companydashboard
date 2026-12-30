@@ -689,6 +689,7 @@
     // a part counts as mapped only when its map entry is confirmed
     var matched = parts.filter(function (p) { return p.hit && p.hit.entry.confirmed; });
     var unmatched = parts.filter(function (p) { return !(p.hit && p.hit.entry.confirmed); });
+    res.unmatchedParts = unmatched.map(function (p) { return p.orig; }); // the parts of the place with no confirmed map entry (checkStatus lists them)
     var live = matched.filter(function (p) { return !p.hit.entry.offsite; });
     var date = CD.calendarDay(row[1], ctx.tz);
     var from = minuteOfDay(row[1], ctx.tz);
@@ -789,7 +790,7 @@
     var copyDates = Object.keys(ctx.snaps || {}).filter(function (d) {
       return BD.isDate(d) && ctx.snaps[d] && ctx.snaps[d].rows;
     });
-    var out = { total: 0, covered: 0, short: 0, unknown: 0, suggest: 0, notmapped: 0, offsite: 0, nocopy: 0, nobas: 0, allday: 0, checked: 0, skipped: 0, uncheckable: 0, noCopyDay: 0, noCopyDays: [], noPlace: 0, unmappedPlaces: [], pendingPlaces: [], notmappedPlaced: 0, pendingPlaced: 0, copies: copyDates.length, copyWeekdays: [], reasons: [] };
+    var out = { total: 0, covered: 0, short: 0, unknown: 0, suggest: 0, notmapped: 0, offsite: 0, nocopy: 0, nobas: 0, allday: 0, checked: 0, skipped: 0, uncheckable: 0, noCopyDay: 0, noCopyDays: [], noPlace: 0, unmappedPlaces: [], pendingPlaces: [], notmappedPlaced: 0, pendingPlaced: 0, copies: copyDates.length, copyWeekdays: [], reasons: [], unchecked: [] };
     var seen = {};
     var pend = {};
     copyDates.forEach(function (d) {
@@ -815,6 +816,8 @@
           else out.notmappedPlaced++;
         } else out.noPlace++;
       } else out[c.status] = (out[c.status] || 0) + 1;
+      // each event that cannot be checked, with the part of its place that has no confirmed map entry (the To do card lists them)
+      if (['covered', 'short', 'allday', 'offsite'].indexOf(c.status) === -1) out.unchecked.push({ row: row, status: c.status, label: c.label, place: c.space, unmatched: c.unmatchedParts || [] });
       if (c.status === 'nocopy') {
         // only the events whose status is nocopy (no copy for their day, and no weekend base to read)
         var cd = CD.calendarDay(row[1], ctx.tz);
@@ -1011,7 +1014,61 @@
       })
       .join('. ');
   }
+  // --- how old the WebCTRL data is (one day for each source) -------------------------------------------
+  // Changes of schedules inside scheduling GROUPS are not in the audit logs (checked 2026-12-30), so a new audit log does not make the group
+  // data new. The data day is therefore kept for each source:
+  //   groups     the day of the last scheduling groups import (the Schedule Instances report) only
+  //   locations  the newest of the BAS schedule copies (the day each was imported, else the day it is for), the audit log last day, and the
+  //              scheduling groups import (the same report also holds the location rows: basSaveGroups replaces the location list)
+  // o = { snaps, tz, groupsImportedAt (ISO), auditLastDay (YYYY-MM-DD) } -> { groups, locations } ('YYYY-MM-DD', '' when the site holds none).
+  function dataDays(o) {
+    var groups = o.groupsImportedAt ? CD.calendarDay(o.groupsImportedAt, o.tz) : '';
+    var days = [groups];
+    Object.keys(o.snaps || {}).forEach(function (d) {
+      var s = BD.isDate(d) && o.snaps[d];
+      if (!s || !s.rows) return;
+      days.push(s.importedAt ? CD.calendarDay(s.importedAt, o.tz) : d);
+    });
+    if (o.auditLastDay && BD.isDate(o.auditLastDay)) days.push(o.auditLastDay);
+    return { groups: groups, locations: days.sort().pop() || '' };
+  }
+  var STALE_DAYS = 7; // WebCTRL data older than this many days is not proof for an event today
+  // day when it is more than STALE_DAYS days before today, else ''.
+  function oldDay(day, today) {
+    return day && today && CD.daysBetween(day, today) > STALE_DAYS ? day : '';
+  }
+  // True when one of the rooms of the event is run by a scheduling group.
+  function groupRun(c, ctx) {
+    return (c.keys || []).some(function (k) { return groupsFor(ctx.groups, k).length > 0; });
+  }
+  // The data day an event is judged from (ctx.dataDays = dataDays result): an event run by a group is judged from the group import (the
+  // older of the two days), any other event from the location data. '' when unknown.
+  function eventDataDay(c, ctx) {
+    var d = ctx.dataDays;
+    if (!d) return '';
+    return groupRun(c, ctx) && d.groups ? d.groups : d.locations;
+  }
+  function monthDay(ymd) {
+    return CD.dayLabel(ymd).replace(/^\w+, /, '');
+  }
   function describe(c, ctx) {
+    describeState(c, ctx);
+    // An event is judged from WebCTRL data. When that data is old, a covered event is "Covered on <day> data" (it was covered then; WebCTRL
+    // changes after that day are not in the site), and a to-do on a group copy that is old keeps its line with one neutral note (it may be
+    // done already). c.state and c.covered stay: the counts and the actions do not move.
+    var old = ctx.dataDays ? oldDay(eventDataDay(c, ctx), ctx.today) : '';
+    if (old && c.covered && (c.state === 'covered' || c.state === 'edited')) {
+      c.stale = old;
+      c.label = 'Covered on ' + monthDay(old) + ' data';
+      c.hover = 'Covered on data from ' + monthDay(old) + '. WebCTRL changes after that day are not in the site. ' + (c.hover || '');
+    } else if (old && c.state === 'todo' && groupRun(c, ctx)) {
+      c.stale = old;
+      c.oldNote = "The site's copy of this group is from " + monthDay(old) + '. Check WebCTRL first.';
+      c.hover = (c.hover || '') + ' ' + c.oldNote;
+    }
+    return c;
+  }
+  function describeState(c, ctx) {
     var space = c.space || 'This place';
     if (c.state === 'covered' && c.keys.length) {
       var key = c.keys[0];
@@ -1076,6 +1133,11 @@
   var api = {
     coverageOf: coverageOf,
     describe: describe,
+    dataDays: dataDays,
+    oldDay: oldDay,
+    eventDataDay: eventDataDay,
+    monthDay: monthDay,
+    STALE_DAYS: STALE_DAYS,
     groupFor: groupFor,
     isStartGroup: isStartGroup,
     timeRange: timeRange,

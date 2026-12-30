@@ -2523,6 +2523,13 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.30.526', date: '2026-12-30', title: 'Calendar shows how old the WebCTRL data is',
+    items: [
+      { type: 'changed', text: 'Calendar: the schedule cards and the notices show the date of the WebCTRL data they use, and name the import that brings newer data.' },
+      { type: 'changed', text: 'Calendar: the list shows today and the next 7 days, the same days as the count on the Calendar tab.' },
+      { type: 'fix', text: 'Calendar: the cards and the counts change right after an import, with no reload.' },
+      { type: 'fix', text: 'Calendar: events that cannot be checked are listed with the reason.' },
+    ] },
   { v: 'v2026.12.30.525', date: '2026-12-30', title: 'WebCTRL backup import adds new buildings',
     items: [
       { type: 'feature', text: 'WebCTRL backup import: a building of the backup that is not in the project is added with all of its units. Before, its units were left out. The review lets you match it to a building of the project, or choose "Do not add".' },

@@ -82,17 +82,18 @@ console.log('[A4] the BAS copy age and the events that cannot be checked');
   const ev = { a: game('Alpha', plus(3)), n: ['Show - Nowhere Hall', at(plus(2), 18), at(plus(2), 20), 0, ''], far: ['Show - Faraway Hall', at(plus(12), 18), at(plus(12), 20), 0, ''] };
   const old = inputOf(ev, ['Alpha'], { snaps: copyOf(['Alpha'], at(plus(-20), 0)) });
   const r = SA.dueSoon(old);
-  eq(r.copyAgeDays, 20, 'copy age is the days from the newest import to today');
+  const md = (d) => require('../computations/bas-coverage.js').monthDay(d);
+  eq(r.age.locations.ageDays, 20, 'location data age is the days from the newest import to today');
   eq(r.uncheckedCount, 1, 'one event in the next 7 days has a place that is not linked (the one 12 days out is not counted)');
-  eq(SA.dueNotes(r), ["The site's copy of the WebCTRL schedules is 20 days old. Import the schedules again to be sure.", '1 event in the next 7 days has no equipment linked, so the site cannot check it.'], 'the two sentences, with the real number');
-  const fresh = SA.dueSoon(inputOf({ a: ev.a }, ['Alpha'], { snaps: copyOf(['Alpha'], at(plus(-10), 0)) }));
-  eq([fresh.copyAgeDays, fresh.uncheckedCount, SA.dueNotes(fresh)], [10, 0, ["The site's copy of the WebCTRL schedules is 10 days old."]], 'a copy 10 days old: every notice says the age, no import advice');
-  eq(SA.dueNotes({ copyAgeDays: 14, uncheckedCount: 0, days: 7 }), ["The site's copy of the WebCTRL schedules is 14 days old."], 'exactly 14 days is not old: age only');
-  eq(SA.dueNotes({ copyAgeDays: 0, uncheckedCount: 0, days: 7 }), ["The site's copy of the WebCTRL schedules is from today."], 'imported today: "from today"');
-  eq(SA.dueNotes({ copyAgeDays: 1, uncheckedCount: 0, days: 7 }), ["The site's copy of the WebCTRL schedules is 1 day old."], 'one day: "1 day old"');
-  eq(SA.dueNotes({ copyAgeDays: null, uncheckedCount: 0, days: 7 }), ['The site has no copy of the WebCTRL schedules yet. Import the schedules to be sure.'], 'never imported: its own sentence');
-  eq(SA.dueNotes({ copyAgeDays: 15, uncheckedCount: 2, days: 7 }).length, 2, '15 days is old; 2 unlinked events: "2 events ... have no equipment linked"');
-  eq(SA.dueNotes({ copyAgeDays: null, uncheckedCount: 2, days: 7 })[1], '2 events in the next 7 days have no equipment linked, so the site cannot check them.', 'the plural sentence');
+  eq(SA.dueNotes(r), ['Schedules on locations are from ' + md(r.age.locations.day) + ' (20 days old). Import a Location Audit Log or the Schedule Instances report to be sure.', '1 event in the next 7 days has no equipment linked, so the site cannot check it.'], 'the two sentences, with the real number');
+  const fresh = SA.dueSoon(inputOf({ a: ev.a }, ['Alpha'], { snaps: copyOf(['Alpha'], at(plus(-5), 0)) }));
+  eq([fresh.age.locations.ageDays, fresh.uncheckedCount, SA.dueNotes(fresh)], [5, 0, ['Schedules on locations are from ' + md(fresh.age.locations.day) + ' (5 days old).']], 'a copy 5 days old: every notice says the age, no import advice');
+  const seven = SA.dueSoon(inputOf({ a: ev.a }, ['Alpha'], { snaps: copyOf(['Alpha'], at(plus(-7), 0)) }));
+  eq(SA.dueNotes(seven).length, 1, 'exactly 7 days is not old: age only');
+  eq(SA.dueNotes(seven)[0].indexOf('to be sure'), -1, 'exactly 7 days: no import advice');
+  eq(SA.dueNotes({ age: SA.dataAge({ snaps: copyOf(['Alpha'], at(TODAY, 0)), tz: TZ, today: TODAY }), uncheckedCount: 0, days: 7 }).length, 1, 'imported today: one sentence');
+  eq(SA.dueNotes({ age: SA.dataAge({ snaps: {}, tz: TZ, today: TODAY }), uncheckedCount: 0, days: 7 }), ['The site has no copy of the WebCTRL schedules yet. Import the schedules to be sure.'], 'never imported: its own sentence');
+  eq(SA.dueNotes({ age: SA.dataAge({ snaps: {}, tz: TZ, today: TODAY }), uncheckedCount: 2, days: 7 })[1], '2 events in the next 7 days have no equipment linked, so the site cannot check them.', 'the plural sentence');
 }
 
 console.log('[A5] syncNotifs keeps the dismissed keys while the project has no calendar data (report-engine.js, the real source)');
@@ -221,7 +222,7 @@ async function partB() {
     r = await S.page.evaluate(readPage, PID);
     eq([r.tabBadge, r.sideBadge], ['\uD83D\uDCC5 2', '\uD83D\uDCC5 2'], 'with the project open the Calendar tab and the sidebar project row show the count 2 (and the bell badge 2)');
     check(/^2 schedules to add in WebCTRL for calendar events in the next 7 days\./.test(r.sideTip), 'count hover text: "' + r.sideTip + '"');
-    check(/The site's copy of the WebCTRL schedules is (from today|\d+ days? old)\./.test(wk.detail || '') && !/Import the schedules again/.test(wk.detail || ''), 'the BAS copy is new: the notice says its age, no import advice: "' + wk.detail + '"');
+    check(/Schedules on locations are from [A-Z][a-z]{2} \d+ \((today|\d+ days? old)\)\./.test(wk.detail || '') && !/to be sure/.test(wk.detail || ''), 'the BAS copy is new: the notice says its age, no import advice: "' + wk.detail + '"');
     const writesAtLoad = (await S.takeWrites()).data.filter((w) => /en_sched_actions_|en_bas_acthist_|en_cal_|en_space_map_|en_bas_snap_/.test(w.k));
     check(writesAtLoad.length === 0, 'no calendar or action data written by the page load or the notices (' + writesAtLoad.length + ')');
 
@@ -342,27 +343,28 @@ async function partB() {
       else delete snap.events['syn-tomorrow'];
       return DB.set(k, snap);
     }, { pid: PID, on, start: chicagoIso(CD.addDays(today, 1), 18), end: chicagoIso(CD.addDays(today, 1), 21) });
+    // Each time the list of the project is worked out, its notices go to syncNotifs: those calls are counted. The refresh runs when the browser is idle, at the latest after 5 seconds.
+    await S.page.evaluate((pid) => { const real = window.syncNotifs; window.__dueRuns = 0; window.syncNotifs = function (prefix) { if (prefix === 'sact|' + pid + '|') window.__dueRuns++; return real.apply(this, arguments); }; }, PID);
+    const runsAfter = async (ask, arg) => { await S.page.evaluate(() => { window.__dueRuns = 0; }); await S.page.evaluate(ask, arg); await S.page.waitForTimeout(5500); return S.page.evaluate(() => window.__dueRuns); };
+    const remote = (key) => window.dispatchEvent(new CustomEvent('dbRemoteApplied', { detail: { keys: [key] } }));
     await setTomorrow(true);
-    await S.page.evaluate((pid) => window.dispatchEvent(new CustomEvent('dbRemoteApplied', { detail: { keys: ['en_utility_cust_' + pid] } })), PID);
-    await S.page.waitForTimeout(1500);
-    eq((await S.page.evaluate(readPage, PID)).sideBadge, '', 'another key from another person: nothing is worked out');
-    await S.page.evaluate((pid) => window.dispatchEvent(new CustomEvent('dbRemoteApplied', { detail: { keys: ['en_cal_snap_' + pid] } })), PID);
     await badgeReady();
     r = await S.page.evaluate(readPage, PID);
-    eq([r.sideBadge, r.notices.length], ['\uD83D\uDCC5 1', 1], 'the calendar copy from another person: the notice and the count come without a reload');
-    await setTomorrow(false);
-    await S.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await S.page.waitForTimeout(1500);
-    eq((await S.page.evaluate(readPage, PID)).sideBadge, '\uD83D\uDCC5 1', 'the page is looked at again on the same day: nothing is worked out');
-    await S.page.evaluate(() => {
+    eq([r.sideBadge, r.notices.length], ['\uD83D\uDCC5 1', 1], 'this page saved the calendar copy: the notice and the count come without a reload');
+    await S.page.waitForTimeout(5500);
+    eq(await runsAfter(remote, 'en_utility_cust_' + PID), 0, 'another key from another person: nothing is worked out');
+    eq(await runsAfter(remote, 'en_cal_snap_' + PID), 1, 'the calendar copy from another person: the list is worked out again, one time');
+    eq(await runsAfter(() => document.dispatchEvent(new Event('visibilitychange'))), 0, 'the page is looked at again on the same day: nothing is worked out');
+    check((await runsAfter(() => {
       const real = Date.prototype.toDateString;
       Date.prototype.toDateString = () => 'the next day';
       document.dispatchEvent(new Event('visibilitychange'));
       Date.prototype.toDateString = real;
-    });
+    })) >= 1, 'the page is looked at on a new day: the list is worked out again');
+    await setTomorrow(false);
     await S.page.waitForSelector('.spfi .sact-due-badge', { state: 'detached', timeout: 30000 });
     r = await S.page.evaluate(readPage, PID);
-    eq([r.sideBadge, r.notices.length], ['', 0], 'the page is looked at on a new day: the list is worked out again');
+    eq([r.sideBadge, r.notices.length], ['', 0], 'this page saved the calendar copy with no event: the notice and the count go away');
 
     console.log('[B7] the BAS copy is old: the sentence is in the notice and the count hover');
     await S.page.evaluate((a) => {
@@ -379,8 +381,9 @@ async function partB() {
     }, { pid: PID, start: chicagoIso(CD.addDays(today, 3), 18), end: chicagoIso(CD.addDays(today, 3), 21) });
     await S.page.evaluate((pid) => window.sactRefreshDue(pid), PID);
     r = await S.page.evaluate(readPage, PID);
-    check(r.notices.length >= 1 && r.notices.every((n) => /The site's copy of the WebCTRL schedules is 49 days old\. Import the schedules again to be sure\./.test(n.detail)), 'every notice says: the copy is 49 days old, import again');
-    check(/is 49 days old\. Import the schedules again to be sure\./.test(r.sideTip) && /is 49 days old\./.test(r.tabTip), 'the count hover says it too: "' + r.sideTip + '"');
+    const AGE_49 = /Schedules on locations are from [A-Z][a-z]{2} \d+ \(49 days old\)\. Import a Location Audit Log or the Schedule Instances report to be sure\./;
+    check(r.notices.length >= 1 && r.notices.every((n) => AGE_49.test(n.detail)), 'every notice says: the copy is 49 days old, import again');
+    check(AGE_49.test(r.sideTip) && /\(49 days old\)\./.test(r.tabTip), 'the count hover says it too: "' + r.sideTip + '"');
 
     console.log('[B8] layout');
     await S.page.evaluate(showApp);

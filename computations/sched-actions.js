@@ -567,6 +567,8 @@
       more: more,
       doThis: 'Do this: ' + base + ', add ' + doWhen + (a.needsOverride ? ', with Override priority' : '') + '.' + act,
       why: why ? 'Why: ' + why : '',
+      oldNote: (events.filter(function (e) { return e.c.oldNote; })[0] || { c: {} }).c.oldNote || '',
+      oldDay: (events.filter(function (e) { return e.c.oldNote; })[0] || { c: {} }).c.stale || '',
       count: shownDates.length,
       dates: shownDates,
       eventIds: events.map(function (e) { return e.id; }),
@@ -578,11 +580,12 @@
   //   optional  [{ id, text }] covered events whose own schedule is longer than the event
   //   later     { count, from } open to-dos dated after the period, or null
   //   status    BC.checkStatus of the period's events (counts, reasons)
+  //   coveredOld { 'YYYY-MM-DD': n } covered events judged from data older than 7 days, by that data day ; todoOld [day] one for each to-do line that uses an old group copy
   function todoView(o) {
-    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, effectCache: {} };
+    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, dataDays: o.dataDays, today: o.today, effectCache: {} };
     var pv = periodView(o);
     var stored = reconcile(o).stored.actions;
-    var out = { todo: [], done: [], covered: [], optional: [], later: null, status: pv.status };
+    var out = { todo: [], done: [], covered: [], optional: [], later: null, status: pv.status, coveredOld: {}, todoOld: [] };
     var shown = {};
     pv.needs.forEach(function (n) {
       var r = todoRow(o, n, ctx);
@@ -592,13 +595,17 @@
         r.doneBy = s.doneBy || '';
         r.doneAt = s.doneAt || '';
         out.done.push(r);
-      } else if (!n.webctrl) out.todo.push(r); // a line added in WebCTRL (audit log) is in covered, with the events
+      } else if (!n.webctrl) {
+        out.todo.push(r);
+        if (r.oldDay) out.todoOld.push(r.oldDay);
+      } // a line added in WebCTRL (audit log) is in covered, with the events
       r.eventIds.forEach(function (id) { shown[id] = 1; });
     });
     (o.rows || []).forEach(function (row) {
       if (!row || !row[1]) return;
       var c = BC.describe(BC.coverageOf(row, ctx), ctx);
       if (c.state !== 'covered' && c.state !== 'edited') return;
+      if (c.stale) out.coveredOld[c.stale] = (out.coveredOld[c.stale] || 0) + 1;
       out.covered.push({ date: c.date, from: c.fromMin, when: CD.googleWhen(row, o.tz, o.today), title: row[0], reason: c.hover });
     });
     out.covered.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.from - b.from || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0); });
@@ -638,10 +645,26 @@
 
   // Whole calendar days from day `from` to day `to` (YYYY-MM-DD, 0 when `to` is not later), counted with CD.addDays (no millisecond math;
   // the day-count gate allows only calcDays). The ONE day count of this file.
-  function daysBetween(from, to) {
-    var age = 0;
-    for (var c = from; c < to && age < 3660; age++) c = CD.addDays(c, 1);
-    return age;
+  var daysBetween = CD.daysBetween;
+
+  // How old the WebCTRL data in the site is, for each source (BC.dataDays: groups and locations). o = buildInput result.
+  // -> { groups:{ day, ageDays, stale }, locations:{ day, ageDays, stale }, stale (either), lines:[{ source:'groups'|'locations', button:'groups'|'audit', text }] }
+  // lines = the words of the To do card and the BAS changes card, one for each old source, with the one import that fixes it (the page draws the button).
+  // The ONE owner of these words and days: the age line, and dueNotes (the hover of the count and the notices) read this result.
+  function sourceAge(day, today) {
+    return { day: day, ageDays: day ? daysBetween(day, today) : null, stale: !!BC.oldDay(day, today) };
+  }
+  function ageWords(s) {
+    return 'from ' + BC.monthDay(s.day) + ' (' + (s.ageDays <= 0 ? 'today' : s.ageDays + (s.ageDays === 1 ? ' day' : ' days') + ' old') + ')';
+  }
+  function dataAge(o) {
+    var d = o.dataDays || BC.dataDays(o);
+    var groups = sourceAge(d.groups, o.today);
+    var locations = sourceAge(d.locations, o.today);
+    var lines = [];
+    if (groups.stale) lines.push({ source: 'groups', button: 'groups', text: 'Scheduling groups are ' + ageWords(groups) + '. The audit log does not show changes in groups. In WebCTRL: Reports > Schedule Instances, save as CSV, then import it here.' });
+    if (locations.stale) lines.push({ source: 'locations', button: 'audit', text: 'Schedules on locations are ' + ageWords(locations) + '. In WebCTRL: Location Audit Log, save as CSV, then import it here.' });
+    return { groups: groups, locations: locations, stale: lines.length > 0, lines: lines };
   }
 
   // Which saved copies the list is built from, in plain words, so the reader knows how old the data is.
@@ -666,8 +689,7 @@
   }
 
   // --- the notice: what is due soon ---------------------------------------------------------
-  var DUE_DAYS = 7; // an open action is "due soon" when its first date is today or at most this many days away
-  var COPY_OLD_DAYS = 14; // a saved BAS copy older than this many days is told to be imported again in every notice
+  var DUE_DAYS = CD.DEFAULT_DAYS; // (7, the default period of the Calendar tab) an open action is "due soon" when its first date is today or at most this many days away
   // The open actions that start within options.days (default 7) days, one entry for each, for its first date that is today or later.
   // o = buildInput result. Done and closed actions give nothing (reconcile decides), and so does an action added in WebCTRL (covered).
   // -> { entries:[{ id, date, daysAway, stage:'week'|'tomorrow', action, todo }], copyAgeDays, uncheckedCount, days }
@@ -699,10 +721,9 @@
     });
     entries.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1; });
     var rows = CD.listView({ events: o.events, last: null, tz: o.tz, from: o.today, to: to, q: '', changesOnly: false }).items.map(function (x) { return x.row; });
-    var imported = latestImport(o.snaps);
     return {
       entries: entries,
-      copyAgeDays: imported ? daysBetween(CD.calendarDay(imported, o.tz), o.today) : null,
+      age: dataAge(o),
       uncheckedCount: BC.checkStatus(rows, { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations }).notmapped,
       days: days,
     };
@@ -710,13 +731,13 @@
   // The plain sentences that go with a dueSoon result (every notice and the count tooltip say the same words): [] when nothing to say.
   function dueNotes(due) {
     var out = [];
-    // A notice says "Schedule this event in WebCTRL" from a copy of the schedules, so every notice says how old the copy is.
-    if (due.copyAgeDays == null) {
+    // A notice says "Schedule this event in WebCTRL" from the copies of the schedules, so every notice says how old each copy is (dataAge, the one owner).
+    var age = due.age;
+    if (!age || (!age.groups.day && !age.locations.day)) {
       out.push('The site has no copy of the WebCTRL schedules yet. Import the schedules to be sure.');
-    } else if (due.copyAgeDays <= 0) {
-      out.push("The site's copy of the WebCTRL schedules is from today.");
     } else {
-      out.push("The site's copy of the WebCTRL schedules is " + due.copyAgeDays + (due.copyAgeDays === 1 ? ' day old.' : ' days old.') + (due.copyAgeDays > COPY_OLD_DAYS ? ' Import the schedules again to be sure.' : ''));
+      if (age.groups.day) out.push('Scheduling groups are ' + ageWords(age.groups) + '.' + (age.groups.stale ? ' Import the Schedule Instances report to be sure.' : ''));
+      if (age.locations.day) out.push('Schedules on locations are ' + ageWords(age.locations) + '.' + (age.locations.stale ? ' Import a Location Audit Log or the Schedule Instances report to be sure.' : ''));
     }
     if (due.uncheckedCount) {
       out.push(due.uncheckedCount + (due.uncheckedCount === 1 ? ' event' : ' events') + ' in the next ' + due.days + ' days ' + (due.uncheckedCount === 1 ? 'has' : 'have') + ' no equipment linked, so the site cannot check ' + (due.uncheckedCount === 1 ? 'it.' : 'them.'));
@@ -965,9 +986,13 @@
     var tz = (cfg && cfg.timezone) || 'America/Chicago';
     var g = io.get('en_bas_groups_' + pid, null);
     var log = io.auditList(io.get('en_bas_auditevents_' + pid, null));
+    var today = CD.calendarDay(io.now, tz);
+    var groupsImportedAt = (g && g.importedAt) || '';
     return {
       scheduleEdits: scheduleEditsOf(log),
       auditLastDay: log.lastDay,
+      groupsImportedAt: groupsImportedAt,
+      dataDays: BC.dataDays({ snaps: snaps, tz: tz, groupsImportedAt: groupsImportedAt, auditLastDay: log.lastDay }),
       events: Object.assign({}, (snap && snap.events) || {}, io.manualRows(pid)),
       map: io.get('en_space_map_' + pid, null),
       snaps: snaps,
@@ -977,7 +1002,7 @@
         .filter(function (r) { return r.bacnetLocation && r.equipName; })
         .map(function (r) { return { location: r.bacnetLocation, name: r.equipName }; }),
       tz: tz,
-      today: CD.calendarDay(io.now, tz),
+      today: today,
       stored: io.get('en_sched_actions_' + pid, null),
       now: io.now,
       latestImport: latestImport(snaps),
@@ -1024,8 +1049,8 @@
     groupFor: groupFor,
     latestImport: latestImport,
     dueSoon: dueSoon,
+    dataAge: dataAge,
     dueNotes: dueNotes,
-    COPY_OLD_DAYS: COPY_OLD_DAYS,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SchedActions = api;
