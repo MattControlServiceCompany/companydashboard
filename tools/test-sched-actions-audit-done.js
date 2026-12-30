@@ -76,6 +76,9 @@ eq(a.length, 1, 'A1: one line');
 eq(a[0].webctrl && a[0].webctrl.text, 'Added in WebCTRL on Mon Nov 2, 2026 by Test Operator; the saved BAS schedule does not show it yet', 'A1: status words');
 eq(a[0].webctrl && a[0].webctrl.ymd, '2026-11-02', 'A1: audit date');
 eq(SA.periodNeeds(Object.assign(input(thuEvent, groupWith([]), withAdd.edits), { from: '2026-11-09', to: '2026-11-15' }))[0].webctrl.operator, 'Test Operator', 'A1: the period line carries it');
+// the headline counts and the covered list are the same events: the event added in WebCTRL is covered in both, the other one is to do
+const both = SA.todoView(Object.assign(input(Object.assign({}, wedEvent, thuEvent), groupWith([]), withAdd.edits), { from: '2026-11-09', to: '2026-11-15', rows: [wedEvent.wed, thuEvent.thu], stored: null, now: '2026-11-09T15:00:00Z' }));
+eq([both.status.checked, both.status.covered, both.covered.length, both.todo.length], [2, 1, 1, 1], 'A1: 2 checked = 1 covered + 1 to do, and the covered list has the same 1');
 // an edit that does not span the whole event is not enough
 const shortAdd = auditEdits([[us('2026-11-02', '9:15:00 AM'), 'Add schedule', block('Test Evening', 'Thu', '17:30', '19:00'), '/Test District/Test School', 'Test Operator']]);
 eq(SA.computeActions(input(thuEvent, groupWith([]), shortAdd.edits))[0].webctrl, null, 'A1b: an edit that ends at 7 PM does not span a 6-8 PM event');

@@ -259,6 +259,7 @@
         ) +
         '</details>'
       : '';
+    var age = SchedActions.dataAge(inp);
     var waste = SchedActions.wasteFindings(inp);
     var wasteHtml = waste.length
       ? '<h4>BAS schedules occupied all day with no event (' + waste.length + ')</h4>' +
@@ -272,9 +273,9 @@
       : '';
     host.innerHTML =
       '<div class="card pcal" style="margin-bottom:16px"><div class="card-hdr"><span class="card-title" title="The changes to make in WebCTRL so the schedules run for the events of the shown period. Events that are covered need nothing. After the next BAS import, a fixed line closes by itself and a Done line that is still not covered opens again. A calendar sync does not reopen a Done line unless it changed the event.">To do in WebCTRL: ' + esc(per.label) + '</span></div>' +
-      '<div style="padding:16px">' + window.pcalUi.dataAgeHtml(pid, SchedActions.dataAge(inp)) + '<div class="' + (hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(hl.text) + '</div>' +
+      '<div style="padding:16px">' + window.pcalUi.dataAgeHtml(pid, age) + '<div class="' + (hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(hl.text) + '</div>' +
       todoHtml + doneHtml + coveredHtml + optionalHtml + uncheckedHtml + laterHtml + closedHtml + wasteHtml +
-      '<div class="pcal-chg" style="margin-top:12px">' + esc(SchedActions.copyNote({ snapFetchedAt: inp.snapFetchedAt, snaps: inp.snaps, tz: inp.tz, today: inp.today, auditLastDay: inp.auditLastDay, scheduleEdits: inp.scheduleEdits })) + '</div></div></div>';
+      '<div class="pcal-chg" style="margin-top:12px">' + esc(SchedActions.ageNotes(age).concat(SchedActions.copyNote({ snapFetchedAt: inp.snapFetchedAt, snaps: inp.snaps, tz: inp.tz, today: inp.today, auditLastDay: inp.auditLastDay, scheduleEdits: inp.scheduleEdits })).join(' ')) + '</div></div></div>';
     renderDash(pid); // the Dashboard card follows the same list
   }
 

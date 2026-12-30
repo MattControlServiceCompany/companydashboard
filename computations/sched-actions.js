@@ -499,7 +499,7 @@
       needs: periodNeeds(o),
       opportunities: periodOpportunities(o),
       unknown: periodUnknown(o),
-      status: BC.checkStatus(o.rows, { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations }),
+      status: BC.checkStatus(o.rows, { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits }), // the same data as the covered list of todoView
     };
   }
 
@@ -728,6 +728,13 @@
       days: days,
     };
   }
+  // One sentence for each source with its day and age (dataAge result): [] when the site has no copy. advice = add the import that brings newer data when it is old.
+  function ageNotes(age, advice) {
+    var out = [];
+    if (age.groups.day) out.push('Scheduling groups are ' + ageWords(age.groups) + '.' + (advice && age.groups.stale ? ' Import the Schedule Instances report to be sure.' : ''));
+    if (age.locations.day) out.push('Schedules on locations are ' + ageWords(age.locations) + '.' + (advice && age.locations.stale ? ' Import a Location Audit Log or the Schedule Instances report to be sure.' : ''));
+    return out;
+  }
   // The plain sentences that go with a dueSoon result (every notice and the count tooltip say the same words): [] when nothing to say.
   function dueNotes(due) {
     var out = [];
@@ -735,10 +742,7 @@
     var age = due.age;
     if (!age || (!age.groups.day && !age.locations.day)) {
       out.push('The site has no copy of the WebCTRL schedules yet. Import the schedules to be sure.');
-    } else {
-      if (age.groups.day) out.push('Scheduling groups are ' + ageWords(age.groups) + '.' + (age.groups.stale ? ' Import the Schedule Instances report to be sure.' : ''));
-      if (age.locations.day) out.push('Schedules on locations are ' + ageWords(age.locations) + '.' + (age.locations.stale ? ' Import a Location Audit Log or the Schedule Instances report to be sure.' : ''));
-    }
+    } else out = ageNotes(age, true);
     if (due.uncheckedCount) {
       out.push(due.uncheckedCount + (due.uncheckedCount === 1 ? ' event' : ' events') + ' in the next ' + due.days + ' days ' + (due.uncheckedCount === 1 ? 'has' : 'have') + ' no equipment linked, so the site cannot check ' + (due.uncheckedCount === 1 ? 'it.' : 'them.'));
     }
@@ -1051,6 +1055,7 @@
     dueSoon: dueSoon,
     dataAge: dataAge,
     dueNotes: dueNotes,
+    ageNotes: ageNotes,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SchedActions = api;

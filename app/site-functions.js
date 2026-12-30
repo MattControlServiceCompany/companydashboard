@@ -2523,6 +2523,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.30.527', date: '2026-12-30', title: 'Calendar counts agree',
+    items: [
+      { type: 'fix', text: 'Calendar: the number of covered events in the first line is the same as in the covered list. An event whose schedule was added in WebCTRL now counts as covered in both.' },
+      { type: 'changed', text: 'Calendar: the last line of the to-do card starts with the dates of the scheduling groups and of the schedules on locations.' },
+    ] },
   { v: 'v2026.12.30.526', date: '2026-12-30', title: 'Calendar shows how old the WebCTRL data is',
     items: [
       { type: 'changed', text: 'Calendar: the schedule cards and the notices show the date of the WebCTRL data they use, and name the import that brings newer data.' },
