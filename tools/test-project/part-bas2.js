@@ -94,7 +94,7 @@ async function run(context) {
     await s9.gotoMatrix(S, PID);
     const screen = await page.evaluate(() => ({ heads: [...document.querySelectorAll('#em-table-wrap thead th')].map((th) => th.innerText.replace(/\s+/g, ' ').trim()), rows: [...document.querySelectorAll('#em-table-wrap tbody tr')].filter((tr) => tr.querySelector('td') && !tr.querySelector('td[colspan]')).map((tr) => [...tr.children].map((td) => td.innerText.replace(/\s+/g, ' ').trim())) }));
     await shot('matrix');
-    const file = await download(() => page.locator('#em-proj-wrap button:has-text("Export CSV")').click());
+    const file = await download(() => s9.menuPick(page, 'Export', 'Export CSV'));
     save('matrix.csv', file.buf);
     const rows = s10.parseCsv(file.buf.toString('utf8')).filter((line) => line.length > 1 || line[0] !== '');
     if (file.name !== 'equipment-matrix-' + pid + '.csv') problems.push('file name ' + file.name);
@@ -131,7 +131,7 @@ async function run(context) {
     const problems = [];
     await fresh();
     await s9.gotoMatrix(S, PID);
-    await page.locator('#em-export-setpoints-btn').click();
+    await s9.menuPick(page, 'Export', 'Export Setpoints & Schedules');
     await page.waitForSelector('#em-sp-export-modal');
     await shot('setpoint-export-dialog');
     const file = await download(() => page.locator('#em-sp-export-go-btn').click());

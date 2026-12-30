@@ -49,10 +49,10 @@ async function main() {
     check(rep0 === 0, 'Meetings > Reports pill lists 0 reports of this project (' + rep0 + '; all rows ' + mtgRows0 + ')');
 
     // ======================================================================= build, Save: Audit Report, Service Proposal, Utility Audit
-    const openEq = async () => { await u.openProject(pid); await P.evaluate(() => sPTab('eq-matrix', document.querySelector('#pdTabBar button[data-tab="eq-matrix"]'))); await P.waitForSelector('button:has-text("Audit Report")', { timeout: 15000 }); };
+    const openEq = async () => { await u.openProject(pid); await P.evaluate(() => sPTab('eq-matrix', document.querySelector('#pdTabBar button[data-tab="eq-matrix"]'))); await P.waitForSelector('#emReportsBtn', { timeout: 15000 }); };
     const makeA36 = async (kind) => {
       await openEq();
-      await P.click('button:has-text("' + (kind === 'audit' ? 'Audit Report' : 'Service Proposal') + '")');
+      await require('./section-s9-common.js').menuPick(P, 'Reports', kind === 'audit' ? 'Audit Report' : 'Service Proposal');
       await P.waitForSelector('#ashrae36ReportModal.open', { timeout: 10000 });
       const rr = await u.act(async () => { await P.click('#ashrae36ReportModal .modal-ftr button:has-text("Generate")'); await P.waitForSelector('#reportOverlay', { state: 'visible', timeout: 60000 }); await P.waitForTimeout(1200); });
       return rr;

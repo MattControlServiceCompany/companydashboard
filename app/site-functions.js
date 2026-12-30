@@ -1969,79 +1969,92 @@ var SITE_DATA_MENU_ITEMS = [
   { label: 'Export Buildings (CSV)', title: 'Download a CSV of every building across all projects', fn: function () { return exportAllBuildingsCSV(); } },
   { label: 'Export Meters (CSV)', title: 'Download a CSV of every meter across all projects', fn: function () { return exportAllMetersCSV(); } },
 ];
-function siteDataMenuClose(focusBtn) {
-  var m = document.getElementById('siteDataMenu');
-  if (!m) return;
-  var btn = document.getElementById('siteDataBtn');
-  m.remove();
-  document.removeEventListener('mousedown', siteDataMenuOutside, true);
-  document.removeEventListener('keydown', siteDataMenuKey, true);
-  if (btn) {
-    btn.setAttribute('aria-expanded', 'false');
-    if (focusBtn) btn.focus();
-  }
+/* The site menu: ONE owner of every small action menu (the Data menu of the sidebar, the four menus of the Equipment Matrix toolbar).
+   siteMenuToggle(btn, items): items = [{ label, title, fn, danger, separated }]. The menu id comes from the button id: siteDataBtn -> siteDataMenu.
+   One menu is open at a time. It opens under the button over the page, closes on Escape, on a click outside and on Tab, and the arrow keys, Home and End move. */
+var _siteMenuOpen = null; // { btn, menu }
+function siteMenuClose(focusBtn) {
+  if (!_siteMenuOpen) return;
+  var open = _siteMenuOpen;
+  _siteMenuOpen = null;
+  open.menu.remove();
+  document.removeEventListener('mousedown', siteMenuOutside, true);
+  document.removeEventListener('keydown', siteMenuKey, true);
+  open.btn.setAttribute('aria-expanded', 'false');
+  if (focusBtn) open.btn.focus();
 }
-function siteDataMenuOutside(e) {
-  var m = document.getElementById('siteDataMenu');
-  var btn = document.getElementById('siteDataBtn');
-  if (m && !m.contains(e.target) && !(btn && btn.contains(e.target))) siteDataMenuClose(false);
+function siteMenuOutside(e) {
+  if (_siteMenuOpen && !_siteMenuOpen.menu.contains(e.target) && !_siteMenuOpen.btn.contains(e.target)) siteMenuClose(false);
 }
-function siteDataMenuKey(e) {
-  var m = document.getElementById('siteDataMenu');
-  if (!m) return;
+function siteMenuKey(e) {
+  if (!_siteMenuOpen) return;
   if (e.key === 'Escape') {
     e.preventDefault();
     e.stopPropagation();
-    siteDataMenuClose(true);
+    siteMenuClose(true);
     return;
   }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+  if (e.key === 'Tab') {
+    siteMenuClose(false);
+    return;
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
     e.preventDefault();
-    var items = Array.prototype.slice.call(m.querySelectorAll('[role=menuitem]'));
+    var items = Array.prototype.slice.call(_siteMenuOpen.menu.querySelectorAll('[role=menuitem]'));
     var i = items.indexOf(document.activeElement);
-    i = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+    if (e.key === 'Home') i = 0;
+    else if (e.key === 'End') i = items.length - 1;
+    else i = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
     items[i].focus();
   }
 }
-function siteDataMenuToggle(btn) {
-  if (document.getElementById('siteDataMenu')) {
-    siteDataMenuClose(true);
-    return;
-  }
-  btn = btn || document.getElementById('siteDataBtn');
-  if (!btn) return;
-  if (!document.getElementById('siteDataMenuStyle')) {
+function siteMenuToggle(btn, items) {
+  if (!btn || !btn.id) return;
+  var wasThisButton = !!_siteMenuOpen && _siteMenuOpen.btn === btn;
+  siteMenuClose(wasThisButton);
+  if (wasThisButton) return;
+  if (!document.getElementById('siteMenuStyle')) {
     var st = document.createElement('style');
-    st.id = 'siteDataMenuStyle';
+    st.id = 'siteMenuStyle';
     st.textContent =
-      '#siteDataMenu{position:fixed;z-index:var(--z-modal,800);display:flex;flex-direction:column;gap:2px;padding:4px;' +
+      '.site-menu{position:fixed;z-index:var(--z-modal,800);display:flex;flex-direction:column;gap:2px;padding:4px;' +
       'background:var(--s2);border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.35);' +
-      'max-height:calc(100vh - 16px);overflow-y:auto;box-sizing:border-box}' +
-      '#siteDataMenu button{display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:6px;' +
-      'background:transparent;color:var(--text);font-family:var(--font);font-size:12px;cursor:pointer;min-height:32px}' +
-      '#siteDataMenu button:hover,#siteDataMenu button:focus{background:var(--s3);color:var(--accent);outline:none}';
+      'max-height:calc(100vh - 16px);overflow-y:auto;box-sizing:border-box;width:max-content;max-width:calc(100vw - 16px)}' +
+      '.site-menu button{display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:6px;' +
+      'background:transparent;color:var(--text);font-family:var(--font);font-size:12px;cursor:pointer;min-height:32px;white-space:nowrap}' +
+      '.site-menu button:hover,.site-menu button:focus{background:var(--s3);color:var(--accent);outline:none}' +
+      '.site-menu button.site-menu-danger{color:var(--red)}' +
+      '.site-menu button.site-menu-danger:hover,.site-menu button.site-menu-danger:focus{color:var(--red);background:var(--s3)}' +
+      '.site-menu .site-menu-line{height:1px;margin:2px 4px;background:var(--border)}';
     document.head.appendChild(st);
   }
-  btn.id = 'siteDataBtn';
   var m = document.createElement('div');
-  m.id = 'siteDataMenu';
+  m.id = btn.id.replace(/Btn$/, '') + 'Menu';
+  m.className = 'site-menu';
   m.setAttribute('role', 'menu');
-  SITE_DATA_MENU_ITEMS.forEach(function (it) {
+  items.forEach(function (it) {
+    if (it.separated) {
+      var line = document.createElement('div');
+      line.className = 'site-menu-line';
+      line.setAttribute('role', 'separator');
+      m.appendChild(line);
+    }
     var b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
+    if (it.danger) b.className = 'site-menu-danger';
     b.textContent = it.label;
-    b.title = it.title;
-    b.onclick = function () {
-      siteDataMenuClose(false);
+    b.title = it.title || '';
+    b.addEventListener('click', function () {
+      siteMenuClose(false);
       it.fn();
-    };
+    });
     m.appendChild(b);
   });
   document.body.appendChild(m);
   var r = btn.getBoundingClientRect();
-  var w = Math.min(Math.max(r.width, 160), window.innerWidth - 16); // 160 px minimum: the Data button is narrow in the sidebar icon rail
-  m.style.width = w + 'px';
+  m.style.minWidth = Math.min(Math.max(r.width, 160), window.innerWidth - 16) + 'px'; // 160 px minimum: the Data button is narrow in the sidebar icon rail
+  var w = m.offsetWidth;
   m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
   var h = m.offsetHeight;
   if (r.top - h - 4 >= 8) {
@@ -2053,9 +2066,16 @@ function siteDataMenuToggle(btn) {
   }
   btn.setAttribute('aria-haspopup', 'menu');
   btn.setAttribute('aria-expanded', 'true');
-  document.addEventListener('mousedown', siteDataMenuOutside, true);
-  document.addEventListener('keydown', siteDataMenuKey, true);
+  _siteMenuOpen = { btn: btn, menu: m };
+  document.addEventListener('mousedown', siteMenuOutside, true);
+  document.addEventListener('keydown', siteMenuKey, true);
   m.querySelector('[role=menuitem]').focus();
+}
+function siteDataMenuToggle(btn) {
+  btn = btn || document.getElementById('siteDataBtn');
+  if (!btn) return;
+  btn.id = 'siteDataBtn';
+  siteMenuToggle(btn, SITE_DATA_MENU_ITEMS);
 }
 
 /* Init saved settings on load */
@@ -2503,6 +2523,13 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.30.524', date: '2026-12-30', title: 'Equipment Matrix shows the table first',
+    items: [
+      { type: 'changed', text: 'Equipment Matrix: the table fills the page. The filters, views and facts are in two thin lines above it. The building list shows only in the Checklist view.' },
+      { type: 'changed', text: 'Equipment Matrix: the import, manage, export and report buttons are now in four menus: Import, Manage, Export and Reports. No function is removed.' },
+      { type: 'fix', text: 'Equipment Matrix: the sequence readiness of the Audit view now equals the Summary view and the Audit Report.' },
+      { type: 'fix', text: 'Bills to upload: the result of the folder check is saved after each file.' },
+    ] },
   { v: 'v2026.12.30.523', date: '2026-12-30', title: 'Bills to upload shows the file names',
     items: [
       { type: 'feature', text: 'PDF / OCR, Bills to upload: the button "Check bills folder" looks in a folder of bill files and shows the file name and page of each missing bill. When the file has no page for that meter, the list says so. No bill is saved by this check.' },

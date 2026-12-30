@@ -24,6 +24,8 @@ const { lib, seed, sleep, bare, pick, PID, PID_B, MX, COLS, EDITS, CMAPS, ZOOM_K
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
 const T0 = Date.now();
 const { st, check } = c.makeChecker();
+// the Raw View column choices open over the table from the "Columns" button of line 2 (2026-12-30)
+const openColumns = async (P) => { if (!(await P.evaluate(() => document.getElementById('em-columns-pop').open))) await P.click('#em-columns-pop > summary'); };
 const HALL_VAV1 = 'Synth Hall||VAV-1';
 const HALL_VAV2 = 'Synth Hall||VAV-2';
 
@@ -79,7 +81,7 @@ async function main(srv) {
     check(r.changed.length === 0, 'NO-EDIT SAVE: Save Edits with nothing changed leaves every stored key byte-equal (' + short(r) + ')');
     check(r.writes.every((w) => w.same === true), 'the Save Edits write (' + r.writes.length + ') stores the same value it read (' + r.writes.map((w) => w.k + ' same=' + w.same).join('; ') + ')');
     const seedCells = P.locator('#em-table-wrap tbody tr[data-em-rid] td[data-em-ek]');
-    r = await actDump(S, async () => { await seedCells.first().click(); await P.locator('#em-row-count').click(); await sleep(300); });
+    r = await actDump(S, async () => { await seedCells.first().click(); await P.locator('.em-head').click({ position: { x: 3, y: 3 } }); await sleep(300); });
     check(noWrite(r), 'a click into a cell and out again, with no typing, writes nothing (' + short(r) + ')');
     r = await actDump(S, async () => { await P.click('#em-edit-mode-btn'); await sleep(400); });
     check(noWrite(r) && (await P.evaluate(() => document.getElementById('em-edit-mode-btn').textContent)) === 'Edit', 'Lock turns edit mode off and writes nothing');
@@ -180,16 +182,16 @@ async function main(srv) {
     check(noWrite(r) && sameJson(desc, asc.slice().reverse()), 'second click: descending order is the exact reverse, no write (' + desc.slice(0, 3).join(', ') + ' ...)');
     // column groups (raw view)
     const nth0 = (await shown(S)).heads.length;
-    await P.locator('#em-raw-col-toggles label:has-text("Physical") input').uncheck();
+    await openColumns(P); await P.locator('#em-raw-col-toggles label:has-text("Physical") input').uncheck();
     await sleep(500);
     const nth1 = (await shown(S)).heads.length;
-    r = await actDump(S, async () => { await P.locator('#em-raw-col-toggles label:has-text("Physical") input').check(); await sleep(500); });
+    r = await actDump(S, async () => { await openColumns(P); await P.locator('#em-raw-col-toggles label:has-text("Physical") input').check(); await sleep(500); });
     const nth2 = (await shown(S)).heads.length;
     check(nth1 < nth0 && nth2 === nth0 && noWrite(r), 'Physical column group: off hides ' + (nth0 - nth1) + ' columns, on shows them again (' + nth0 + ' -> ' + nth1 + ' -> ' + nth2 + '), no write');
     const dynBefore = (await shown(S)).heads.length;
-    r = await actDump(S, async () => { await P.locator('#em-dyn-col-toggle').click(); await sleep(500); });
+    r = await actDump(S, async () => { await openColumns(P); await P.locator('#em-dyn-col-toggle').click(); await sleep(500); });
     check(noWrite(r) && (await shown(S)).heads.length >= dynBefore, 'Show All Point Columns: no write, columns ' + dynBefore + ' -> ' + (await shown(S)).heads.length);
-    await P.locator('#em-dyn-col-toggle').click(); await sleep(400);
+    await openColumns(P); await P.locator('#em-dyn-col-toggle').click(); await sleep(400);
     // All Points drawer: the points listed equal the stored points of that unit
     const drawerRow = 'Synth Hall||AHU-1';
     r = await actDump(S, async () => { await P.locator('[data-em-pts-toggle="' + drawerRow + '"]').first().click(); await sleep(400); });
@@ -210,7 +212,7 @@ async function main(srv) {
       await el.click();
       if (replace) { await P.keyboard.press('Control+A'); await P.keyboard.press('Delete'); }
       if (text) await P.keyboard.type(text);
-      await P.locator('#em-row-count').click();
+      await P.locator('.em-head').click({ position: { x: 3, y: 3 } });
       await sleep(350);
     };
     const NOTE = 'Needs <b>review</b> & "check"';
@@ -242,7 +244,7 @@ async function main(srv) {
     check(await cell(HALL_VAV1, 'notes').evaluate((e) => e.classList.contains('em-cell-edited')), 'RELOAD: an edited cell carries the edited mark');
     // ===================== ROW 6: + Add Row, + Column, Delete row =====================
     console.log('[row 6] Add Row, Add Column, Delete row');
-    r = await actDump(S, async () => { await P.locator('#em-add-row-btn').click(); await sleep(500); });
+    r = await actDump(S, async () => { await c.menuPick(P, 'Manage', 'Add Row'); await sleep(500); });
     const added = rowsOf(r.after, PID);
     check(c.onlyKeys(r, [MX(PID)]) && added.length === 33 && r.changed[0].paths.length === 1 && /^rows\[32\]$/.test(r.changed[0].paths[0]) && /^manual_\d+$/.test(added[32].id), 'ONE EDIT: + Add Row appends one row manual_<time> at rows[32] and nothing else (' + short(r) + ')');
     check(added[32].building === '' && added[32].equipName === '', 'the new row is blank (building and name empty)');
@@ -261,13 +263,13 @@ async function main(srv) {
     console.log('  NOTE: after Delete row, ' + orphan.length + ' edit record(s) of the deleted row stay in edits (' + orphan.join(', ') + '); a re-import that makes the same row id would show them again');
     // + Column: cancel, empty, then a name
     S.dlgAnswer = 'dismiss';
-    r = await actDump(S, async () => { await P.locator('#em-proj-wrap button:has-text("+ Column")').click(); await sleep(400); });
+    r = await actDump(S, async () => { await c.menuPick(P, 'Manage', 'Add Column'); await sleep(400); });
     check(noWrite(r), '+ Column then Cancel on the name prompt writes nothing');
     S.dlgAnswer = '   ';
-    r = await actDump(S, async () => { await P.locator('#em-proj-wrap button:has-text("+ Column")').click(); await sleep(400); });
+    r = await actDump(S, async () => { await c.menuPick(P, 'Manage', 'Add Column'); await sleep(400); });
     check(noWrite(r), '+ Column with a blank name writes nothing');
     S.dlgAnswer = 'Synth Col <i>';
-    r = await actDump(S, async () => { await P.locator('#em-proj-wrap button:has-text("+ Column")').click(); await sleep(500); });
+    r = await actDump(S, async () => { await c.menuPick(P, 'Manage', 'Add Column'); await sleep(500); });
     const cols = pick(r.after, COLS(PID));
     check(c.onlyKeys(r, [COLS(PID)]) && Array.isArray(cols) && cols.length === 1 && cols[0].label === 'Synth Col <i>' && cols[0].dataType === 'text' && /^custom_col_\d+$/.test(cols[0].key), 'ONE EDIT: + Column adds one column record to ' + COLS(PID) + ' and nothing else (' + short(r) + ')');
     S.dlgAnswer = 'accept';
@@ -284,7 +286,7 @@ async function main(srv) {
     // ===================== ROW 7: Export CSV =====================
     console.log('[row 7] Export CSV');
     r = await actDump(S, async () => {
-      const x = await c.download(S, () => P.locator('#em-proj-wrap button:has-text("Export CSV")').click());
+      const x = await c.download(S, () => c.menuPick(P, 'Export', 'Export CSV'));
       S.csv = x;
     }, 400);
     check(noWrite(r) && S.csv.name === 'equipment-matrix-' + PID + '.csv', 'Export CSV writes nothing; the file is named ' + S.csv.name);
@@ -305,7 +307,7 @@ async function main(srv) {
 
     // ===================== ROW 8: Export Setpoints & Schedules (dialog + xlsx) =====================
     console.log('[row 8] Export Setpoints & Schedules');
-    r = await actDump(S, async () => { await P.locator('#em-export-setpoints-btn').click(); await P.waitForSelector('#em-sp-export-modal'); await sleep(400); });
+    r = await actDump(S, async () => { await c.menuPick(P, 'Export', 'Export Setpoints & Schedules'); await P.waitForSelector('#em-sp-export-modal'); await sleep(400); });
     check(noWrite(r), 'opening the export dialog writes nothing');
     const opts = await P.evaluate(() => [...document.querySelectorAll('#em-sp-export-bldg option')].map((o) => o.textContent));
     check(sameJson(opts, ['All buildings', 'Synth Hall', 'Synth Annex']), 'the building list is the utility buildings that have matrix rows (' + opts.join(', ') + ')');

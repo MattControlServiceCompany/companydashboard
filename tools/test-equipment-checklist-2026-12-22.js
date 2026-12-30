@@ -174,9 +174,13 @@ async function main(srv) {
     await sleep(700);
     const total = () => S.page.evaluate(() => { const f = document.querySelector('#em-table-wrap tfoot'); return f ? f.innerText.trim().split(/\s+/)[0] + ' ' + (f.innerText.trim().split(/\s+/)[1] || '') : ''; });
     check(/^Total/.test(await total()) && !/Building total/.test(await total()), '6: the Audit View Total row says Total for the whole project (' + (await total()) + ')');
-    await click(S, 'p:Synth Hall/Area 2');
-    check(/^Building total/.test(await total()), '6: with an area chosen in the tree the Total row says Building total (' + (await total()) + ')');
-    await click(S, 'p:Synth Hall/Area 2');
+    // the tree stands in the Checklist view only: the area filter is set as the Point check jump sets it
+    const pickArea = () => S.page.evaluate(() => { emTreeUnits(emLoadMatrix(window._emActivePid).rows); emTreeSelect({ id: 'p:Synth Hall/Area 2', kind: 'area' }); });
+    await pickArea();
+    await sleep(500);
+    check(/^Building total/.test(await total()), '6: with an area chosen the Total row says Building total (' + (await total()) + ')');
+    await S.page.click('#em-tree-chip');
+    await sleep(500);
     await S.page.click('#em-checklist-btn');
     await sleep(600);
 

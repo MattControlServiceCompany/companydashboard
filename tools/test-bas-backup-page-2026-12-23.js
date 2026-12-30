@@ -124,7 +124,7 @@ const installStore = (S) => c.installFileStore(S, store);
 const signedIn = c.signedIn;
 /** Opens the review of the backup file of this computer: the window opens on the shared data when the record has it. */
 async function openReview(S) {
-  await S.page.click('#em-backup-btn');
+  await c.menuPick(S.page, 'Import', 'WebCTRL backup');
   await S.page.waitForFunction(() => { const session = BasBackup._state.session; return session && (session.stage === 'review' || (session.stage === 'shared' && (session.share || session.message))); }, null, { timeout: 30000 });
   const first = await S.page.evaluate(() => BasBackup._state.session.stage);
   if (first === 'shared') await S.page.click('[data-bk-review]');
@@ -206,9 +206,9 @@ async function secondUser(srv, data) {
   const askedBefore = S.readerRequests.length;
   await gotoMatrix(S, PID);
   await sleep(1200);
-  check(await S.page.evaluate(() => !!document.getElementById('em-backup-btn') && !document.getElementById('em-backup-line')), '11: the button "WebCTRL backup" is there, with no line about an import');
+  check(await S.page.evaluate(() => BasBackup.menuState(window._emActivePid).backup && !document.getElementById('em-backup-line')), '11: the item "WebCTRL backup" is in the Import menu, with no line about an import');
   const opened = await actDump(S, async () => {
-    await S.page.click('#em-backup-btn');
+    await c.menuPick(S.page, 'Import', 'WebCTRL backup');
     await S.page.waitForSelector('#bk-dialog [data-bk-counts]', { timeout: 30000 });
     await lookAtWindow(S, '11');
   });
@@ -241,11 +241,11 @@ async function main(srv, readerPort, work) {
   await sleep(1200);
 
   console.log('[1 the button and the line]');
-  const line = await S.page.evaluate(() => ({ btn: !!document.getElementById('em-backup-btn'), line: (document.getElementById('em-backup-line') || {}).textContent || '' }));
-  check(line.btn, '1: the button "WebCTRL backup" is on the toolbar (the reader lists a backup)');
+  const line = await S.page.evaluate(() => ({ btn: BasBackup.menuState(window._emActivePid).backup, line: (document.getElementById('em-backup-line') || {}).textContent || '' }));
+  check(line.btn, '1: the item "WebCTRL backup" is in the Import menu (the reader lists a backup)');
   check(line.line === 'WebCTRL backup of December 1, 2026 found, not imported yet', '1: the line says so (' + line.line + ')');
   const open = await actDump(S, async () => {
-    await S.page.click('#em-backup-btn');
+    await c.menuPick(S.page, 'Import', 'WebCTRL backup');
     await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review', null, { timeout: 30000 });
     await sleep(500);
   });
@@ -371,7 +371,7 @@ async function main(srv, readerPort, work) {
 
   {
     // A refreshed row on the page (backlog b1ef7486): the drawer "All Points" of a row with a point that left the program, and of the new row; the look when SHOTS is set.
-    await S.page.locator('#em-proj-wrap button').filter({ hasText: 'Raw View' }).filter({ visible: true }).first().click();
+    await S.page.click('#em-raw-btn');
     await sleep(800);
     const drawerOf = async (id) => {
       await S.page.evaluate((rowId) => emTogglePointDrawer(rowId), id); // the function that the point-count cell calls
@@ -404,7 +404,7 @@ async function main(srv, readerPort, work) {
     check(!!old && !/Old Setpoint/.test(old.allText.replace(old.goneText, '')), '3b: that point is not in the default list');
     check(!!fresh && /\u2014/.test(fresh.damper || '') && !fresh.goneSummary, '3b: the new row shows a dash for each point and has no "not in the present program" line (' + (fresh && fresh.damper) + ')');
     await S.page.setViewportSize({ width: 1920, height: 1080 });
-    await S.page.locator('#em-proj-wrap button').filter({ hasText: 'Audit View' }).filter({ visible: true }).first().click();
+    await S.page.click('#em-audit-btn');
     await sleep(500);
   }
 
@@ -568,7 +568,7 @@ async function main(srv, readerPort, work) {
 
   console.log('[7c compare the settings]');
   const compareOpen = await actDump(S, async () => {
-    await S.page.click('#em-backup-btn');
+    await c.menuPick(S.page, 'Import', 'WebCTRL backup');
     await S.page.waitForSelector('#bk-dialog [data-bk-compare]', { timeout: 30000 });
     await S.page.click('[data-bk-compare]');
     await S.page.waitForSelector('#bk-compare [data-bk-compare-row]', { timeout: 30000 });
@@ -599,7 +599,8 @@ async function main(srv, readerPort, work) {
   await S.page.click('[data-bk-cancel]');
 
   console.log('[8 the tree and the layout]');
-  await S.page.click('#em-audit-btn');
+  await S.page.setViewportSize({ width: 1920, height: 1080 });
+  await S.page.click('#em-checklist-btn');
   await sleep(900);
   const treeRow = (id) => '#em-tree [data-id="' + id + '"]';
   if ((await S.page.getAttribute(treeRow('p:' + BUILDING), 'aria-expanded')) !== 'true') await S.page.click(treeRow('p:' + BUILDING) + ' [data-act=toggle]');

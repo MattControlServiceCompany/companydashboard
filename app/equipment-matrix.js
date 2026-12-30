@@ -516,6 +516,8 @@ function emSyncViewModeControls() {
   var sequenceBtn = document.getElementById('em-sequence-btn');
   var countsBtn = document.getElementById('em-counts-btn');
   var checklistBtn = document.getElementById('em-checklist-btn');
+  var columnsPop = document.getElementById('em-columns-pop');
+  if (columnsPop) columnsPop.style.display = _emViewMode === 'raw' ? '' : 'none'; // the column choices belong to the Raw View only
 
   // Helper: set active accent style on a button
   function setActive(btn) {
@@ -5017,7 +5019,32 @@ function emInjectMatrixCSS() {
   var style = document.createElement('style');
   style.id = 'em-matrix-styles';
   style.textContent = [
-    '@media (max-height: 760px), (max-width: 900px) { #em-stats-bar, #em-scope-note { display: none !important; } }',
+    // The head of the page (Matt 2026-12-30): line 1 = filters, views, Edit, the four menus, zoom; line 2 = the facts, the Point check button, the legend.
+    // It is as thin as it can be: the scrollable table takes all the rest of the window.
+    '.em-head { flex-shrink: 0; border-bottom: 1px solid var(--border); background: var(--s1); position: relative; }',
+    '.em-line1 { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; padding: 2px 12px; }',
+    '.em-line1 .em-ctl { height: 24px; box-sizing: border-box; font-size: 11px; }',
+    '.em-line1 select.em-ctl, .em-line1 input.em-ctl { padding: 2px 6px; background: var(--s2); border: 1px solid var(--border); color: var(--text); border-radius: 4px; }',
+    '.em-line1 .btn.em-ctl { padding: 0 9px; line-height: 1; }',
+    '.em-viewgroup { display: inline-flex; align-items: center; }',
+    '.em-viewgroup .btn { border-radius: 0; margin-left: -1px; }',
+    '.em-viewgroup .btn:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }',
+    '.em-viewgroup .btn:last-child { border-radius: 0 4px 4px 0; }',
+    '.em-line1-right { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }',
+    '.em-zoom { display: inline-flex; align-items: center; gap: 2px; }',
+    '.em-zoom button { height: 24px; width: 24px; font-size: 13px; line-height: 1; background: var(--s2); border: 1px solid var(--border); color: var(--text2); border-radius: 4px; cursor: pointer; padding: 0; }',
+    '.em-line2 { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; padding: 1px 12px; font-size: 11px; line-height: 18px; color: var(--text2); border-top: 1px solid var(--border); position: relative; }',
+    '#em-stats-bar { display: contents; }', // the facts and the buttons of line 2 are items of one wrapping line
+    '.em-fact { white-space: nowrap; color: var(--text3); }',
+    '.em-fact b { font-weight: 700; color: var(--text); }',
+    '.em-pop > summary { list-style: none; cursor: pointer; font-size: 11px; line-height: 16px; padding: 0 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--s2); color: var(--text2); font-weight: 600; white-space: nowrap; }',
+    '.em-pop > summary::-webkit-details-marker { display: none; }',
+    '.em-pop > summary::after { content: " \\25BE"; }',
+    '.em-pop[open] > summary { border-color: var(--accent); color: var(--text); }',
+    '.em-pop.em-pop-warn > summary { border-color: var(--warn); }',
+    '@media (min-width: 1700px) { .em-legend-pop { display: none; } }',
+    '@media (max-width: 1699px) { .em-legend-inline { display: none !important; } }',
+    '.em-pop-body { position: absolute; left: 0; right: 0; top: 100%; z-index: var(--z-dropdown, 50); max-height: min(60vh, 520px); overflow: auto; padding: 8px 12px; background: var(--s1); border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(0,0,0,.35); font-size: 11px; line-height: 1.4; color: var(--text2); }',
     '.em-table-wrap { overflow: scroll; scrollbar-gutter: stable both-edges; isolation: isolate; }',
     '.em-table-wrap::-webkit-scrollbar { height: 14px; width: 14px; }',
     '.em-table-wrap::-webkit-scrollbar-thumb { background: var(--s4); border-radius: 7px; border: 3px solid var(--s2); }',
@@ -5219,59 +5246,15 @@ function emRenderMatrix(container, data, pid) {
   _emZoomLevel = savedZoom >= 50 && savedZoom <= 150 ? savedZoom : 100;
   emInjectMatrixCSS();
 
-  var projName = '';
-  if (typeof projects !== 'undefined') {
-    var proj = projects.find(function (p) {
-      return String(p.id) === String(pid);
-    });
-    if (proj) projName = proj.name;
-  }
+  // The head (two thin lines, see emRenderToolbar) is drawn once; the facts of line 2 are filled by the view (emUpdateStatsPillsFor...).
+  // Nothing above the table scrolls and nothing above it grows: the table takes all the rest of the window.
+  var toolbarHtml = emRenderToolbar(data, pid);
 
-  var stats = emCalcSummaryStats(data.rows || []);
-  var _initPts = emPointTotal(data.rows || []);
-  var statsHtml =
-    '<div id="em-stats-bar" style="display:flex;gap:16px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--border);background:var(--s1);flex-shrink:0">' +
-    emStatPill('Buildings', stats.buildings) +
-    emStatPill('Equipment', stats.total) +
-    emStatPill('Air Handling Unit / Rooftop Unit', stats.ahu) +
-    emStatPill('Variable Air Volume / Fan Powered Box', stats.vav) +
-    emStatPill('Plants', stats.plants) +
-    (stats.lighting ? emStatPill('Lighting', stats.lighting) : '') +
-    (stats.other ? emStatPill('Other', stats.other) : '') +
-    emStatPill('Has Data', stats.live) +
-    (_initPts.total ? emStatPill('Building Automation System Points', _initPts.total.toLocaleString(), _initPts.title) : '') +
-    '</div>';
-
-  var projBadge = projName
-    ? '<span style="font-size:11px;color:var(--text3);margin-left:10px;font-weight:400">' + projName + '</span>'
-    : '';
-
-  var toolbarHtml = emRenderToolbar(data, pid, projBadge);
-
-  // Scope note (equipment-matrix count consistency, 2026-07-31): explains why
-  // this page's equipment count differs from the Audit Report's count without
-  // requiring the reader to ask. Equipment Matrix counts every imported control
-  // program (a BAS point group); the Audit Report narrows that to only heating
-  // and cooling equipment ASHRAE 36 applies to. Plain text, no box/card, dense
-  // single line, 11px (above the 10pt floor).
-  var scopeNoteHtml =
-    '<div id="em-scope-note" style="padding:4px 20px;font-size:11px;line-height:1.4;color:var(--text3);border-bottom:1px solid var(--border);flex-shrink:0">' +
-    'Includes every imported control program (lighting, fire, plumbing, and more), not just heating and cooling equipment; see the Audit Report for the ASHRAE 36 scoped count.' +
-    '</div>';
-
-  // Nothing above the table scrolls. On a small window (short or narrow) the statistics bar and
-  // the scope note are hidden by CSS (see emInjectMatrixCSS) so the toolbar stays visible and the
-  // table keeps usable height.
   container.innerHTML =
     '<div style="display:flex;flex-direction:column;flex:1;min-height:0">' +
-    (window.RoomLocator ? window.RoomLocator.boxHtml() : '') +
-    statsHtml +
-    scopeNoteHtml +
-    '<div style="flex-shrink:0;border-bottom:1px solid var(--border)">' +
     toolbarHtml +
-    '</div>' +
     '<div id="em-upload-inline" style="display:none;flex-shrink:0;border-bottom:1px solid var(--border);padding:16px 20px"></div>' +
-    // The tree (backlog 789041bb) stands left of the table and of the Find a room results; both keep their own scroll.
+    // The tree (backlog 789041bb) stands left of the table in the Checklist view only; it keeps its own scroll.
     '<div style="display:flex;flex:1;min-height:0">' +
     '<div id="em-tree" hidden style="flex:0 0 320px;width:320px;min-width:0;margin:8px 0 8px 16px"></div>' +
     '<div style="display:flex;flex-direction:column;flex:1;min-width:0;min-height:0">' +
@@ -5280,30 +5263,33 @@ function emRenderMatrix(container, data, pid) {
     '</div></div>' +
     '</div>';
 
-  // 2026-09-23: wire the 3 toolbar buttons that need pid (Clear All Data, Export
-  // Setpoints & Schedules, + Add Row) via addEventListener instead of an onclick
-  // string with pid interpolated into it — no values interpolated into onclick.
-  var _emClearAllBtn = document.getElementById('em-clear-all-btn');
-  if (_emClearAllBtn)
-    _emClearAllBtn.addEventListener('click', function () {
-      emClearAllData(pid);
+  // The four menus (Import, Manage, Export, Reports) use the one site menu (siteMenuToggle, app/site-functions.js). The pid stays in the closures:
+  // no value is put into an onclick string.
+  Object.keys(EM_MENU_KEYS).forEach(function (menuKey) {
+    var menuBtn = document.getElementById(EM_MENU_KEYS[menuKey]);
+    if (!menuBtn) return; // skip-ok: the Reports menu has no button while the project has no rows
+    menuBtn.addEventListener('click', function () {
+      siteMenuToggle(menuBtn, emToolbarMenuItems(menuKey, pid));
     });
-  var _emExportSpBtn = document.getElementById('em-export-setpoints-btn');
-  if (_emExportSpBtn)
-    _emExportSpBtn.addEventListener('click', function () {
-      emOpenSetpointExportDialog(pid);
+    menuBtn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' && menuBtn.getAttribute('aria-expanded') !== 'true') {
+        e.preventDefault();
+        siteMenuToggle(menuBtn, emToolbarMenuItems(menuKey, pid));
+      }
     });
-  var _emAddRowBtn = document.getElementById('em-add-row-btn');
-  if (_emAddRowBtn)
-    _emAddRowBtn.addEventListener('click', function () {
-      emAddManualRow(pid);
+  });
+  var _emDeleteAllBtn = document.getElementById('em-delete-all-btn');
+  if (_emDeleteAllBtn)
+    _emDeleteAllBtn.addEventListener('click', function () {
+      emDeleteAllRows(pid);
+    });
+  var _emTreeChip = document.getElementById('em-tree-chip');
+  if (_emTreeChip)
+    _emTreeChip.addEventListener('click', function () {
+      _emFilters.tree = null;
+      emRenderTable(emLoadMatrix(window._emActivePid), _emFilters);
     });
   if (typeof BasBackup !== 'undefined') BasBackup.mountButton(pid);
-  var _emSchedLink = document.getElementById('em-schedules-link');
-  if (_emSchedLink)
-    _emSchedLink.addEventListener('click', function () {
-      sPTab('district', document.querySelector('.pdt[data-tab="district"]'));
-    });
 
   if (_emKeepView) {
     // The toolbar was drawn from the defaults: put the kept view and edit mode on its buttons.
@@ -5322,17 +5308,11 @@ function emRenderMatrix(container, data, pid) {
   emApplyZoom();
 }
 
-function emStatPill(label, val, title) {
+// One fact of line 2 of the page head: "2,624 programs". The title holds the full name and the explanation (the words stay reachable on hover).
+function emStatPill(label, val, title, color) {
   if (typeof val === 'number') val = val.toLocaleString();
   return (
-    '<div' + (title ? ' title="' + _escHtml(title) + '"' : '') + ' style="display:flex;flex-direction:column;align-items:center;min-width:64px">' +
-    '<div style="font-size:18px;font-weight:700;color:var(--text);line-height:1">' +
-    val +
-    '</div>' +
-    '<div style="font-size:10px;color:var(--text3);margin-top:2px;text-transform:uppercase;letter-spacing:0.04em">' +
-    label +
-    '</div>' +
-    '</div>'
+    '<span class="em-fact"' + (title ? ' title="' + _escHtml(title) + '"' : '') + '><b' + (color ? ' style="color:' + color + '"' : '') + '>' + val + '</b> ' + label + '</span>'
   );
 }
 
@@ -5357,38 +5337,26 @@ function emStatPillCompact(label, val, title) {
   );
 }
 
-/* ── emRawStatsCollapsed persistence ─────────────────────────────────────────
-   Whether the Raw View equipment-breakdown grid is collapsed to a one-line
-   summary. Persisted like en_em_zoom (DB.get/set, lazy-loaded once). Default
-   false (expanded but compact) so every number stays reachable without an
-   extra click unless the user chooses to collapse it. */
-var _emRawStatsCollapsed = null;
-function emGetRawStatsCollapsed() {
-  if (_emRawStatsCollapsed === null) {
-    _emRawStatsCollapsed = DB.get('en_em_rawStatsCollapsed', false) === true;
-  }
-  return _emRawStatsCollapsed;
-}
-function emToggleRawStatsCollapse() {
-  _emRawStatsCollapsed = !emGetRawStatsCollapsed();
-  DB.set('en_em_rawStatsCollapsed', _emRawStatsCollapsed);
-  var grid = document.getElementById('em-raw-stats-grid');
-  var arrow = document.getElementById('em-raw-stats-arrow');
-  if (grid) grid.style.display = _emRawStatsCollapsed ? 'none' : 'flex';
-  if (arrow) arrow.textContent = _emRawStatsCollapsed ? '▸' : '▾';
-}
+/* The words of the scope note (Equipment Matrix and Audit Report counts, 2026-07-31): the Equipment Matrix counts every imported control program (a BAS point
+   group); the Audit Report narrows that to the heating and cooling equipment ASHRAE 36 applies to. They are the hover text of the "programs" fact (Matt 2026-12-30). */
+var EM_SCOPE_NOTE =
+  'Includes every imported control program (lighting, fire, plumbing, and more), not just heating and cooling equipment; see the Audit Report for the ASHRAE 36 scoped count.';
 
-/* ── emResetStatsBarLayout ───────────────────────────────────────────────────
-   Restores #em-stats-bar to its default single-row flex layout. Needed
-   because emUpdateStatsPillsForRaw switches the bar to a stacked block
-   layout (toggle line + wrapped grid); Audit View must undo that when the
-   user switches back, or the bar would stay in block mode. */
-function emResetStatsBarLayout(bar) {
-  bar.style.display = 'flex';
-  bar.style.flexDirection = 'row';
-  bar.style.gap = '16px';
-  bar.style.flexWrap = 'wrap';
-  bar.style.padding = '12px 20px';
+/* The "points" fact of line 2. The sentence of the view about point types (written by the view into the hidden #em-row-count) is part of its hover text. */
+function emPointsFact(pt, subProgramNote) {
+  var sentenceEl = document.getElementById('em-row-count');
+  var sentence = sentenceEl && sentenceEl.textContent ? sentenceEl.textContent + '. ' : '';
+  return emStatPill('points', pt.total.toLocaleString(), 'Building Automation System points. ' + sentence + (subProgramNote ? subProgramNote + ' ' : '') + pt.title);
+}
+/* Why the points of two views can differ (Matt 2026-12-30): Audit and Summary count the points of the sub programs (emIsPhantomRow: VFD Integration, Supply Duct, Return Duct)
+   although the equipment count leaves those programs out; the Checklist view leaves their points out too. Raw View counts both. Returns '' when there is no difference. */
+var EM_SUB_PROGRAMS = 'sub programs (VFD Integration, Supply Duct, Return Duct)';
+function emSubProgramNote(pointsWith, pointsWithout, counted) {
+  var diff = pointsWith - pointsWithout;
+  if (diff <= 0) return '';
+  return counted
+    ? 'The points include ' + diff.toLocaleString() + ' points of ' + EM_SUB_PROGRAMS + ', which the equipment count leaves out.'
+    : 'The points leave out ' + diff.toLocaleString() + ' points of ' + EM_SUB_PROGRAMS + ', which the Audit and Summary views count.';
 }
 
 function emCalcSummaryStats(rows) {
@@ -5526,7 +5494,7 @@ function emShowUploadPanel(btn, mode, pid) {
   document.body.appendChild(backdrop);
 
   emRenderUploadPanel(panel, resolvedPid, true);
-  btn.textContent = 'Cancel';
+  if (btn) btn.textContent = 'Cancel';
 }
 
 function emCloseUploadModal(btn, resolvedMode) {
@@ -5594,7 +5562,70 @@ function emRefreshBldgFilterOptions() {
   sel.value = selectedValue;
 }
 
-function emRenderToolbar(data, pid, projBadge) {
+/* The four menus of the page head (Matt 2026-12-30). Each button opens the one site menu (siteMenuToggle). The ids below are the button ids; the menu id is the
+   button id with "Menu" in place of "Btn" (emImportMenu ...). Every item calls the handler that the old button of the toolbar called. */
+var EM_MENU_KEYS = { import: 'emImportBtn', manage: 'emManageBtn', export: 'emExportBtn', reports: 'emReportsBtn' };
+function emToolbarMenuItems(menuKey, pid) {
+  var data = emLoadMatrix(pid) || {};
+  var hasRows = !!(data.rows && data.rows.length > 0);
+  var hasBuildings = !!(data.buildings && data.buildings.length > 0);
+  var backup = typeof BasBackup !== 'undefined' ? BasBackup.menuState(pid) : { backup: false };
+  var deletedCount = data.deletedRows ? data.deletedRows.length : 0;
+  var items = [];
+  if (menuKey === 'import') {
+    if (backup.backup)
+      items.push({
+        label: 'WebCTRL backup',
+        title: 'The data of the WebCTRL backup of this server: settings, operator changes, trend points, pictures, schedules and alarms.',
+        fn: function () { BasBackup.open(pid); },
+      });
+    items.push({
+      label: 'Import CSVs',
+      title: 'Add equipment from WebCTRL CSV exports. Existing equipment is kept and duplicates are skipped.',
+      fn: function () { emShowUploadPanel(null, 'merge', pid); },
+    });
+    if (hasRows)
+      items.push({
+        label: 'Re-Import CSVs',
+        title: 'Import newer WebCTRL CSV exports. Existing equipment is kept and duplicates are skipped; nothing is removed.',
+        fn: function () { emShowUploadPanel(null, 'reimport', pid); },
+      });
+    items.push({
+      label: 'Schedules: import on Calendar',
+      title: 'WebCTRL schedules are imported once, on the Calendar tab, under BAS schedules.',
+      fn: function () { sPTab('district', document.querySelector('.pdt[data-tab="district"]')); },
+    });
+    items.push({ label: 'Copy From Project', fn: function () { emCopyFromProject(pid); } });
+  } else if (menuKey === 'manage') {
+    items.push({ label: 'Add Row', fn: function () { emAddManualRow(pid); } });
+    items.push({ label: 'Add Column', fn: function () { emAddCustomCol(pid); } });
+    if (hasRows) items.push({ label: 'Manage Mappings', fn: function () { emOpenManageMappings(pid); } });
+    if (hasBuildings) items.push({ label: 'Create Buildings', fn: function () { emOpenCreateBldgsModal(pid); } });
+    if (deletedCount)
+      items.push({
+        label: 'Deleted in WebCTRL (' + deletedCount + ')',
+        title: 'Rows of units that WebCTRL deleted. They are not counted as equipment.',
+        fn: function () { BasBackup.openDeleted(pid); },
+      });
+    items.push({
+      label: 'Clear All Data',
+      title: 'Remove every equipment row, edit, custom column and point mapping for this project. Asks you to confirm first.',
+      danger: true,
+      separated: true,
+      fn: function () { emClearAllData(pid); },
+    });
+  } else if (menuKey === 'export') {
+    items.push({ label: 'Export CSV', fn: function () { emHandleExportCSV(); } });
+    items.push({ label: 'Export Setpoints & Schedules', fn: function () { emOpenSetpointExportDialog(pid); } });
+  } else if (menuKey === 'reports') {
+    items.push({ label: 'Audit Report', fn: function () { openASHRAE36ReportModal(pid, 'audit'); } });
+    items.push({ label: 'Service Proposal', fn: function () { openASHRAE36ReportModal(pid, 'proposal'); } });
+    items.push({ label: 'Energy Services Agreement', fn: function () { openAgreementReportModal(pid); } });
+  }
+  return items;
+}
+
+function emRenderToolbar(data, pid) {
   var buildings = (data.buildings || []).slice().sort(function (a, b) {
     return (a || '').toLowerCase() < (b || '').toLowerCase() ? -1 : 1;
   });
@@ -5652,141 +5683,92 @@ function emRenderToolbar(data, pid, projBadge) {
   }
   var colToggleStyle =
     'display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;padding:2px 6px;border-radius:3px;border:1px solid var(--border);background:var(--s2);user-select:none';
-  var colToggles =
-    '<div id="em-col-toggles" style="display:flex;align-items:center;gap:6px;padding:4px 16px 6px;flex-wrap:wrap;border-top:1px solid var(--border)">' +
-    // Raw-view-only toggles (hidden in audit mode)
-    '<span id="em-raw-col-toggles" style="display:none;align-items:center;gap:6px">' +
-    '<label style="' +
-    colToggleStyle +
-    '"><input type="checkbox" checked onchange="emToggleColGroup(\'physical\',this.checked)" style="margin:0"> Physical</label>' +
-    '<label style="' +
-    colToggleStyle +
-    '"><input type="checkbox" checked onchange="emToggleColGroup(\'lifecycle\',this.checked)" style="margin:0"> Lifecycle</label>' +
-    '<label style="' +
-    colToggleStyle +
-    '"><input type="checkbox" checked onchange="emToggleColGroup(\'maintenance\',this.checked)" style="margin:0"> Maintenance</label>' +
-    '<label style="' +
-    colToggleStyle +
-    '"><input type="checkbox" checked onchange="emToggleColGroup(\'locDetail\',this.checked)" style="margin:0"> Location</label>' +
-    '<label style="' +
-    colToggleStyle +
-    '"><input type="checkbox" checked onchange="emToggleColGroup(\'controls\',this.checked)" style="margin:0"> Controls</label>' +
-    '<label style="' +
-    colToggleStyle +
-    '"><input type="checkbox" onchange="emToggleColGroup(\'asset\',this.checked)" style="margin:0"> Asset Details</label>' +
+  // Raw View column choices: open over the table from the "Columns" button of line 2 (Raw View only, see emSyncViewModeControls).
+  var columnsPop =
+    '<details class="em-pop" id="em-columns-pop" style="display:none;margin-left:auto"><summary>Columns</summary><div class="em-pop-body" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">' +
+    '<span id="em-raw-col-toggles" style="display:none;align-items:center;gap:6px;flex-wrap:wrap">' +
+    '<label style="' + colToggleStyle + '"><input type="checkbox" checked onchange="emToggleColGroup(\'physical\',this.checked)" style="margin:0"> Physical</label>' +
+    '<label style="' + colToggleStyle + '"><input type="checkbox" checked onchange="emToggleColGroup(\'lifecycle\',this.checked)" style="margin:0"> Lifecycle</label>' +
+    '<label style="' + colToggleStyle + '"><input type="checkbox" checked onchange="emToggleColGroup(\'maintenance\',this.checked)" style="margin:0"> Maintenance</label>' +
+    '<label style="' + colToggleStyle + '"><input type="checkbox" checked onchange="emToggleColGroup(\'locDetail\',this.checked)" style="margin:0"> Location</label>' +
+    '<label style="' + colToggleStyle + '"><input type="checkbox" checked onchange="emToggleColGroup(\'controls\',this.checked)" style="margin:0"> Controls</label>' +
+    '<label style="' + colToggleStyle + '"><input type="checkbox" onchange="emToggleColGroup(\'asset\',this.checked)" style="margin:0"> Asset Details</label>' +
     '</span>' +
     // Raw-mode dynamic point column controls
     '<span id="em-dyn-col-controls" style="display:none;margin-left:8px;border-left:1px solid var(--border);padding-left:8px;align-items:center;gap:4px">' +
-    '<span id="em-dyn-col-info" style="font-size:10px;color:var(--text3)"></span>' +
+    '<span id="em-dyn-col-info" style="font-size:11px;color:var(--text3)"></span>' +
     '<button id="em-dyn-col-toggle" onclick="emToggleAllDynCols()" ' +
-    'style="font-size:10px;padding:2px 8px;background:var(--s3);border:1px solid var(--border);color:var(--text2);border-radius:3px;cursor:pointer;height:20px;line-height:1">' +
+    'style="font-size:11px;padding:2px 8px;background:var(--s3);border:1px solid var(--border);color:var(--text2);border-radius:3px;cursor:pointer;height:22px;line-height:1">' +
     'Show All Point Columns' +
     '</button>' +
     '</span>' +
-    // Audit-view legend bar — color-only cells; legend explains each color
-    '<span id="em-audit-col-info" style="display:inline-flex;align-items:center;gap:6px;font-size:10px;color:var(--text3)">' +
-    '<span style="font-size:10px;color:var(--text3);margin-right:2px">Legend:</span>' +
-    '<span title="Green = point matched in Building Automation System data (automatic name match). Shows snapshot value when available." style="padding:1px 10px;border-radius:3px;background:rgba(39,174,96,0.15);color:#27ae60;font-weight:600">&nbsp;</span>' +
-    '<span style="font-size:10px;color:var(--text3)">Matched</span>' +
-    '<span title="Amber = point likely present but name is non-standard (lower-confidence match). Hover cell for point name." style="padding:1px 10px;border-radius:3px;background:rgba(230,126,34,0.15);color:#e67e22;font-weight:600">&nbsp;</span>' +
-    '<span style="font-size:10px;color:var(--text3)">Likely match</span>' +
-    '<span title="Red = required ASHRAE 36 point not found in Building Automation System data." style="padding:1px 10px;border-radius:3px;background:rgba(192,57,43,0.15);color:#c0392b;font-weight:600">&nbsp;</span>' +
-    '<span style="font-size:10px;color:var(--text3)">Not found (required)</span>' +
-    '<span title="Hover an N/A cell to see the reason" style="padding:1px 6px;border-radius:3px;background:rgba(128,128,128,0.08);color:var(--text3)">N/A</span>' +
-    '<span style="font-size:10px;color:var(--text3)">not needed for this unit (hover for why)</span>' +
-    '<span title="Optional point — not present in Building Automation System data" style="padding:1px 6px;border-radius:3px;background:rgba(128,128,128,0.05);color:var(--text3)">--</span>' +
-    '<span style="font-size:10px;color:var(--text3)">optional, not present</span>' +
-    '</span>' +
-    '</div>';
+    '</div></details>';
+  // Audit-view legend: color-only cells; the legend explains each color (the right end of line 2)
+  var legendItems =
+        '<span title="Green = point matched in Building Automation System data (automatic name match). Shows snapshot value when available." style="padding:0 10px;border-radius:3px;background:rgba(39,174,96,0.15);color:#27ae60;font-weight:600">&nbsp;</span>' +
+    '<span>Matched</span>' +
+    '<span title="Amber = point likely present but name is non-standard (lower-confidence match). Hover cell for point name." style="padding:0 10px;border-radius:3px;background:rgba(230,126,34,0.15);color:#e67e22;font-weight:600">&nbsp;</span>' +
+    '<span>Likely match</span>' +
+    '<span title="Red = required ASHRAE 36 point not found in Building Automation System data." style="padding:0 10px;border-radius:3px;background:rgba(192,57,43,0.15);color:#c0392b;font-weight:600">&nbsp;</span>' +
+    '<span>Not found (required)</span>' +
+    '<span title="Hover an N/A cell to see the reason" style="padding:0 6px;border-radius:3px;background:rgba(128,128,128,0.08);color:var(--text3)">N/A</span>' +
+    '<span title="Hover an N/A cell to see the reason">not needed for this unit (hover for why)</span>' +
+    '<span title="Optional point — not present in Building Automation System data" style="padding:0 6px;border-radius:3px;background:rgba(128,128,128,0.05);color:var(--text3)">--</span>' +
+    '<span>optional, not present</span>';
+  // Wide window: the legend stands inline at the right end of line 2. Narrower window: a "Legend" button opens the same words over the table (the line stays one row).
+  var legend =
+    '<span id="em-audit-col-info" style="display:inline-flex;align-items:center;font-size:11px;color:var(--text3);margin-left:auto">' +
+    '<span class="em-legend-inline" style="display:inline-flex;align-items:center;gap:6px"><span style="margin-right:2px">Legend:</span>' + legendItems + '</span>' +
+    '<details class="em-pop em-legend-pop"><summary>Legend</summary><div class="em-pop-body" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">' + legendItems + '</div></details>' +
+    '</span>';
+  var inactiveViewStyle = 'background:var(--s2);color:var(--text2);border-color:var(--border)';
+  var menuButton = function (key, label) {
+    return '<button id="' + EM_MENU_KEYS[key] + '" class="btn btn-ghost btn-sm em-ctl" type="button" aria-haspopup="menu" aria-expanded="false">' + label + ' &#9662;</button>';
+  };
   return (
-    '<div style="display:flex;flex-direction:column">' +
-    '<div style="display:flex;align-items:center;gap:8px;padding:8px 16px;flex-wrap:wrap">' +
-    '<button id="em-tree-toggle" class="btn btn-ghost btn-sm" type="button" onclick="emTreeToggle()" style="height:28px;font-size:11px">Hide tree</button>' +
-    '<select data-ch-filter id="em-filter-bldg" onchange="emApplyFilters()" style="font-size:11px;padding:4px 8px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:4px;height:28px">' +
+    '<div class="em-head">' +
+    '<div class="em-line1" id="em-toolbar">' +
+    '<button id="em-tree-toggle" class="btn btn-ghost btn-sm em-ctl" type="button" onclick="emTreeToggle()" style="display:none">Hide tree</button>' +
+    '<select data-ch-filter id="em-filter-bldg" class="em-ctl" aria-label="Building" onchange="emApplyFilters()" style="width:190px">' +
     bldgOpts +
     '</select>' +
-    '<select data-ch-filter id="em-filter-type" onchange="emApplyFilters()" style="font-size:11px;padding:4px 8px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:4px;height:28px">' +
+    '<select data-ch-filter id="em-filter-type" class="em-ctl" aria-label="Equipment type" onchange="emApplyFilters()" style="width:120px">' +
     typeOpts +
     '</select>' +
-    '<input data-ch-filter id="em-filter-search" type="text" placeholder="Search..." oninput="emDebouncedSearch()" style="font-size:11px;padding:4px 8px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:4px;height:28px;width:140px">' +
-    // Stable control placement (ui-standards.md): the text slot always starts the second row and has the width of the longest
-    // text (the Audit View points text), so View, Edit, Save Edits and Clear All Data sit in the same place in every view.
-    '<div style="flex-basis:100%;height:0"></div>' +
-    '<span id="em-row-count" style="font-size:11px;color:var(--text3);margin-left:4px;min-width:700px"></span>' +
-    '<div style="flex:1"></div>' +
-    (projBadge || '') +
-    '<span style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">' +
-    '<span style="font-size:11px;color:var(--text3)">View:</span>' +
-    '<button id="em-audit-btn" class="btn btn-sm" onclick="emSetAuditView()" style="height:28px;font-size:11px;background:var(--accent);color:#fff;border-color:transparent">Audit View</button>' +
-    '<button id="em-raw-btn" class="btn btn-ghost btn-sm" onclick="emSetRawView()" style="height:28px;font-size:11px">Raw View</button>' +
-    '<button id="em-checklist-btn" class="btn btn-ghost btn-sm" onclick="emSetChecklistView()" title="One row for every unit: what pictures, set points, trends and sequences we have, and what is still to get" style="height:28px;font-size:11px;background:var(--s2);color:var(--text2);border-color:var(--border)">Checklist</button>' +
-    '<button id="em-summary-btn" class="btn btn-ghost btn-sm" onclick="emSetSummaryView()" title="Aggregated stats grouped by building and equipment type" style="height:28px;font-size:11px;background:var(--s2);color:var(--text2);border-color:var(--border)">Summary</button>' +
-    '<button id="em-counts-btn" class="btn btn-ghost btn-sm" onclick="emSetCountsView()" title="How many of each type of equipment there are, with motor speed, carbon dioxide and humidity sensors, and estimated motor size" style="height:28px;font-size:11px;background:var(--s2);color:var(--text2);border-color:var(--border)">Counts</button>' +
-    '<button id="em-sequence-btn" class="btn btn-ghost btn-sm" onclick="emSetSequenceView()" title="Generate a Sequence of Operations document for selected equipment" style="height:28px;font-size:11px;background:var(--s2);color:var(--text2);border-color:var(--border)">Sequence</button>' +
+    '<input data-ch-filter id="em-filter-search" class="em-ctl" type="text" placeholder="Search..." aria-label="Search the table" oninput="emDebouncedSearch()" style="width:110px">' +
+    (window.RoomLocator ? window.RoomLocator.boxHtml() : '') +
+    '<button id="em-tree-chip" class="btn btn-ghost btn-sm em-ctl" type="button" title="Show all rows again" style="display:none"></button>' +
+    '<span class="em-viewgroup" role="group" aria-label="View">' +
+    '<button id="em-audit-btn" class="btn btn-sm em-ctl" onclick="emSetAuditView()" style="background:var(--accent);color:#fff;border-color:transparent">Audit</button>' +
+    '<button id="em-raw-btn" class="btn btn-ghost btn-sm em-ctl" onclick="emSetRawView()">Raw</button>' +
+    '<button id="em-checklist-btn" class="btn btn-ghost btn-sm em-ctl" onclick="emSetChecklistView()" title="One row for every unit: what pictures, set points, trends and sequences we have, and what is still to get" style="' + inactiveViewStyle + '">Checklist</button>' +
+    '<button id="em-summary-btn" class="btn btn-ghost btn-sm em-ctl" onclick="emSetSummaryView()" title="Aggregated stats grouped by building and equipment type" style="' + inactiveViewStyle + '">Summary</button>' +
+    '<button id="em-counts-btn" class="btn btn-ghost btn-sm em-ctl" onclick="emSetCountsView()" title="How many of each type of equipment there are, with motor speed, carbon dioxide and humidity sensors, and estimated motor size" style="' + inactiveViewStyle + '">Counts</button>' +
+    '<button id="em-sequence-btn" class="btn btn-ghost btn-sm em-ctl" onclick="emSetSequenceView()" title="Generate a Sequence of Operations document for selected equipment" style="' + inactiveViewStyle + '">Sequence</button>' +
     '</span>' +
-    '<button id="em-edit-mode-btn" class="btn btn-ghost btn-sm" onclick="emToggleEditMode(this)" style="height:28px;font-size:11px">Edit</button>' +
-    '<button class="btn btn-ghost btn-sm" onclick="emHandleSaveEdits()" style="height:28px;font-size:11px">Save Edits</button>' +
-    '<button id="em-delete-all-btn" class="btn btn-ghost btn-sm" onclick="emDeleteAllRows(\'' +
-    pid +
-    '\')" style="height:28px;font-size:11px;display:none;background:#fee2e2;border-color:#fca5a5;color:#b91c1c">Delete All</button>' +
-    // Escaping (2026-09-23): id="..." here so wiring is attached via addEventListener
-    // (see emRenderMatrix, right after this toolbar HTML is inserted) instead of
-    // interpolating pid into an onclick string — removes 3 injection points.
-    '<button class="btn btn-ghost btn-sm" onclick="emHandleExportCSV()" style="height:28px;font-size:11px">Export CSV</button>' +
-    '<button id="em-export-setpoints-btn" class="btn btn-ghost btn-sm" style="height:28px;font-size:11px">Export Setpoints &amp; Schedules</button>' +
-    // Escaping (2026-09-23, item 5ar): id="..." here so wiring is attached via addEventListener
-    // (see emRenderMatrix) instead of interpolating pid into an onclick string.
-    '<button id="em-schedules-link" class="btn btn-ghost btn-sm" style="height:28px;font-size:11px" title="WebCTRL schedules are imported once, on the Calendar tab, under BAS schedules.">Schedules: import on Calendar</button>' +
-    '<button id="em-add-row-btn" class="btn btn-ghost btn-sm" style="height:28px;font-size:11px">+ Add Row</button>' +
-    '<button class="btn btn-ghost btn-sm" onclick="emAddCustomCol(\'' +
-    pid +
-    '\')" style="height:28px;font-size:11px">+ Column</button>' +
-    '<button class="btn btn-ghost btn-sm" onclick="emShowUploadPanel(this,\'merge\',\'' +
-    pid +
-    '\')" title="Add equipment from WebCTRL CSV exports. Existing equipment is kept and duplicates are skipped." style="height:28px;font-size:11px">Import CSVs</button>' +
-    (data.rows && data.rows.length > 0
-      ? '<button class="btn btn-ghost btn-sm" onclick="emShowUploadPanel(this,\'reimport\',\'' +
-        pid +
-        '\')" title="Import newer WebCTRL CSV exports. Existing equipment is kept and duplicates are skipped; nothing is removed." style="height:28px;font-size:11px">Re-Import CSVs</button>'
-      : '') +
-    '<span id="em-backup-slot" style="display:inline-flex;align-items:center"></span>' + // the button "WebCTRL backup" and its line (app/bas-backup.js)
-    (data.rows && data.rows.length > 0
-      ? '<button class="btn btn-ghost btn-sm" onclick="emOpenManageMappings(\'' +
-        pid +
-        '\')" style="height:28px;font-size:11px">Manage Mappings</button>'
-      : '') +
-    '<button class="btn btn-sm" onclick="emCopyFromProject(\'' +
-    pid +
-    '\')" style="height:28px;font-size:11px">Copy From Project</button>' +
-    '<span style="width:1px;height:20px;background:var(--border);display:inline-block;margin:0 4px;vertical-align:middle"></span>' +
-    (data.buildings && data.buildings.length > 0
-      ? '<button class="btn btn-ghost btn-sm" onclick="emOpenCreateBldgsModal(\'' +
-        pid +
-        '\')" style="height:28px;font-size:11px">+ Create Buildings</button>'
-      : '') +
-    (data.rows && data.rows.length > 0
-      ? '<button class="btn btn-sm" onclick="openASHRAE36ReportModal(\'' +
-        pid +
-        '\',\'audit\')" style="height:28px;font-size:11px;background:var(--rpt-blue,#1e40af);color:#fff;border-color:transparent">Audit Report</button>' +
-        '<button class="btn btn-sm" onclick="openASHRAE36ReportModal(\'' +
-        pid +
-        '\',\'proposal\')" style="height:28px;font-size:11px;background:#7c3aed;color:#fff;border-color:transparent">Service Proposal</button>' +
-        '<button class="btn btn-sm btn-em" onclick="openAgreementReportModal(\'' +
-        pid +
-        '\')" style="height:28px;font-size:11px">Energy Services Agreement</button>'
-      : '') +
-    '<span style="width:1px;height:20px;background:var(--border);display:inline-block;margin:0 4px;vertical-align:middle"></span>' +
-    '<button id="em-clear-all-btn" class="btn btn-ghost btn-sm" title="Remove every equipment row, edit, custom column and point mapping for this project. Asks you to confirm first." style="height:28px;font-size:11px;color:var(--red);border-color:var(--red)">Clear All Data</button>' +
-    '<span style="width:1px;height:20px;background:var(--border);display:inline-block;margin:0 4px;vertical-align:middle"></span>' +
-    '<div style="display:inline-flex;align-items:center;gap:2px">' +
-    '<button onclick="emSetZoom(-10)" style="height:28px;width:24px;font-size:13px;line-height:1;background:var(--s2);border:1px solid var(--border);color:var(--text2);border-radius:4px;cursor:pointer;padding:0" title="Zoom out">−</button>' +
-    '<span id="em-zoom-label" style="font-size:11px;color:var(--text2);min-width:38px;text-align:center;user-select:none">' +
-    _emZoomLevel +
-    '%</span>' +
-    '<button onclick="emSetZoom(10)" style="height:28px;width:24px;font-size:13px;line-height:1;background:var(--s2);border:1px solid var(--border);color:var(--text2);border-radius:4px;cursor:pointer;padding:0" title="Zoom in">+</button>' +
+    '<button id="em-edit-mode-btn" class="btn btn-ghost btn-sm em-ctl" onclick="emToggleEditMode(this)">Edit</button>' +
+    '<button class="btn btn-ghost btn-sm em-ctl" onclick="emHandleSaveEdits()">Save Edits</button>' +
+    '<button id="em-delete-all-btn" class="btn btn-ghost btn-sm em-ctl" style="display:none;background:#fee2e2;border-color:#fca5a5;color:#b91c1c">Delete All</button>' +
+    '<span class="em-line1-right">' +
+    menuButton('import', 'Import') +
+    menuButton('manage', 'Manage') +
+    menuButton('export', 'Export') +
+    (data.rows && data.rows.length > 0 ? menuButton('reports', 'Reports') : '') +
+    '<span class="em-zoom">' +
+    '<button onclick="emSetZoom(-10)" title="Zoom out">−</button>' +
+    '<span id="em-zoom-label" style="font-size:11px;color:var(--text2);min-width:38px;text-align:center;user-select:none">' + _emZoomLevel + '%</span>' +
+    '<button onclick="emSetZoom(10)" title="Zoom in">+</button>' +
+    '</span>' +
+    '</span>' +
     '</div>' +
+    '<div class="em-line2" id="em-line2">' +
+    '<div id="em-stats-bar"></div>' +
+    // Hidden holder of the sentence about point types that each view writes; it is the hover text of the "points" fact (emPointsFact).
+    '<span id="em-row-count" hidden></span>' +
+    '<span id="em-backup-slot" style="display:inline-flex;align-items:center"></span>' +
+    legend +
+    columnsPop +
     '</div>' +
-    colToggles +
     '</div>'
   );
 }
@@ -6546,6 +6528,8 @@ function emAuditCompliance(r, pid, maps, flags) {
   var rowFlags = flags || emLoadEquipConfigFlags(pid, r.id);
   if (!_emCompMemo || String(pid) !== String(_emCompMemoPid)) return emComputeCompliance(r, rowFlags, maps);
   var m = _emCompMemo[r.id];
+  // The memo is keyed by row id, but two row objects can share one id (the audit score works on a consolidated copy of a plant row): another object gets its own result, never the one of the first object.
+  if (m && m.row !== r) return emComputeCompliance(r, rowFlags, maps);
   if (!m) {
     var flagsSig = JSON.stringify(rowFlags);
     var kept = _emAuditCompKeep.byRow.get(r);
@@ -6556,7 +6540,7 @@ function emAuditCompliance(r, pid, maps, flags) {
       comp = emComputeCompliance(r, rowFlags, maps);
       _emAuditCompKeep.byRow.set(r, { flagsSig: flagsSig, c: comp });
     }
-    m = _emCompMemo[r.id] = { c: comp, s: null };
+    m = _emCompMemo[r.id] = { c: comp, s: null, row: r };
   }
   return m.c;
 }
@@ -6622,19 +6606,14 @@ function emAuditScorePills(filters) {
     var none = pct === null || pct === undefined;
     var color = pct >= 75 ? 'var(--green)' : pct >= 50 ? 'var(--warn)' : '#c0392b';
     if (none) color = 'var(--text3)'; // no sequence applies
-    return (
-      '<div title="' + title + '" style="display:flex;flex-direction:column;align-items:center;min-width:64px">' +
-      '<div style="font-size:' + (none ? '14' : '18') + 'px;font-weight:700;color:' + color + ';line-height:' + (none ? '18px' : '1') + '">' + (none ? 'None apply' : pct + '%') + '</div>' +
-      '<div style="font-size:10px;color:var(--text3);margin-top:2px;text-transform:uppercase;letter-spacing:0.04em">' + label + '</div>' +
-      '</div>'
-    );
+    return emStatPill(label, none ? 'None apply' : pct + '%', title, color);
   };
   return (
-    pillDef(p.pointPct, 'Sensor Coverage %', emScoreTitle('pointPct', filters)) +
-    pillDef(p.seqPct, 'Sequence Readiness %', emScoreTitle('seqPct', filters)) +
-    pillDef(p.composite, 'Overall Score %', emScoreTitle('composite', filters)) +
+    pillDef(p.pointPct, 'sensor coverage', emScoreTitle('pointPct', filters)) +
+    pillDef(p.seqPct, 'sequence readiness', emScoreTitle('seqPct', filters)) +
+    pillDef(p.composite, 'overall score', emScoreTitle('composite', filters)) +
     emStatPill(
-      'Units Scored',
+      'units scored',
       p.equipCount,
       'Equipment units the scores cover: the scored count of the Audit Report for the buildings in view. The Programs Imported count can be larger (lighting, meters and other programs the audit does not score).'
     )
@@ -6703,29 +6682,36 @@ function emPointCheckSummaryHtml(rows) {
     })
     .join('');
   // 2026-12-08: the same review the report dialog shows (a36PointCheckReview owns what needs review); the count is for the whole project.
-  // The check takes about two seconds on a large project: the line says "checking" and is filled when the page is on screen.
+  // The check takes about two seconds on a large project: the button says "checking" and is filled when the page is on screen.
+  // 2026-12-30: a small button on line 2 (the short text "N items need review"); the full text and the lists open over the table.
   var pcPid = typeof window !== 'undefined' ? window._emActivePid : '';
   var pcCan = !!pcPid && typeof a36PointCheckForProject === 'function' && typeof a36PointCheckReview === 'function';
   if (pcCan) {
     setTimeout(function () {
       var sumEl = document.getElementById('em-pc-text');
+      var fullEl = document.getElementById('em-pc-full');
       var listEl = document.getElementById('em-pc-list');
       if (!sumEl || window._emActivePid !== pcPid) return;
       var checks = a36PointCheckForProject(pcPid);
       var rev = checks ? a36PointCheckReview(checks) : null;
-      sumEl.textContent = rev ? rev.text + ' ' : '';
+      sumEl.textContent = rev ? rev.text.replace(/:.*$/, '').replace(/\.$/, '') : 'could not run';
+      if (fullEl) fullEl.textContent = rev ? rev.text : '';
+      var pop = document.getElementById('em-point-check');
+      if (pop && rev && rev.open.length) pop.classList.add('em-pop-warn');
       if (listEl && rev) listEl.innerHTML = '<div style="padding:4px 0"><b>Review before the report</b> (the audit uses the points):</div>' + a36PointCheckListHtml(pcPid, rev);
     }, 60);
   }
   return (
-    '<details id="em-point-check" style="flex-basis:100%;font-size:11px;color:var(--text2);margin-top:6px"><summary style="cursor:pointer;font-weight:600">Point check: ' +
-    (pcCan ? '<span id="em-pc-text">Checking the points... </span>' : '') +
-    cover.pct + '% of ' + cover.total.toLocaleString() + ' raw points typed (' + cover.fullPct + '% with a subject and a measure), ' + cover.unclassified.length + ' untyped, ' +
-    conflicts.length + ' name-vs-points difference' + (conflicts.length === 1 ? '' : 's') + '</summary>' +
+    '<details class="em-pop" id="em-point-check"><summary title="What the classifier and the category-from-points rule found in the points of this project">Point check: ' +
+    (pcCan ? '<span id="em-pc-text">checking the points...</span>' : cover.unclassified.length + ' untyped, ' + conflicts.length + ' name-vs-points difference' + (conflicts.length === 1 ? '' : 's')) +
+    '</summary><div class="em-pop-body">' +
+    (pcCan ? '<div id="em-pc-full" style="padding:4px 0;font-weight:600"></div>' : '') +
+    '<div style="padding:4px 0">' + cover.pct + '% of ' + cover.total.toLocaleString() + ' raw points typed (' + cover.fullPct + '% with a subject and a measure), ' + cover.unclassified.length + ' untyped, ' +
+    conflicts.length + ' name-vs-points difference' + (conflicts.length === 1 ? '' : 's') + '.</div>' +
     '<div style="padding:4px 0">With a subject and a measure: ' + cover.full.toLocaleString() + '. Measure only: ' + cover.measureOnly.toLocaleString() + '. Typed by value only: ' + cover.valueOnly.toLocaleString() + '. Typed by the Points panel only: ' + cover.panelOnly.toLocaleString() + '. Not typed: ' + cover.unclassified.length.toLocaleString() + '.</div>' +
     (unclassifiedList ? '<div style="padding:4px 0"><b>Untyped points</b> (by frequency): ' + unclassifiedList + '</div>' : '') +
     (pcCan ? '<div id="em-pc-list"></div>' : conflictList ? '<div style="padding:4px 0"><b>Name vs points</b> (the audit uses the points):</div><ul style="margin:0 0 0 18px;padding:0">' + conflictList + '</ul>' : '') +
-    '</details>'
+    '</div></details>'
   );
 }
 
@@ -6734,14 +6720,13 @@ function emPointCheckSummaryHtml(rows) {
 function emUpdateStatsPillsForAudit(rows, pointRows, filters) {
   var bar = document.getElementById('em-stats-bar');
   if (!bar) return;
-  emResetStatsBarLayout(bar); // undo Raw View's stacked/collapsible layout if it was active
   var base = emCalcSummaryStats(rows);
   var _pt = emPointTotal(pointRows || rows);
   bar.innerHTML =
-    emStatPill('Buildings', base.buildings) +
-    emStatPill('Programs Imported', base.total, 'Equipment programs in this view, as imported. The scores below cover the Units Scored count.') +
+    emStatPill('buildings', base.buildings) +
+    emStatPill('equipment', base.total, 'Programs imported: equipment programs in this view, as imported. The scores cover the units scored count. ' + EM_SCOPE_NOTE) +
     emAuditScorePills(filters) +
-    emStatPill('Building Automation System Points', _pt.total.toLocaleString(), _pt.title) +
+    emPointsFact(_pt, emSubProgramNote(_pt.total, emPointTotal(rows).total, true)) +
     emPointCheckSummaryHtml(pointRows || rows);
 }
 
@@ -6753,7 +6738,7 @@ function emUpdateStatsPillsForAudit(rows, pointRows, filters) {
    (b) a collapsible "Equipment Breakdown" toggle line above the grid so the
    whole thing can be reduced to one line on click — all numbers stay
    reachable either way, nothing is hidden by default. */
-function emUpdateStatsPillsForRaw(rows) {
+function emUpdateStatsPillsForRaw(rows, subProgramPoints) {
   var bar = document.getElementById('em-stats-bar');
   if (!bar) return;
   var stats = emCalcSummaryStats(rows);
@@ -6789,23 +6774,14 @@ function emUpdateStatsPillsForRaw(rows) {
     emStatPillCompact('Has Data', stats.live) +
     (_rawPt.total ? emStatPillCompact('Building Automation System Points', _rawPt.total.toLocaleString(), _rawPt.title) : '');
 
-  var collapsed = emGetRawStatsCollapsed();
-  bar.style.display = 'block';
-  bar.style.padding = '8px 20px';
+  // Line 2 shows three facts; the full breakdown opens over the table from its button (it never pushes the table down).
   bar.innerHTML =
-    '<div onclick="emToggleRawStatsCollapse()" style="cursor:pointer;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--text2);user-select:none;' +
-    (collapsed ? '' : 'padding-bottom:6px;') +
-    '">' +
-    '<span id="em-raw-stats-arrow">' +
-    (collapsed ? '▸' : '▾') +
-    '</span>' +
-    '<span>Equipment Breakdown</span>' +
-    '</div>' +
-    '<div id="em-raw-stats-grid" style="display:' +
-    (collapsed ? 'none' : 'flex') +
-    ';flex-wrap:wrap;gap:6px 14px">' +
+    emStatPill('buildings', stats.buildings) +
+    emStatPill('equipment', stats.total, EM_SCOPE_NOTE + (rows.some(emIsPhantomRow) ? ' This view also lists ' + rows.filter(emIsPhantomRow).length.toLocaleString() + ' ' + EM_SUB_PROGRAMS + ', which the Audit View leaves out.' : '')) +
+    (_rawPt.total ? emPointsFact(_rawPt, emSubProgramNote(_rawPt.total + (subProgramPoints || 0), _rawPt.total, false)) : '') +
+    '<details class="em-pop" id="em-breakdown-pop"><summary>Equipment Breakdown</summary><div class="em-pop-body"><div id="em-raw-stats-grid" style="display:flex;flex-wrap:wrap;gap:6px 14px">' +
     pillsHtml +
-    '</div>';
+    '</div></div></details>';
 }
 
 /* ── emUpdateStatsPillsForSummary ───────────────────────────────────────────
@@ -6822,14 +6798,13 @@ function emUpdateStatsPillsForRaw(rows) {
 function emUpdateStatsPillsForSummary(rows, pointRows, filters) {
   var bar = document.getElementById('em-stats-bar');
   if (!bar) return;
-  emResetStatsBarLayout(bar); // undo Raw View's stacked/collapsible layout if it was active
   var base = emCalcSummaryStats(rows);
   var _pt = emPointTotal(pointRows || rows);
   bar.innerHTML =
-    emStatPill('Buildings', base.buildings) +
-    emStatPill('Programs Imported', base.total, 'Equipment programs in this view, as imported. The scores below cover the Units Scored count.') +
+    emStatPill('buildings', base.buildings) +
+    emStatPill('equipment', base.total, 'Programs imported: equipment programs in this view, as imported. The scores cover the units scored count. ' + EM_SCOPE_NOTE) +
     emAuditScorePills({ type: filters && filters.type, search: filters && filters.search }) + // no building: Summary shows all buildings
-    emStatPill('Building Automation System Points', _pt.total.toLocaleString(), _pt.title);
+    emPointsFact(_pt, emSubProgramNote(_pt.total, emPointTotal(rows).total, true));
 }
 
 /* ── emBuildAllPointsTableHtml (561fe067) ────────────────────────────────────
@@ -11502,6 +11477,9 @@ function emRenderSequenceView(data, filters) {
   _emAttachNavDelegatedListeners();
   _emAttachSequenceDelegatedListeners();
   emSyncViewModeControls();
+  // The facts of line 2 belong to the other views; the Sequence view states its own counts in its first line.
+  var seqBar = document.getElementById('em-stats-bar');
+  if (seqBar) seqBar.innerHTML = '';
 
   var wrap = document.getElementById('em-table-wrap');
   if (!wrap) return;
@@ -14442,8 +14420,9 @@ function emIsPhantomRow(row) {
 /* ── EQUIPMENT MATRIX TREE (backlog 789041bb) ───────────────────────────────────────────────
    The tree on the left of the table is BasTree (the one tree): building (row.building) > area (BasDiff.areaParts of row.bacnetLocation) > unit (row.equipName).
    A click on a building is the building filter. A click on an area or a unit sets _emFilters.tree, which emFilterRows reads (the one toolbar filter).
-   Audit View, Raw View and the Checklist view show the tree; Summary, Counts and Sequence hide it and end the area or unit filter. Nothing is stored but the
-   Hide tree / Show tree choice and the open branches (localStorage, this browser). */
+   Only the Checklist view shows the tree (Matt 2026-12-30: the table takes the width in every other view; the Building filter does the job there).
+   Summary, Counts and Sequence end the area or unit filter. The Point check jump (a36PointCheckJump) can set the filter in the Audit or Raw View: the button
+   #em-tree-chip then names it and ends it. Nothing is stored but the Hide tree / Show tree choice and the open branches (localStorage, this browser). */
 var EM_TREE_KEY = 'ch_eqmatrix_tree';
 var EM_TREE_OPEN_KEY = 'ch_eqmatrix_tree_open_';
 var EM_TREE_NO_BUILDING = 'No building';
@@ -14513,15 +14492,28 @@ function emTreeSelect(node) {
 function emTreeDraw(data, filters) {
   var host = document.getElementById('em-tree');
   if (!host || !data) return; // skip-ok: no matrix page is open, so there is no tree to draw
-  var inView = _emViewMode === 'audit' || _emViewMode === 'raw' || _emViewMode === 'checklist';
-  if (!inView || !BasTree.shown(EM_TREE_KEY)) filters.tree = null; // a part of the data never shows without its tree
+  var inChecklist = _emViewMode === 'checklist';
+  if (_emViewMode === 'summary' || _emViewMode === 'counts' || _emViewMode === 'sequence') filters.tree = null; // these views have no area or unit filter
+  if (inChecklist && !BasTree.shown(EM_TREE_KEY)) filters.tree = null; // a part of the data never shows without its tree
   var toggle = document.getElementById('em-tree-toggle');
   if (toggle) {
-    toggle.style.display = inView ? '' : 'none';
+    toggle.style.display = inChecklist ? '' : 'none';
     toggle.textContent = BasTree.shown(EM_TREE_KEY) ? 'Hide tree' : 'Show tree';
   }
-  var units = inView ? emTreeUnits(data.rows || []) : []; // skip-ok: a matrix with no rows has no tree rows; the table says so
-  var shown = inView && BasTree.shown(EM_TREE_KEY) && units.length > 0;
+  // The area or unit filter in a view without the tree (set by the Point check jump): a button names it and ends it.
+  var chip = document.getElementById('em-tree-chip');
+  if (chip) {
+    var chipShown = !inChecklist && !!filters.tree;
+    chip.style.display = chipShown ? '' : 'none';
+    if (chipShown) {
+      var chipRow = filters.tree.rowId ? (data.rows || []).filter(function (row) { return row.id === filters.tree.rowId; })[0] : null;
+      var chipName = chipRow ? chipRow.equipName || '(no name)' : filters.tree.area.length ? filters.tree.area[filters.tree.area.length - 1] : filters.tree.building;
+      chip.textContent = 'Only: ' + chipName + ' \u2715';
+      chip.title = 'Only this ' + (chipRow ? 'unit' : 'area') + ' shows. Click to show all rows again.';
+    }
+  }
+  var units = inChecklist ? emTreeUnits(data.rows || []) : []; // skip-ok: a matrix with no rows has no tree rows; the table says so
+  var shown = inChecklist && BasTree.shown(EM_TREE_KEY) && units.length > 0;
   host.hidden = !shown;
   if (!shown) return; // skip-ok: the tree is hidden; the table still shows every row of the filters
   var selectedId = emTreeSelectedId(filters);
