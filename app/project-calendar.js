@@ -110,6 +110,8 @@
       '.pcal-tbl tbody tr:nth-child(even) td{background:var(--s3)}',
       '.pcal-sum{font-size:15px;font-weight:700;margin-top:12px;color:var(--text)}',
       '.sact-ok{font-size:14px;font-weight:700;margin-top:12px;padding:8px 12px;color:var(--text);border:1px solid var(--green);border-radius:6px;background:color-mix(in srgb,var(--green) 40%,var(--s1))}',
+      '.pcal-old{font-size:13px;margin-bottom:12px;padding:8px 12px;color:var(--text);border:1px solid var(--amber);border-radius:6px;background:var(--s1)}',
+      '.pcal-old-row{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:4px 0}',
       '.pcal-feed{font-size:12px;margin-top:4px;color:var(--text)}',
       '.pcal-range{font-size:13px;font-weight:600;color:var(--text);min-width:130px;text-align:center}',
       '.pcal-ev-tbl tbody tr:nth-child(even) td{background:transparent}',
@@ -230,8 +232,11 @@
     var s = state(pid);
     var today = todayOf(tzOf(pid));
     var anchor = s.anchor || today;
-    // The default period (nobody stepped) starts today: no past days. Stepping back shows the whole earlier period.
-    return Object.assign({ view: s.view, anchor: anchor }, CalendarDiff.periodRange(s.view, anchor, s.anchor ? '' : today));
+    // The default period (week view, nobody stepped) is today and the next 7 days (CalendarDiff.defaultPeriod): the same days as the count on the
+    // tab and in the sidebar. Stepping moves by Monday-to-Sunday weeks; Day, Month and Year with no step start today (no past days).
+    // where = the words for "in this period" ('in the next 7 days' for the default period, else 'in this week').
+    if (s.view === 'week' && !s.anchor) return Object.assign({ view: s.view, anchor: anchor, where: 'in the next ' + CalendarDiff.DEFAULT_DAYS + ' days' }, CalendarDiff.defaultPeriod(today));
+    return Object.assign({ view: s.view, anchor: anchor, where: 'in this ' + s.view }, CalendarDiff.periodRange(s.view, anchor, s.anchor ? '' : today));
   }
   var VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
   var VIEW_HINT = {
@@ -251,15 +256,38 @@
   function basCtxFor(pid, tz) {
     var bg = DB.get('en_bas_groups_' + pid, null) || {};
     var log = window.BasAuditLog ? window.BasAuditLog.changeList(DB.get('en_bas_auditevents_' + pid, null), {}) : null;
-    return { tz: tz, map: DB.get('en_space_map_' + pid, null), snaps: DB.get('en_bas_snap_' + pid, {}), groups: bg.groups || {}, locations: window.SchedActions ? SchedActions.locationsOf(bg, log) : bg.locations || [], scheduleEdits: window.SchedActions ? SchedActions.scheduleEditsOf(log) : [], doneMarks: typeof window.sactDoneMarks === 'function' ? window.sactDoneMarks(pid) : {} };
+    var age = dataAgeOf(pid, log ? log.lastDay : '', tz);
+    return { tz: tz, dataDays: age.dataDays, today: todayOf(tz), map: DB.get('en_space_map_' + pid, null), snaps: basSnaps(pid), groups: bg.groups || {}, locations: window.SchedActions ? SchedActions.locationsOf(bg, log) : bg.locations || [], scheduleEdits: window.SchedActions ? SchedActions.scheduleEditsOf(log) : [], doneMarks: typeof window.sactDoneMarks === 'function' ? window.sactDoneMarks(pid) : {} };
+  }
+  // The saved BAS schedule copies of a project (the one reader in this file).
+  function basSnaps(pid) {
+    return DB.get('en_bas_snap_' + pid, {});
+  }
+  // The age of the WebCTRL data of a project for each source (SchedActions.dataAge): scheduling groups, and schedules on locations.
+  // lastDay = the last day of the imported audit log ('' when none).
+  function dataAgeOf(pid, lastDay, tz) {
+    if (!window.SchedActions) return { groups: { day: '' }, locations: { day: '' }, stale: false, lines: [], dataDays: { groups: '', locations: '' } }; // the To do rules load after this file
+    var bg = DB.get('en_bas_groups_' + pid, null) || {};
+    var o = { snaps: basSnaps(pid), tz: tz, groupsImportedAt: bg.importedAt || '', auditLastDay: lastDay || '', today: todayOf(tz) };
+    return Object.assign(SchedActions.dataAge(o), { dataDays: BasCoverage.dataDays(o) });
+  }
+  // The lines that say the WebCTRL data is old, each with the one import that fixes it ('' when no source is old). age = dataAge result.
+  // The buttons open the file pickers of the BAS schedules card (app/bas-schedules.js), the same as its own Import buttons.
+  var AGE_BUTTONS = { groups: ['bas-gfile-', 'Import scheduling groups'], audit: ['bas-afile-', 'Import audit log'] };
+  function dataAgeHtml(pid, age) {
+    if (!age || !age.stale) return '';
+    return '<div class="pcal-old" role="status">' + age.lines.map(function (l) {
+      var b = AGE_BUTTONS[l.button];
+      return '<div class="pcal-old-row"><span>' + _escHtml(l.text) + '</span><button class="btn btn-em btn-sm" onclick="document.getElementById(\'' + b[0] + pid + '\').click()">' + b[1] + '</button></div>';
+    }).join('') + '</div>';
   }
   // id = the event id (the key of the events map; manual events 'm<id>'); with ctx.doneMarks it shows an event marked Done as Done, not yet verified.
   function basCell(row, status, ctx, id) {
     if (status === 'canceled' || !window.BasCoverage) return '';
     var c = window.SchedActions ? SchedActions.eventStatus(row, id, ctx) : BasCoverage.describe(BasCoverage.coverageOf(row, ctx), ctx); // the one status; the To do card and the Dashboard card read the same
     if (c.status === 'allday') return '';
-    var cls = c.covered ? ' pcal-new' : c.state === 'todo' ? ' pcal-changed' : c.state === 'done' ? ' pcal-done' : ''; // amber = a to-do row in the To do card; suggest and the others cannot be checked, so no color
-    var label = c.state === 'edited' ? 'Covered, added in WebCTRL' : c.label;
+    var cls = c.stale ? '' : c.covered ? ' pcal-new' : c.state === 'todo' ? ' pcal-changed' : c.state === 'done' ? ' pcal-done' : ''; // amber = a to-do row in the To do card; suggest and the others cannot be checked, so no color
+    var label = c.state === 'edited' && !c.stale ? 'Covered, added in WebCTRL' : c.label;
     return '<span class="pcal-badge' + cls + '"' + (c.hover ? ' title="' + _escHtml(c.hover) + '"' : '') + '>' + _escHtml(label) + '</span>';
   }
   // The events of one project in the shown period, with marks. The one call of CalendarDiff.listView for this tab.
@@ -298,7 +326,7 @@
       if (c['new']) parts.push(num(c['new']) + ' new');
       if (c.changed) parts.push(num(c.changed) + ' moved or changed');
       if (c.canceled) parts.push(num(c.canceled) + ' canceled');
-      line = (parts.length ? parts.join(', ') : 'No new, moved or canceled events') + ' in this ' + per.view + ' since the last sync';
+      line = (parts.length ? parts.join(', ') : 'No new, moved or canceled events') + ' ' + per.where + ' since the last sync';
     }
     var today = todayOf(tzOf(pid));
     var onToday = per.from <= today && today <= per.to;
@@ -322,7 +350,7 @@
     return (
       'The calendar feed has changes that are not saved yet' + (parts.length ? ': ' + parts.join(', ') : '') + '.' +
       (isNaN(lastReadMs) ? '' : ' The last automatic read ran ' + stampShort(new Date(lastReadMs).toISOString()) + '.') +
-      ' Choose Sync now to save them.'
+      ' Choose Sync Google calendar to save them.'
     );
   }
   function renderList(pid) {
@@ -344,9 +372,9 @@
     var check = DB.get('en_cal_check_' + pid, null);
     var checkedAt = check && check.at && Date.parse(check.at) > Date.parse(snap.fetchedAt) ? check.at : ''; // the daily update read the feed and found no change
     var feedLine =
-      'Whole feed: ' + num(snap.count) + (snap.count === 1 ? ' event' : ' events') +
-      '; last sync ' + stampShort(snap.fetchedAt) +
+      'Google calendar: last sync ' + stampShort(snap.fetchedAt) +
       (lc ? ': ' + num(lc.added) + ' new, ' + num(lc.changed) + ' changed, ' + num(lc.removed) + ' canceled' : '') +
+      '; whole feed ' + num(snap.count) + (snap.count === 1 ? ' event' : ' events') +
       (checkedAt ? '; feed last checked ' + stampShort(checkedAt) + ' (no change)' : '');
     var controls =
       '<div class="pcal-nav">' + (v.compared ? btn('Changes only', s.changesOnly, 'pcalChangesOnly(' + pid + ')', 'Show only new, moved and canceled events') : '') + '</div>';
@@ -406,7 +434,7 @@
         ? '<div class="pcal-outer"><table class="pcal-tbl pcal-ev-tbl"><colgroup><col style="width:24%"><col style="width:34%"><col style="width:20%"><col style="width:22%"></colgroup>' +
           '<thead><tr><th>Time</th><th>Event</th><th>Location</th><th title="Whether the BAS schedule is on for the whole event">BAS</th></tr></thead><tbody>' + body + '</tbody></table></div>'
         : '<div style="font-size:12px;margin-top:8px">' +
-          (s.changesOnly ? 'No new, moved or canceled events in this ' + per.view + '.' : q ? 'No events found.' : 'No events in this ' + per.view + '.') + '</div>';
+          (s.changesOnly ? 'No new, moved or canceled events ' + per.where + '.' : q ? 'No events found.' : 'No events ' + per.where + '.') + '</div>';
       heading = q
         ? 'Events matching "' + q + '" (' + num(v.items.length) + '), any date'
         : per.label + ' (' + num(v.items.length) + (v.items.length === 1 ? ' event)' : ' events)');
@@ -436,6 +464,7 @@
     var res = window.BasAuditLog.changeList(DB.get('en_bas_auditevents_' + pid, null), { today: todayOf(tzOf(pid)), days: days });
     var body;
     var ctl = '';
+    var oldData = dataAgeHtml(pid, dataAgeOf(pid, res.lastDay, tzOf(pid)));
     if (!res.has) {
       body = '<div class="pcal-msg">No WebCTRL audit log is imported for this project. Open the BAS schedules section on this tab and choose Import audit log.</div>';
     } else {
@@ -471,7 +500,7 @@
       '<div class="card pcal" style="margin-bottom:16px"><div class="card-hdr" style="justify-content:space-between"><span class="card-title">BAS changes</span>' +
       ctl +
       '</div><div style="padding:16px">' +
-      body +
+      oldData + body +
       '</div></div>';
   }
   // Redraw everything that follows the shown period.
@@ -499,7 +528,7 @@
         ')"' +
         (s.busy ? ' disabled' : '') +
         '>' +
-        (s.busy ? 'Syncing...' : 'Sync now') +
+        (s.busy ? 'Syncing...' : 'Sync Google calendar') +
         '</button>'
       : '';
     var summary;
@@ -507,7 +536,7 @@
       summary =
         '<div style="font-size:13px">Enter the calendar feed address for this project, then choose Save and sync.</div>';
     } else if (!snap) {
-      summary = '<div style="font-size:13px">No copy of the feed is saved yet. Choose Sync now.</div>';
+      summary = '<div style="font-size:13px">No copy of the feed is saved yet. Choose Sync Google calendar.</div>';
     } else if (s.feedChanged) {
       summary =
         '<div class="pcal-msg">' +
@@ -522,7 +551,7 @@
         '<div class="pcal-msg" id="pcal-stale-' +
         pid +
         '">' +
-        _escHtml('Calendar feed last read ' + stamp(new Date(CalendarDiff.lastRead({ snap: snap, check: check })).toISOString()) + '. The daily update did not run. Press Sync now.') +
+        _escHtml('Calendar feed last read ' + stamp(new Date(CalendarDiff.lastRead({ snap: snap, check: check })).toISOString()) + '. The daily update did not run. Press Sync Google calendar.') +
         '</div>';
     }
     var leftOut = snap && snap.leftOut && snap.leftOut.length ? snap.leftOut : null;
@@ -711,7 +740,7 @@
   // The calendar's own table and text helpers, shared with the BAS schedules card (app/bas-schedules.js).
   window.pcalBasCtx = basCtxFor; // the one BAS context, also used by district-calendar.js
   window.pcalBasCell = basCell; // the one BAS badge, also used by the manual events table (district-calendar.js)
-  window.pcalUi = { table: table, num: num, stamp: stamp, ensureStyle: ensureStyle };
+  window.pcalUi = { table: table, num: num, stamp: stamp, ensureStyle: ensureStyle, dataAgeHtml: dataAgeHtml };
   window.pcalRender = render;
   window.pcalRenderList = renderList; // redrawn by sched-actions.js after Done / Open again (the BAS column shows the Done mark)
   window.pcalSync = sync;
@@ -821,10 +850,10 @@
     if (q) q.value = '';
     refresh(pid);
   };
-  // Show the week of one day (a click on a notice of the bell). The current week is the default period: it starts today.
+  // Show the week of one day (a click on a notice of the bell). The default period is today and the next 7 days.
   window.pcalShowWeekOf = function (pid, day) {
-    var currentWeek = CalendarDiff.periodRange('week', todayOf(tzOf(pid)), '');
-    window.pcalGo(pid, 'week', day >= currentWeek.from && day <= currentWeek.to ? null : day);
+    var currentPeriod = CalendarDiff.defaultPeriod(todayOf(tzOf(pid)));
+    window.pcalGo(pid, 'week', day >= currentPeriod.from && day <= currentPeriod.to ? null : day);
   };
   window.pcalChangesOnly = function (pid) {
     var s = state(pid);

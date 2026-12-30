@@ -67,19 +67,29 @@
   // The line under the card title. st = SchedActions.todoView(...).status, nTodo = the number of to-do rows, per = the shown period.
   // The count of the first sentence is the number of rows of the table, nothing else. nDone = the rows marked Done (not verified in the BAS yet):
   // they are not "to do" any more and are not "covered" either, so they are counted on their own.
-  function headline(st, nTodo, per, nDone) {
-    var where = 'in this ' + per.view;
+  // old = { coveredOld, todoOld } from SchedActions.todoView (events judged from WebCTRL data older than 7 days): the covered count then says on which
+  // day's data ("14 covered, 20 covered on Nov 12 data"), a to-do on an old group copy is told, and the line is not the green all-clear.
+  function headline(st, nTodo, per, nDone, old) {
+    var where = per.where || 'in this ' + per.view;
+    var oldDays = Object.keys((old && old.coveredOld) || {}).sort();
+    var nOld = oldDays.reduce(function (s, d) { return s + old.coveredOld[d]; }, 0);
+    var parts = [];
+    if (st.covered - nOld > 0) parts.push(st.covered - nOld + ' covered');
+    oldDays.forEach(function (d) { parts.push(old.coveredOld[d] + ' covered on ' + BasCoverage.monthDay(d) + ' data'); });
+    var coveredText = parts.join(', ') || '0 covered';
+    var todoOldDays = ((old && old.todoOld) || []).filter(function (d, i, l) { return l.indexOf(d) === i; }).sort();
+    var oldTodoText = todoOldDays.length ? ' ' + plural(old.todoOld.length, 'line uses', 'lines use') + ' a group copy from ' + todoOldDays.map(BasCoverage.monthDay).join(' and ') + ': check WebCTRL first.' : '';
     nDone = nDone || 0;
     var doneText = nDone ? ' ' + plural(nDone, 'change is', 'changes are') + ' marked done, not yet verified in the BAS.' : '';
     if (!st.total) return { text: 'No events ' + where + '.', ok: false };
     if (nTodo) {
-      return { text: plural(nTodo, 'change', 'changes') + ' to make in WebCTRL. ' + plural(st.checked, 'event was', 'events were') + ' checked: ' + st.covered + ' covered, ' + nTodo + ' to do.' + doneText, ok: false };
+      return { text: plural(nTodo, 'change', 'changes') + ' to make in WebCTRL. ' + plural(st.checked, 'event was', 'events were') + ' checked: ' + coveredText + ', ' + nTodo + ' to do.' + oldTodoText + doneText, ok: false };
     }
     if (nDone) {
       return { text: 'Nothing left to change in WebCTRL for ' + per.label + '.' + doneText + ' They show as covered after a BAS import that includes them.', ok: false };
     }
     if (!st.checked) return { text: 'Cannot tell yet: no event ' + where + ' could be compared with the BAS schedules.', ok: false };
-    return { text: 'Nothing to change in WebCTRL for ' + per.label + '. All ' + st.checked + ' ' + (st.checked === 1 ? 'event is' : 'events are') + ' covered.', ok: true };
+    return { text: 'Nothing to change in WebCTRL for ' + per.label + '. All ' + st.checked + ' ' + (st.checked === 1 ? 'event is' : 'events are') + ' covered' + (!nOld ? '' : parts.length === 1 ? ' on ' + BasCoverage.monthDay(oldDays[0]) + ' data' : ': ' + coveredText) + '.', ok: !nOld };
   }
 
   // A calendar exists when a feed address is set, a feed copy is saved, or manual events exist.
@@ -101,7 +111,7 @@
       inp: inp,
       per: per,
       tv: tv,
-      hl: headline(tv.status, tv.todo.length, per, tv.done.length),
+      hl: headline(tv.status, tv.todo.length, per, tv.done.length, tv),
       hasCalendar: hasCalendar(pid, inp),
     };
   }
@@ -162,7 +172,7 @@
             return [
               eventCell(n) + note(n),
               esc(n.doThis),
-              esc(n.why),
+              esc(n.why) + (n.oldNote ? '<div class="pcal-chg">' + esc(n.oldNote) + '</div>' : ''),
               '<button class="btn btn-em btn-sm" onclick="sactSet(' + pid + ',' + i + ",'done')\">Done</button>",
             ];
           }),
@@ -215,8 +225,18 @@
         ) +
         '</div>'
       : '';
+    // Each event that cannot be checked (name, day and time, the part of the place with no BAS space, or the reason) and a button to the Space map card.
+    var uncheckedList = (st.unchecked || []).length
+      ? T(
+          [['Event', '34%'], ['When', '30%'], ['Not matched, or why not checked', '36%']],
+          st.unchecked.map(function (u) {
+            var what = u.unmatched.length && (u.status === 'suggest' || u.status === 'notmapped') ? 'Not matched to a BAS space: ' + u.unmatched.join(', ') + ' (place: ' + u.place + ')' : u.label;
+            return ['<b>' + esc(u.row[0]) + '</b>', esc(CalendarDiff.googleWhen(u.row, inp.tz, inp.today)), esc(what)];
+          }),
+        ) + '<div class="pcal-nav"><button class="btn btn-em btn-sm" onclick="var e=document.getElementById(\'space-panel-' + pid + '\');if(e)e.scrollIntoView({behavior:\'smooth\',block:\'start\'})">Open Space map</button></div>'
+      : '';
     var uncheckedHtml = st.uncheckable
-      ? '<details><summary>Could not be checked (' + st.uncheckable + ')</summary><ul class="pcal-why">' +
+      ? '<details><summary>Could not be checked (' + st.uncheckable + ')</summary>' + uncheckedList + '<ul class="pcal-why">' +
         st.reasons
           .map(function (r) {
             return '<li>' + esc(r) + '</li>';
@@ -252,7 +272,7 @@
       : '';
     host.innerHTML =
       '<div class="card pcal" style="margin-bottom:16px"><div class="card-hdr"><span class="card-title" title="The changes to make in WebCTRL so the schedules run for the events of the shown period. Events that are covered need nothing. After the next BAS import, a fixed line closes by itself and a Done line that is still not covered opens again. A calendar sync does not reopen a Done line unless it changed the event.">To do in WebCTRL: ' + esc(per.label) + '</span></div>' +
-      '<div style="padding:16px"><div class="' + (hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(hl.text) + '</div>' +
+      '<div style="padding:16px">' + window.pcalUi.dataAgeHtml(pid, SchedActions.dataAge(inp)) + '<div class="' + (hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(hl.text) + '</div>' +
       todoHtml + doneHtml + coveredHtml + optionalHtml + uncheckedHtml + laterHtml + closedHtml + wasteHtml +
       '<div class="pcal-chg" style="margin-top:12px">' + esc(SchedActions.copyNote({ snapFetchedAt: inp.snapFetchedAt, snaps: inp.snaps, tz: inp.tz, today: inp.today, auditLastDay: inp.auditLastDay, scheduleEdits: inp.scheduleEdits })) + '</div></div></div>';
     renderDash(pid); // the Dashboard card follows the same list
@@ -275,7 +295,7 @@
       ? '<ul style="margin:8px 0 0;padding-left:18px;font-size:13px;line-height:1.5">' +
         shown
           .map(function (n) {
-            return '<li class="sact-dash-line">' + eventCell(n) + ' <span>' + esc(n.doThis) + '</span></li>';
+            return '<li class="sact-dash-line">' + eventCell(n) + ' <span>' + esc(n.doThis) + '</span>' + (n.oldNote ? ' <span class="pcal-chg">' + esc(n.oldNote) + '</span>' : '') + '</li>';
           })
           .join('') +
         '</ul>' +
@@ -376,12 +396,18 @@
   var _queued = null; // the asks that wait: { all, pids }
   function queueRefresh(pids) {
     if (!_queued) {
-      _queued = { all: false, pids: {} };
+      _queued = { all: false, pids: {}, redraw: {} };
       var run = function () {
         var asked = _queued;
         _queued = null;
         if (asked.all) refreshAll();
         else Object.keys(asked.pids).forEach(refreshDue);
+        // The cards of a project whose own data was saved on this page (an import) show the new data too, not only the badges.
+        Object.keys(asked.redraw).forEach(function (pid) {
+          if (document.getElementById('sact-panel-' + pid)) render(pid);
+          if (typeof window.pcalRenderList === 'function') window.pcalRenderList(pid);
+          renderDash(pid);
+        });
       };
       if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 5000 });
       else setTimeout(run, 0);
@@ -395,7 +421,18 @@
     var keys = (e.detail && e.detail.keys) || [];
     var pids = keys.map(function (k) { return (NOTICE_KEY.exec(k) || [])[1]; }).filter(Boolean);
     if (keys.indexOf('en_projects') >= 0) queueRefresh();
-    else if (pids.length) queueRefresh(pids);
+    else if (pids.length) {
+      queueRefresh(pids);
+      pids.forEach(function (pid) { _queued.redraw[pid] = true; });
+    }
+  });
+  // 1b. This page saved one of those keys (a BAS schedule, scheduling groups or audit log import, a space map change, a calendar sync): the badges
+  // and the cards follow at once. (basSave called sactPersist; the groups and audit log imports did not, so the badges kept the old count.)
+  window.addEventListener('dataUpdated', function (e) {
+    var m = NOTICE_KEY.exec((e.detail && e.detail.key) || '');
+    if (!m) return;
+    queueRefresh([m[1]]);
+    _queued.redraw[m[1]] = true;
   });
   // 2. The page-load pull brought newer data.
   window.addEventListener('dbHydrated', function (e) {

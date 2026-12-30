@@ -174,6 +174,13 @@
     var a = ymd.split('-');
     return new Date(Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2]) + n)).toISOString().slice(0, 10);
   }
+  // Whole calendar days from day `from` to day `to` (YYYY-MM-DD; 0 when `to` is not later), counted with addDays (no millisecond math).
+  // The ONE day count of the calendar, the coverage and the to-do rules.
+  function daysBetween(from, to) {
+    var age = 0;
+    for (var c = from; c < to && age < 3660; age++) c = addDays(c, 1);
+    return age;
+  }
   function isAllDay(row) {
     return !!row[3] || DATE_ONLY.test(row[1] || '');
   }
@@ -328,6 +335,14 @@
     }
     return { from: from, to: to, label: label };
   }
+  // The default period of the Calendar tab, the To do card and the Dashboard card: today and the next DEFAULT_DAYS days, the same days as the
+  // count on the tab and in the sidebar (SchedActions.dueSoon). Returns { from, to, label } like periodRange ('Dec 30 - Jan 6, 2027').
+  var DEFAULT_DAYS = 7;
+  function defaultPeriod(today) {
+    var md = function (d) { return dayLabel(d).replace(/^\w+, /, ''); };
+    var to = addDays(today, DEFAULT_DAYS);
+    return { from: today, to: to, label: md(today) + ' - ' + md(to) + ', ' + to.slice(0, 4) };
+  }
   // Move the anchor one period: delta -1 (back) or 1 (forward).
   function shiftAnchor(view, anchor, delta) {
     if (view === 'day') return addDays(anchor, delta);
@@ -472,6 +487,9 @@
     eventPlace: eventPlace,
     listView: listView,
     periodRange: periodRange,
+    defaultPeriod: defaultPeriod,
+    DEFAULT_DAYS: DEFAULT_DAYS,
+    daysBetween: daysBetween,
     shiftAnchor: shiftAnchor,
     markLabel: markLabel,
     timeText: timeText,
