@@ -2503,6 +2503,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.30.521', date: '2026-12-30', title: 'Bills to upload',
+    items: [
+      { type: 'feature', text: 'Utility Data of a project: the button "Bills to upload" shows how many bills are missing and opens the list: building, utility, account and service dates. Click a row to open that meter. The list updates when a bill is saved.' },
+    ] },
   { v: 'v2026.12.30.520', date: '2026-12-30', title: 'Equipment Matrix proven by the WebCTRL backup',
     items: [
       { type: 'feature', text: 'WebCTRL backup import: the import also refreshes the Equipment Matrix. New units get a row, renamed units keep their row, and units and points that are no longer in WebCTRL are marked with the date and the reason. Your values, notes and locks stay. The review shows every change before you import.' },

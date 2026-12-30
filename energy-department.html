@@ -7389,6 +7389,55 @@
         color: var(--text);
         font-weight: 600;
       }
+      /* Bills to upload card (project Utility Data tab): one table, grid lines, header --s1, rows clickable. */
+      .ud-upl-card {
+        padding: 16px;
+      }
+      .ud-upl-title {
+        font-size: 14px;
+        font-weight: 700;
+        margin-bottom: 10px;
+      }
+      .ud-upl-outer {
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .ud-upl-tbl {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 13px;
+      }
+      .ud-upl-tbl th {
+        background: var(--s1);
+        color: var(--text);
+        font-weight: 700;
+        text-align: left;
+        padding: 8px 10px;
+        border-right: 1px solid var(--border);
+        border-bottom: 1px solid var(--border2);
+      }
+      .ud-upl-tbl td {
+        padding: 7px 10px;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+        border-right: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+      }
+      .ud-upl-tbl th:last-child,
+      .ud-upl-tbl td:last-child {
+        border-right: none;
+      }
+      .ud-upl-tbl tbody tr:last-child td {
+        border-bottom: none;
+      }
+      .ud-upl-tbl tbody tr.ud-upl-row {
+        cursor: pointer;
+      }
+      .ud-upl-tbl tbody tr.ud-upl-row:hover td {
+        background: var(--s4);
+      }
       .ud-nav-bldg-actions {
         display: flex;
         gap: 2px;
@@ -16735,7 +16784,7 @@
     <script src="computations/anomaly-detection.js?v=2fd0112b"></script>
     <script src="lib/perf-table.js?v=b5b8d1c7"></script>
     <script src="lib/shared-charts.js?v=ef8c9ae7"></script>
-    <script src="computations/report-data.js?v=2af1cc76"></script>
+    <script src="computations/report-data.js?v=01a2fabd"></script>
     <script src="computations/data-quality.js?v=f323e088"></script>
     <script src="extraction/pdf-engine.js?v=761630e7"></script>
     <script src="app/sync-classification.js?v=9375be0d"></script>
@@ -16744,7 +16793,7 @@
     <script src="app/sync-ui.js?v=c2fe50eb"></script>
     <script src="app/ems-leads-csv.js?v=7f4d5a43"></script>
     <script src="app/ems-leads-store.js?v=4a3b2064"></script>
-    <script src="app/core.js?v=adf02c21"></script>
+    <script src="app/core.js?v=15fb5ebf"></script>
     <script src="app/energy-savings.js?v=870a0253"></script>
     <script src="app/bill-analysis.js?v=ba2f7967"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
@@ -16764,7 +16813,7 @@
     <script src="computations/calendar-sync.js?v=2d1602c3"></script>
     <script src="app/sched-actions.js?v=37c57d14"></script>
     <script src="app/scope-tree.js?v=5c5f3725"></script>
-    <script src="app/utility-data.js?v=e1c41a55"></script>
+    <script src="app/utility-data.js?v=21feed84"></script>
     <script src="app/baseline-calc-view.js?v=30620917"></script>
     <script src="app/savings-methods.js?v=33f54c84"></script>
     <script src="computations/integrity-check.js?v=909f8337"></script>
@@ -16837,7 +16886,7 @@
     <script src="app/agreement-engine.js?v=160f0777"></script>
 
     <script src="app/restore-merge.js?v=f9ebc489"></script>
-    <script src="app/site-functions.js?v=9b108b87"></script>
+    <script src="app/site-functions.js?v=1114959d"></script>
     <script src="app/user-works.js?v=0aca72c6"></script>
     <script>
       /* -- DRAG-TO-RESIZE PANELS -- */

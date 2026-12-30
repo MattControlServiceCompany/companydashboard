@@ -316,6 +316,102 @@ function getReportCoverage(projId, meterIds, reqStartYm, reqEndYm, buildingIds) 
   };
 }
 
+// projectBillsToUpload(projId, today) - the ONE list of the bills a person must upload for a project (Matt 2026-12-30, item 4a5d1662).
+// One row per missing bill period, from the two existing owners: computeMeterGaps (normalization.js: a gap between two bills of a
+// meter) and a late bill (the next bill after the last one should exist by now). It never decides a gap itself.
+// A late bill uses the meter's OWN rhythm from its real bills: the middle length of its last 6 bills of 62 days or less (LONG_BILL_DAYS),
+// at least 3 such bills; the next period ends one length after the last bill, and the bill is late when `today` is after that end plus the
+// meter's usual days from period end to bill date (billDate, 0 when the bills carry none). A late row is also needed only while the project
+// still receives bills: its newest bill ends within LONG_BILL_DAYS of `today` (else the project is closed or an old audit and not a late bill).
+// Not listed: a delivery meter (propane has no monthly bill), a meter marked closed (m.active === false), a meter with no bills.
+// A meter excluded from the baseline IS listed (flag inBaseline = false): its bills are still needed.
+// A late bill is listed only when even the meter's longest period has ended. A gap or late span of several periods shows `count` (the number of bills) only when the meter's own period lengths prove it: exactly one
+// whole number of periods fits between its shortest and longest period; else count is null and only the dates show.
+// today = 'YYYY-MM-DD'. Returns rows newest first inside each building, buildings in project order:
+// { bldgId, bldgName, meterId, commodity, provider, account, meterNumber, from, to, days, count, kind: 'gap'|'late', inBaseline, cycle }
+// from/to are the dates the missing bills cover (a gap: end of the bill before to start of the bill after; late: end of the last bill to the
+// end of the last period that has ended). cycle = the meter's usual period length in days (null when it has no rhythm).
+function projectBillsToUpload(projId, today) {
+  const todayIso = String(today || '').slice(0, 10);
+  const isoOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const plusDays = (iso, n) => {
+    const d = _parseISO(iso);
+    d.setDate(d.getDate() + n);
+    return isoOf(d);
+  };
+  const median = (list) => {
+    const s = list.slice().sort((a, b) => a - b);
+    const h = s.length >> 1;
+    return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2;
+  };
+  const metersOut = [];
+  let projNewest = '';
+  (getUDBldgs(projId) || []).forEach((b) => {
+    if (b && b._unmatchedSentinel === true) return;
+    (b.meters || []).forEach((m) => {
+      if (m.active === false) return;
+      if (DELIVERY_COMMODITIES.has(m.commodity) || String(m.commodity || '').toLowerCase() === 'propane') return;
+      const bills = (m.bills || []).filter((x) => x && x.start && x.end).sort((x, y) => _parseISO(x.start) - _parseISO(y.start));
+      if (!bills.length) return;
+      const lastEnd = bills.reduce((a, x) => (_parseISO(x.end) > _parseISO(a) ? x.end : a), bills[0].end);
+      if (!projNewest || _parseISO(lastEnd) > _parseISO(projNewest)) projNewest = lastEnd;
+      metersOut.push({ b: b, m: m, bills: bills, lastEnd: lastEnd });
+    });
+  });
+  const projActive = !!projNewest && !!todayIso && calcDays(projNewest, todayIso, false) <= LONG_BILL_DAYS;
+  const rows = [];
+  metersOut.forEach((x) => {
+    const m = x.m;
+    const inBaseline = !isBaselineExcluded(projId, m.id);
+    const lens = x.bills.map((bl) => calcDays(bl.start, bl.end, false)).filter((n) => n > 0 && n <= LONG_BILL_DAYS);
+    const rhythm = lens.length >= 3 ? { cycle: median(x.bills.map((bl) => calcDays(bl.start, bl.end, false)).filter((n) => n > 0 && n <= LONG_BILL_DAYS).slice(-6)), min: Math.min.apply(null, lens), max: Math.max.apply(null, lens) } : null;
+    const base = {
+      bldgId: x.b.id,
+      bldgName: x.b.name || 'Unnamed',
+      meterId: m.id,
+      commodity: m.commodity || '',
+      provider: m.provider || '',
+      account: m.account || '',
+      meterNumber: m.meter || ((x.bills.map((bl) => bl.meterNumber).filter(Boolean).pop()) || ''),
+      inBaseline: inBaseline,
+      cycle: rhythm ? Math.round(rhythm.cycle) : null,
+    };
+    // How many bills fit a span: a whole number n with n * shortest <= span <= n * longest, only when exactly one n fits.
+    const fit = (span) => {
+      if (!rhythm || !(span > 0)) return null;
+      const ns = [];
+      for (let n = 1; n <= 24; n++) if (n * rhythm.min <= span && span <= n * rhythm.max) ns.push(n);
+      return ns.length === 1 ? ns[0] : null;
+    };
+    computeMeterGaps(m, inBaseline).forEach((g) => {
+      rows.push(Object.assign({}, base, { kind: 'gap', from: g.earlier, to: g.later, days: g.days, count: fit(calcDays(g.earlier, g.later, false)) }));
+    });
+    if (!projActive || !rhythm || !todayIso) return;
+    const lags = x.bills
+      .map((bl) => (bl.billDate ? calcDays(bl.end, bl.billDate, false) : ''))
+      .filter((n) => n !== '' && n >= 0 && n <= LONG_BILL_DAYS)
+      .slice(-6); // the recent bills: the utility's habit changes over the years
+    const lag = lags.length ? median(lags) : 0;
+    // Late only when even the meter's LONGEST period has ended (and the usual days to the bill date have passed): no false alarm.
+    const sinceLast = calcDays(x.lastEnd, todayIso, false) - lag;
+    const nMin = Math.floor(sinceLast / rhythm.max);
+    const nMax = Math.floor(sinceLast / rhythm.min);
+    if (!(nMin >= 1)) return;
+    const cycle = Math.round(rhythm.cycle);
+    rows.push(Object.assign({}, base, {
+      kind: 'late',
+      from: x.lastEnd,
+      to: plusDays(x.lastEnd, nMin * cycle),
+      days: nMin * cycle,
+      count: nMin === nMax ? nMin : null,
+    }));
+  });
+  const order = {};
+  (getUDBldgs(projId) || []).forEach((b, i) => (order[b.id] = i));
+  rows.sort((p, q) => order[p.bldgId] - order[q.bldgId] || (_parseISO(q.from) - _parseISO(p.from)) || String(p.commodity).localeCompare(String(q.commodity)));
+  return rows;
+}
+
 // reportWeatherGaps(projId, meterIds, buildingIds, yms) -> { reporting:[ym], baseline:[ym] } - the weather the CONTRACT
 // method needs, tested directly in the weather cache (getWeatherForBuilding), never read as 0:
 //   reporting = a month of yms with an Electric bill whose CDD is missing (the kW baseline is the kW-vs-CDD fit at that CDD)
