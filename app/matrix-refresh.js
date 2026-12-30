@@ -125,7 +125,10 @@
         blocks.forEach(function (block) {
           keysOf(block).forEach(function (text) { if (norm(text)) keys[norm(text)] = true; });
         });
-        out.push({ name: name, refs: blocks.map(function (block) { return block[0]; }), kinds: blocks.map(function (block) { return block[1]; }), keys: Object.keys(keys), shown: norm(plain) });
+        // The names that this block of this unit had before (the name of the program that the unit replaced, an earlier name of the log): a stored point with one of them gets the present name.
+        var formerNames = {};
+        blocks.forEach(function (block) { [block[6]].concat(block[7] || []).forEach(function (text) { if (norm(text) && norm(text) !== norm(plain)) formerNames[norm(text)] = true; }); });
+        out.push({ name: name, refs: blocks.map(function (block) { return block[0]; }), kinds: blocks.map(function (block) { return block[1]; }), keys: Object.keys(keys), shown: norm(plain), formerNames: formerNames });
       });
     });
     var setPointTrends = {};
@@ -144,6 +147,13 @@
       out.push({ name: block[2], refs: [block[0]], kinds: [block[1]], keys: Object.keys(keys), shown: norm(block[2]), matchOnly: true });
     });
     return out;
+  }
+
+  /** The same object with one key renamed; the order of the keys and every value stay. */
+  function withRenamedKey(source, from, to) {
+    var result = {};
+    Object.keys(source).forEach(function (key) { result[key === from ? to : key] = source[key]; });
+    return result;
   }
 
   function defaultRepeatedName(stored, name, path) {
@@ -363,10 +373,10 @@
     });
     var lineage = renameLineage(nameChanges);
     var earlierNamesOf = function (unit) { return blockRenames[unit.ref] || null; };
-    var out = { absorbedIds: absorbedIds, patches: {}, newRows: [], deletedIds: [], revivedIds: [], byBuilding: {}, lists: { duplicateIds: duplicateKept, renamed: [], spelled: [], split: [], added: [], deleted: [], notInBackup: [], several: [], open: [], gone: [], pointsAdded: [], skipped: [], unmappedUnits: [], unmappedMatrixBuildings: [], programMissing: [] } };
+    var out = { absorbedIds: absorbedIds, patches: {}, newRows: [], deletedIds: [], revivedIds: [], byBuilding: {}, lists: { duplicateIds: duplicateKept, renamed: [], spelled: [], split: [], added: [], deleted: [], notInBackup: [], several: [], open: [], gone: [], pointsAdded: [], pointsRenamed: [], skipped: [], unmappedUnits: [], unmappedMatrixBuildings: [], programMissing: [] } };
     var patchOf = function (row) { return (out.patches[row.id] = out.patches[row.id] || {}); };
     var summaryOf = function (building) {
-      return (out.byBuilding[building] = out.byBuilding[building] || { rowsBefore: 0, paired: 0, renamed: 0, spelled: 0, split: 0, added: 0, deleted: 0, revived: 0, pointsBefore: 0, pointsAdded: 0, pointsMarked: 0, pointsOpen: 0, skippedNewerBackup: 0 });
+      return (out.byBuilding[building] = out.byBuilding[building] || { rowsBefore: 0, paired: 0, renamed: 0, spelled: 0, split: 0, added: 0, deleted: 0, revived: 0, pointsBefore: 0, pointsAdded: 0, pointsRenamed: 0, pointsMarked: 0, pointsOpen: 0, skippedNewerBackup: 0 });
     };
 
     // The rows of the buildings of this server, and the units that have a building of the project.
@@ -639,6 +649,21 @@
           return inside(storedWords, addedWords) || inside(addedWords, storedWords);
         });
         out.lists.pointsAdded.push({ row: row.id, building: row.building, name: entry.name, kinds: entry.kinds || [], similarTo: similarTo });
+        touched = true;
+      });
+      // A point that is stored under an earlier name of its block gets the name that WebCTRL shows now. It keeps its value and its place in the row.
+      Object.keys(match.matched).forEach(function (name) {
+        var entry = match.matched[name];
+        var isFormerName = !entry.matchOnly && entry.formerNames && entry.formerNames[norm(baseName(name))] && norm(name) !== entry.shown;
+        if (!isFormerName || Object.prototype.hasOwnProperty.call(raws, entry.name)) return; // skip-ok: the point has its present name, or the row holds the present name too; nothing is dropped
+        raws = withRenamedKey(raws, name, entry.name);
+        if (shown) shown = withRenamedKey(shown, name, entry.name);
+        added = withRenamedKey(added, name, entry.name);
+        refs = withRenamedKey(refs, name, entry.name);
+        match.matched[entry.name] = entry;
+        delete match.matched[name];
+        summary.pointsRenamed++;
+        out.lists.pointsRenamed.push({ row: row.id, building: row.building, from: name, to: entry.name, ref: entry.refs[0] });
         touched = true;
       });
       Object.keys(match.matched).forEach(function (name) {

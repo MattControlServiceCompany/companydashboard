@@ -1781,6 +1781,7 @@
       refreshAdded: review.refresh ? review.refresh.lists.added.length : 0,
       refreshDeleted: review.refresh ? review.refresh.lists.deleted.length : 0,
       refreshPointsAdded: review.refresh ? review.refresh.lists.pointsAdded.length : 0,
+      refreshPointsRenamed: review.refresh ? review.refresh.lists.pointsRenamed.length : 0,
       refreshPointsMarked: review.refresh ? review.refresh.lists.gone.length : 0,
       refreshPointsOpen: review.refresh ? review.refresh.lists.open.length : 0,
     };
@@ -1805,6 +1806,8 @@
       listHtml('data-bk-deleted-list', lists.deleted.map(function (x) { return x.building + ': ' + x.name + ' (deleted ' + x.date + ')'; })) +
       heading('Points') +
       para('<b>Points added: ' + lists.pointsAdded.length.toLocaleString() + '.</b> The present program of the unit has these points and the row lacks them. They show a dash until a value is known.') +
+      para('<b>Points with a new name: ' + lists.pointsRenamed.length.toLocaleString() + '.</b> The row stored an earlier name of the point. It gets the name that WebCTRL shows now and keeps its value.') +
+      listHtml('data-bk-points-renamed', lists.pointsRenamed.map(function (x) { return x.row + ': ' + x.from + ' -> ' + x.to; })) +
       para('<b>Marked "not in the present program": ' + lists.gone.length.toLocaleString() + '.</b> The program of the unit changed after the matrix was made and no longer has the point. The point leaves the default list and the counts, with its value. One click in the point list shows it.') +
       listHtml('data-bk-gone', lists.gone.map(function (x) { return x.row + ': ' + x.name + ' (' + x.why + ')'; })) +
       para('<b>Open: ' + lists.open.length.toLocaleString() + '.</b> The row has these points, the program of the unit has no point by this name, and nothing shows that the program changed. They stay as they are.') +

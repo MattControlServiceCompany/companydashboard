@@ -273,6 +273,20 @@ section('F', () => {
   const back = run({ rows: apply(rows, [], marked).rows, units: [unit('Room 108 - VAV-8', '#vav_8')], programs: { prog_vav: Object.assign({}, PROG_VAV, { modified: '2026-12-01', points: PROG_VAV.points.concat([block('old', 'm$baix1', 'Old Point')]) }) } });
   const restored = apply(apply(rows, [], marked).rows, [], back).rows[0];
   check(restored.pointsRaw['Old Point'] === '5' && !restored.pointsGone, 'F11 a point that the program has again comes back with its value');
+  // a point that is stored under an earlier name of its block gets the present name, with its value and its place (2026-12-29, second recount)
+  const namedUnit = unit('Room 111 - VAV-11', '#vav_11', { names: { sat: 'Box Discharge Temperature' } });
+  const namedProgram = { prog_vav: { program: 'prog_vav', modified: '2020-01-01', points: [block('zt', 'm$asvi', 'Room Temperature'), block('sat', 'm$baix1', 'Discharge Temperature'), block('fan', 'm$bbox1', 'Fan Enable')], others: [] } };
+  const storedOld = { points: { 'Discharge Temperature': '61' }, pointsRaw: { 'Room Temperature': '70', 'Discharge Temperature': '61', 'Fan Enable': 'On' } };
+  const namedRun = run({ rows: [row('Room 111 - VAV-11', storedOld)], units: [namedUnit], programs: namedProgram });
+  const namedRow = apply([row('Room 111 - VAV-11', storedOld)], [], namedRun).rows[0];
+  eq(Object.entries(namedRow.pointsRaw), [['Room Temperature', '70'], ['Box Discharge Temperature', '61'], ['Fan Enable', 'On']], 'F13 a point under the name of the program gets the name that the unit shows: same value, same place');
+  eq([namedRow.points['Box Discharge Temperature'], 'Discharge Temperature' in namedRow.points, namedRow.pointsGone], ['61', false, undefined], 'F13 the shown points follow and nothing is marked as gone');
+  eq(namedRun.lists.pointsRenamed.map((x) => x.from + ' -> ' + x.to), ['Discharge Temperature -> Box Discharge Temperature'], 'F13 the new name is in the review list');
+  const namedAgain = run({ rows: [namedRow], units: [namedUnit], programs: namedProgram });
+  eq([namedAgain.lists.pointsRenamed.length, namedAgain.lists.pointsAdded.length, namedAgain.lists.gone.length], [0, 0, 0], 'F14 a second import renames nothing');
+  const both = { points: [], pointsRaw: { 'Room Temperature': '70', 'Discharge Temperature': '61', 'Box Discharge Temperature': '62', 'Fan Enable': 'On' } };
+  const bothRow = apply([row('Room 111 - VAV-11', both)], [], run({ rows: [row('Room 111 - VAV-11', both)], units: [namedUnit], programs: namedProgram })).rows[0];
+  check(bothRow.pointsRaw['Box Discharge Temperature'] === '62' && bothRow.pointsRaw['Discharge Temperature'] === '61', 'F15 near miss: a row that holds both names keeps both points and both values');
   const missingProgram = run({ rows: [row('Room 110 - VAV-10')], units: [unit('Room 110 - VAV-10', '#vav_10', { program: 'prog_unknown' })] });
   eq([missingProgram.lists.programMissing.length, missingProgram.lists.gone.length, missingProgram.lists.pointsAdded.length], [1, 0, 0], 'F12 a program with no point list changes no point and is listed');
 });

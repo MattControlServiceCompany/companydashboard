@@ -253,5 +253,77 @@ check(!keeps('ERV Exhaust Fan VFD Disabled, Status Is On', 'ahu'), '12i: near mi
 check(pointState('ahu', ['Ventilation Enable'], 'sfEnable') === 'covered' && pointState('ahu', ['Supply Fan Control BV'], 'sfEnable') === 'covered', '12j: "Ventilation Enable" and "Supply Fan Control BV" cover the supply fan enable');
 check(pointState('ahu', ['Supply Fan Control PID'], 'sfEnable') === 'not covered' && pointState('ahu', ['Supply Fan Status'], 'sfEnable') === 'not covered', '12j: near miss, a control PID loop and a fan status are no fan enable');
 
+// ---- 13: second recount (backlog b1ef7486, 2026-12-29) ----
+// 13a: "?" is what WebCTRL writes when it could not read a value. It is no state: the label is the one of the same name with a value.
+check(sandbox.emValueClass('? F') === 'numeric' && sandbox.emValueClass('?') === 'empty' && sandbox.emValueClass('? ?') === 'empty' && sandbox.emValueClass('On') === 'state', '13a: a question mark with a unit is a number; without a unit it is no value');
+[
+  ['Zone EI Total Weight', 'vav', '1.0'],
+  ['Zone EI Time Satisfied', 'heater', '98 %'],
+  ['Zone Cool Set Point', 'ahu', '70.0'],
+  ['Heating BACnet PID', 'vav', '0.0 %'],
+  ['Primary Air Source Run', 'fpb', '1.0'],
+  ['Primary Air Source Air Request', 'fpb', '0.0'],
+  ['Exhaust Fan Amperage', 'ef', '2.1 A'],
+].forEach(function (entry) {
+  const labels = [entry[2], '?', ''].map((value) => lab(entry[0], entry[1], value));
+  check(labels[0] === labels[1] && labels[0] === labels[2], '13a: ' + entry[0] + ' (' + entry[1] + ') has one label with a value, with "?" and with no value: ' + labels.join(' / '));
+});
+// 13b: two different points of one unit do not share one label.
+[
+  ['Zone EI Total Weight', 'Zone Environmental Index', 'vav', '1.0', 'Zone Environmental Index Total Weight'],
+  ['EI Occupied', 'EI Count', 'sensor', '1.0', 'Environmental Index Occupied Status'],
+  ['Pre Filter', 'Final Filter', 'ahu', 'Clean', 'Pre-Filter Status'],
+  ['Filter 50%', 'Filter 100%', 'ahu', 'Off', 'Equipment Filter Status (50%)'],
+  ['Dirty Exhaust Filter', 'Exhaust Filter Switch', 'erv', 'Off', 'Exhaust Air Filter Alarm / Fault Flag'],
+  ['Return Air Filter Pressure', 'Outside Air Filter Pressure', 'erv', '0.2 in H2O', 'Return Air Filter Differential Pressure'],
+  ['Fire Command Panel - Shutdown', 'Fire Command Panel - Return To Auto', 'ahu', 'Off', 'Fire Command Panel Shutdown'],
+  ['Zone Damper / open', 'Zone Damper / close', 'ddvav', 'Off', 'Zone Damper Open Command'],
+  ['Primary Dry Bulb Sensor', 'Secondary Dry Bulb Sensor', 'sensor', '50.0', 'Primary Dry Bulb Sensor'],
+  ['Occupancy Sensor Range', 'Occupancy Sensor Trigger', 'lighting', '1.0', 'Occupancy Sensor Range'],
+  ['Lighting On', 'Lights On', 'lighting', 'On', 'Lighting On Status'],
+  ['Lighting On', 'Lighting Off', 'lighting', 'On', 'Lighting On Status'],
+  ['Louver Position Status', 'Louver Position', 'fcu', 'Swing', 'Louver / Damper Position Status'],
+  ['Boiler 1 Louver Relay', 'Boiler 1 Louver Proving Switch', 'hwp', 'Off', 'Boiler 1 Louver Relay Status'],
+  ['Diagnostic: DCV Min Position at Minimum Fan Speed Fail', 'Diagnostic: Design Min Position at Minimum Fan Speed Fail', 'rtu', 'Normal', 'Demand Control Ventilation Outside Air Damper Minimum Position at Minimum Fan Speed Alarm / Fault Flag'],
+  ['Heating Air Source Heat Request', 'Primary Air Source Heat Request', 'ddvav', '0.0', 'Heating Air Source Heat Request'],
+  ['System Output Pct Power Phase A', 'System Output Power Phase A', 'power', '10.0', 'System Output Percent Power Phase A'],
+].forEach(function (pair) {
+  check(lab(pair[0], pair[2], pair[3]) === pair[4] && lab(pair[1], pair[2], pair[3]) !== pair[4], '13b: ' + pair[0] + ' = ' + lab(pair[0], pair[2], pair[3]) + ', not the label of ' + pair[1] + ' (' + lab(pair[1], pair[2], pair[3]) + ')');
+});
+check(lab('Oil Filter Differential Pressure', 'chwp', '10.0').indexOf('Pre-Filter') < 0 && lab('Filter', 'ahu', 'Clean') === 'Equipment Filter Status', '13b: near miss, an oil filter and a plain filter keep their labels');
+// 13c: an output block is a command; the same words on another type of unit are not changed.
+[
+  ['Cooling Stage 1', 'ahu', 'On', 'Cooling Stage 1 Command'],
+  ['Cooling Stage 2', 'furnace', 'Off', 'Cooling Stage 2 Command'],
+  ['Infrared Heater Stage 2', 'heater', 'Off', 'Infrared Heater Stage 2 Command'],
+  ['Gas Heating Stage 2', 'furnace', 'Off', 'Gas Heating Stage 2 Command'],
+  ['B2 Alarm Reason ANI', 'hwp', '0.0', 'Boiler B2 Alarm Reason'],
+  ['CH-3 Compressor 1 Starts', 'chwp', '100.0', 'Chiller 3 Compressor 1 Starts'],
+  ['CU-2 Stage 1/2 Cooling Amperage', 'ahu', '0.0 A', 'Condensing Unit 2 Cooling Stage 1/2 Current (Amps)'],
+  ['Energy Recovery Return Water Temperature', 'erv', '73.9 F', 'Energy Recovery Return Water Temperature'],
+  ['Energy Recovery Pump System Enabled', 'erv', 'Enabled', 'Energy Recovery Pump System Enable'],
+  ['Ullage', 'monitoring', '1400.0', 'Fuel Tank Ullage'],
+  ['TC Volume', 'monitoring', '1595.0', 'Fuel Tank Temperature Compensated Volume'],
+  ['Volume', 'monitoring', '1600.0', 'Fuel Tank Volume'],
+  ['Leak Test Active', 'monitoring', 'Off', 'Leak Test Active Status'],
+  ['Reheat& Fintube Valve', 'vav', '100.0 %', 'Reheat and Fintube Heating Valve Position'],
+  ['Chiller 2 Disable', 'chwp', 'Off', 'Chiller 2 Disable Command'],
+  ['Air Source Dehumidification Mode', 'vav', '', 'Air Source Dehumidification Mode'],
+  ['Preheat Valve Low Limit GPM', 'ahu', '0.0', 'Preheat Valve Flow Setpoint / Limit'],
+  ['Economizer Damper Feeddback', 'rtu', '10.0 %', 'Economizer Damper Position Feedback'],
+].forEach(function (entry) {
+  check(lab(entry[0], entry[1], entry[2]) === entry[3], '13c: ' + entry[0] + ' (' + entry[1] + ') = ' + lab(entry[0], entry[1], entry[2]));
+});
+// 13d: two points of one room with one name: the reference of the second one says that it is the humidity.
+check(lab('Break Room Area {zonehum2_ani}', 'rtu', '') !== 'Zone Temperature' && lab('Laundry Area {zonehum2_ani}', 'rtu', '') === 'Zone Relative Humidity' && lab('Laundry Area', 'rtu', '70.0') === 'Zone Temperature', '13d: "Laundry Area {zonehum2_ani}" is the humidity, "Laundry Area" the temperature');
+// 13e: the heat request of a dual duct box still covers the audit line of the air source heat request.
+check(keeps('Heating Air Source Heat Request', 'ddvav') === 'primaryAirHtgRequest', '13e: the heating air source heat request keeps its column');
+// 13f: a furnace unit "FU-3" with its own heating stages is a furnace; a fan unit "FU-1" with electric heat is not.
+const furnaceUnit = { 'Supply Fan Enable': 'On', 'Heating Stage 1': 'Off', 'Heating Stage 2': 'Off', 'Cooling Stage 1': 'Off', 'Zone Temp': '70.0', 'Mixed Air Temperature': '65.0 F' };
+const typeOf = (equipName, category, pointValues) => sandbox.emVerifyTypeByPoints({ category, equipName, pointValues }).category;
+check(typeOf('101 Break Room | FU-3', 'other', furnaceUnit) === 'furnace', '13f: "FU-3" with heating stages is a furnace');
+check(typeOf('101 Break Room | FU-4', 'other', { 'Compressor Enable': 'Off', 'Gas Heating Stage 1': 'Off', 'Supply Fan Enable': 'On', 'Zone Temp': '70.0' }) === 'furnace', '13f: "FU-4" with a compressor and gas heating stages is a furnace');
+check(typeOf('Entry - FU-1', 'other', { 'Supply Fan Enable': 'On', 'Electric Heat': 'Off', 'Cooling Enable': 'Off', 'Zone Temp': '70.0' }) !== 'furnace' && typeOf('101 Break Room | AHU-3', 'ahu', furnaceUnit) !== 'furnace', '13f: near miss, a fan unit with electric heat and an air handler are no furnace');
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
