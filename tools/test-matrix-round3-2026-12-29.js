@@ -268,5 +268,12 @@ check(!coverOf('ef', ['RTU-2 Outside Air Fan Status', 'RTU-2 Outside Air Fan Spe
   check(start > 0 && keys.length > 5 && new Set(keys).size === keys.length, tableName + ' has each key once (' + keys.length + ' keys)');
 });
 
+// A type has one name, and the Points panel never cuts a category (2026-12-30).
+const typeNameOf = (category) => sandbox.emFormatEquipTypeLabel({ category: category, equipName: 'Unit 1' });
+[['furnace', 'Furnace'], ['fcu', 'Fan Coil Unit'], ['doas', 'Dedicated Outdoor Air System'], ['heater', 'Heater']].forEach((pair) => check(typeNameOf(pair[0]) === pair[1], pair[0] + ' = ' + typeNameOf(pair[0])));
+sandbox._escHtml = (text) => String(text);
+const panelTable = sandbox.emBuildAllPointsTableHtml({ schema: 2, category: 'ahu', equipName: 'AHU-1', pointsRaw: { 'Cooling Valve Capacity GPM': '123.0', 'Supply Air Temperature': '55.0 F' } });
+const categoryBadges = panelTable.split('<td').filter((cell) => /border-radius:3px;padding:1px 5px/.test(cell));
+check(categoryBadges.length === 2 && categoryBadges.every((cell) => !/ellipsis|nowrap" title/.test(cell)), 'the Points panel shows the full category');
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

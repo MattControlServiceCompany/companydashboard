@@ -157,11 +157,11 @@ var EM_CATEGORY_LABELS = {
   dhw: 'Domestic Hot Water',
   ct: 'Cooling Tower',
   // M3: New specific types — replace generic 'other' for HVAC
-  fcu: 'Fan Coil / Variable Refrigerant Flow',
-  heater: 'Unit Heater',
+  fcu: 'Fan Coil Unit',
+  heater: 'Heater', // unit heater, fintube, baseboard, cabinet heater
   ef: 'Exhaust Fan',
-  doas: 'Dedicated Outdoor Air System / Energy Recovery Ventilator',
-  furnace: 'Furnace / Variable Volume Terminal',
+  doas: 'Dedicated Outdoor Air System',
+  furnace: 'Furnace',
   zone: 'Variable Volume Terminal Zone',
   // M3: Non-HVAC specific categories
   lighting: 'Lighting',
@@ -303,7 +303,8 @@ var _emColWidths = {};
    adds a drag handle on the panel's LEFT edge so the user can widen it.
    Width is remembered per browser in localStorage (not DB — this is a local
    viewing preference, not app data that should sync/replicate across devices). */
-var EM_DETAIL_PANEL_MIN_WIDTH = 380; // current fixed width — never shrink below this
+var EM_DETAIL_PANEL_MIN_WIDTH = 380; // never shrink below this
+var EM_DETAIL_PANEL_DEFAULT_WIDTH = 560; // a point name and its full category fit beside each other
 var EM_DETAIL_PANEL_WIDTH_KEY = 'ch_em_detail_panel_width';
 var _emPanelResizing = null; // { startX, startW, handle } while dragging
 var _emPanelResizeListenersAttached = false;
@@ -321,7 +322,7 @@ function emLoadDetailPanelWidth() {
   } catch (e) {
     // localStorage unavailable (private mode, disabled, etc.) — fall back to default width
   }
-  return EM_DETAIL_PANEL_MIN_WIDTH;
+  return Math.max(EM_DETAIL_PANEL_MIN_WIDTH, Math.min(EM_DETAIL_PANEL_DEFAULT_WIDTH, emDetailPanelMaxWidth()));
 }
 
 function emSaveDetailPanelWidth(w) {
@@ -9181,7 +9182,7 @@ function emBuildAllPointsTableHtml(row) {
     html +=
       '<table style="border-collapse:collapse;font-size:11px;font-family:Consolas,monospace;width:100%;table-layout:fixed">';
     html +=
-      '<colgroup><col style="width:46%"><col style="width:20%"><col style="width:34%"></colgroup>' +
+      '<colgroup><col style="width:38%"><col style="width:17%"><col style="width:45%"></colgroup>' +
       '<thead><tr>' +
       '<th style="padding:3px 10px 3px 0;border-bottom:1px solid var(--border);color:var(--text2);font-weight:600;white-space:nowrap">Point Name</th>' +
       '<th style="padding:3px 10px 3px 10px;border-bottom:1px solid var(--border);color:var(--text2);font-weight:600;white-space:nowrap">Value</th>' +
@@ -9225,7 +9226,7 @@ function emBuildAllPointsTableHtml(row) {
       var _arScored = !_arInfo.notScored && !_arInfo.isOther;
       var _arBadge = _arScored
         ? '<span style="background:var(--accent);color:#fff;border-radius:3px;padding:1px 5px;font-size:10px;' +
-          'display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom"' +
+          'display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35;vertical-align:bottom"' +
           ' title="' +
           _escHtml(_arLabel) +
           (_arHasCollision
@@ -9241,7 +9242,7 @@ function emBuildAllPointsTableHtml(row) {
             : '')
         : '<div style="display:flex;align-items:center;gap:4px;min-width:0">' +
           '<span style="background:var(--s2);border:1px solid var(--border);color:var(--text2);border-radius:3px;padding:1px 5px;font-size:10px;' +
-          'display:inline-block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' +
+          'display:inline-block;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35" title="' +
           _escHtml(_arInfo.label + (_arInfo.notScored && !_arInfo.isOther ? ' (not scored)' : '')) +
           '">' +
           _escHtml(_arInfo.label) +

@@ -87,7 +87,7 @@ var AUDIT_EST_CAT_LABELS = {
   rhc: 'Reheat Coil',
   zone: 'Zone Terminal',
   furnace: 'Furnace',
-  heater: 'Unit Heater',
+  heater: 'Heater',
   ef: 'Exhaust Fan',
   mau: 'Makeup Air Unit',
   erv: 'Energy Recovery Unit',
@@ -130,7 +130,7 @@ var AUDIT_EST_HOURS_PER_EQUIP_DEFAULT = {
   // the hours of the closest existing category (assumption, adjustable in the UI):
   mau: 2.5, // = doas (outdoor-air handling unit)
   erv: 2.5, // = doas (energy recovery / outdoor-air unit)
-  vrf: 2.0, // = fcu (Equipment Matrix labels fcu "Fan Coil / Variable Refrigerant Flow")
+  vrf: 2.0, // = fcu (the indoor units of a variable refrigerant flow system are fan coil units)
   ac: 5.37, // = rtu (standalone DX cooling unit)
   plumbing: 4.0, // = hwp (hot water systems and pumps)
   dhw: 4.0, // = plumbing (domestic hot water is audited as its own type, 2026-12-03)

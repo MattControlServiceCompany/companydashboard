@@ -2508,6 +2508,8 @@ var RELEASE_NOTES = [
       { type: 'feature', text: 'WebCTRL backup import: the import also refreshes the Equipment Matrix. New units get a row, renamed units keep their row, and units and points that are no longer in WebCTRL are marked with the date and the reason. Your values, notes and locks stay. The review shows every change before you import.' },
       { type: 'fix', text: 'Equipment Matrix: the equipment type comes from the name of the unit, its own points and its control program. Examples: makeup air units, furnaces, dual duct zone dampers, exhaust boxes and domestic hot water had a wrong type before.' },
       { type: 'fix', text: 'Equipment Matrix, Points panel: every point has a category that names the right part, medium and number (for example "Boiler 1 Gas Pressure", "Circuit 1").' },
+      { type: 'changed', text: 'Equipment Matrix, Points panel: the panel opens wider and shows the full category of each point. Before, the category was cut. You can still drag its left edge.' },
+      { type: 'fix', text: 'Equipment Matrix: a type has one name. "Furnace / Variable Volume Terminal" is now "Furnace", "Fan Coil / Variable Refrigerant Flow" is "Fan Coil Unit", and fintube and baseboard heat are "Heater", not "Unit Heater".' },
       { type: 'fix', text: 'Audit: a point counts for a line only when it is that quantity of that unit. A command does not count as feedback, another fan does not count as the supply fan, and a point that has no value now is not called missing.' },
       { type: 'changed', text: 'Audit scores and estimates change because false gaps are gone and real gaps show. Example of a new real gap: dual duct zone dampers with no airflow sensor.' },
     ] },
