@@ -21746,7 +21746,8 @@ var EM_POINT_CATEGORIES = {
       required: true,
       ashrae36Name: 'Chiller Enable Command',
       ashrae36Section: '5.20',
-      patterns: [/chiller.?enable/i, /chiller.?start.?stop/i, /chiller.?command/i, /\bch.?\d+.?enable\b/i],
+      // 2026-12-30: the enable of a chiller interface: "Remote Start/Stop Input", "Run Enabled".
+      patterns: [/chiller.?enable/i, /chiller.?start.?stop/i, /chiller.?command/i, /\bch.?\d+.?enable\b/i, /^remote start\/stop\b/i, /^run enabled$/i],
       aliases: [
         'chiller start/stop',
         'chiller enable',
@@ -21959,6 +21960,7 @@ var EM_POINT_CATEGORIES = {
         /leaving.?cw.?temp/i,
         /tower.?supply.?temp/i,
         /tower.?leaving.?water/i,
+        /^leaving tower temp/i,
         /condenser.?supply.?temp/i,
         /condenser.?water.?temp.?from.?tower/i,
         /cws.?temp/i,
@@ -21993,6 +21995,7 @@ var EM_POINT_CATEGORIES = {
         /entering.?cw.?temp/i,
         /tower.?return.?temp/i,
         /tower.?entering.?water/i,
+        /^entering tower temp/i,
         /condenser.?water.?temp.?to.?tower/i,
         /cwr.?temp/i,
       ],
@@ -22372,7 +22375,8 @@ var EM_POINT_CATEGORIES = {
       required: true,
       ashrae36Name: 'Zone Air Temperature',
       ashrae36Section: 'FCU',
-      patterns: [/zone.?temp/i, /room.?temp/i, /space temp/i, /\bzat\b/i],
+      // 2026-12-30: a computer room unit sends its one reading as "Temperature"; its alarms call it the zone temperature.
+      patterns: [/zone.?temp/i, /room.?temp/i, /space temp/i, /\bzat\b/i, /^temperature$/i],
       aliases: ['zone temp', 'room temp', 'zone air temp', 'space temp', 'space temperature', 'zat'],
     },
     {
@@ -22828,7 +22832,8 @@ var EM_POINT_CATEGORIES = {
       ashrae36Name: 'Exhaust Fan Status',
       ashrae36Section: 'EF',
       // 2026-11-13: an enable is a command, not status. EF has no fan command category, so "Exhaust Fan Enable" is left unmapped.
-      patterns: [/exhaust fan.?status/i, /ef.?status/i, /fan.?status/i],
+      // 2026-12-30: the motor current of a two-speed fan ("SP01 Hi Spd Amps") shows that the fan runs.
+      patterns: [/exhaust fan.?status/i, /ef.?status/i, /fan.?status/i, /\b(?:hi|high|lo|low) spd amps$/i],
       aliases: [
         'exhaust fan status',
         'ef status',
@@ -27470,6 +27475,21 @@ function emDamperEvidence(pointNames) {
   }
   return '';
 }
+// Airflow control valves (a laboratory room controller): the valve that measures and sets the airflow stands in the place of the zone damper. '' = not shown.
+function emAirflowValveEvidence(pointNames) {
+  if (pointNames.some(function (name) { return /damper/i.test(name); })) return '';
+  return pointNames.some(function (name) { return /\bvalve flow (?:feedback|set ?point)\b/i.test(name); }) ? 'airflow control valves, no damper' : '';
+}
+// A packaged unit whose own controller does the cooling or heating: the BAS has an enable, modulation or capacity point and no valve point. '' = not shown.
+function emPackagedCoilControl(pointNames, valveKey) {
+  var kind = valveKey === 'clgValve' ? 'cool(?:ing)?' : 'heat(?:ing)?';
+  var control = new RegExp('^' + kind + ' (?:enable|modulate|capacity)$', 'i');
+  return pointNames.some(function (name) { return control.test(name); }) ? (valveKey === 'clgValve' ? 'cooling' : 'heating') + ' controlled by an enable, modulation or capacity point, no valve point' : '';
+}
+// The enable or command point of a compressor: a furnace with this point cools by the compressor, with or without a point named "Cooling Stage 1". '' = not shown.
+function emCompressorCoolingEvidence(pointNames) {
+  return pointNames.some(function (name) { return /^(?:dx )?compressor(?: (?:1|stage 1))? (?:enable|command)$/i.test(name); }) ? 'cooling by the compressor, which has its own command point' : '';
+}
 function emElectricReheat(pointNames) {
   for (var i = 0; i < pointNames.length; i++) {
     if (/\bscr\b/i.test(pointNames[i]) || /\belectric(al)?\s*(re)?heat/i.test(pointNames[i])) return true;
@@ -28073,6 +28093,15 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
   if ((category === 'vav' || category === 'fpb' || category === 'ddvav') && (catKey === 'dampCmd' || catKey === 'coldDampCmd' || catKey === 'hotDampCmd')) {
     why = emDamperEvidence(rawNames);
     source = 'damperEvidence';
+  } else if ((category === 'rtu' || category === 'ahu') && (catKey === 'clgValve' || catKey === 'htgValve') && emPackagedCoilControl(rawNames, catKey)) {
+    why = emPackagedCoilControl(rawNames, catKey);
+    source = 'coilType';
+  } else if (category === 'zone' && catKey === 'zoneDamper') {
+    why = emAirflowValveEvidence(rawNames);
+    source = 'damperEvidence';
+  } else if (category === 'furnace' && catKey === 'clgStage') {
+    why = emCompressorCoolingEvidence(rawNames);
+    source = 'coilType';
   } else if ((category === 'vav' || category === 'fpb') && catKey === 'reheatValve') {
     var _htg = emTerminalHeating(rawNames);
     if (emElectricReheat(rawNames)) {

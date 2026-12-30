@@ -187,5 +187,24 @@ const vrfRows = loadRows([
 check(vrfRows[0].category === 'vrf', 'stored fcu "VRF Outdoor Unit" resolves to vrf on load (got ' + vrfRows[0].category + ')');
 check(vrfRows[1].category === 'fcu', 'VRF indoor unit stays fcu (got ' + vrfRows[1].category + ')');
 
+// ── 2026-12-30: a compressor is the cooling stage of a furnace; airflow valves stand in the place of a zone damper ──
+const furnacePoints = { 'Supply Fan Enable': 'On', 'Fan Status': 'On', 'Zone Temp': '71', 'Gas Heating Stage 1': 'Off', 'Supply Air Temperature': '80' };
+const missingKeys = (row) => seqFor(row).comp.missingPoints.map((p) => p.categoryKey);
+const heatPumpFurnace = { id: 'syn-fu-a', category: 'furnace', subtype: 'sz', equipName: 'SYN FU-1', equipType: 'SYN FU-1', points: Object.assign({ 'Reversing Valve': 'Off', 'Compressor Enable': 'Off' }, furnacePoints) };
+check(missingKeys(heatPumpFurnace).indexOf('clgStage') === -1, 'furnace with a compressor enable point: no cooling stage is reported missing');
+check(missingKeys(Object.assign({}, heatPumpFurnace, { id: 'syn-fu-b', points: Object.assign({ 'Compressor Alarm': 'Off' }, furnacePoints) })).indexOf('clgStage') !== -1, 'furnace with only a compressor alarm: the cooling stage is still required');
+const labRoom = { id: 'syn-lab-a', category: 'zone', equipName: 'SYN Lab Control', equipType: 'SYN Lab Control', points: { 'Zone Temp': '70', 'SAV-1 Valve Flow Feedback': '400', 'SAV-1 Valve Flow Set Point': '400' } };
+check(missingKeys(labRoom).indexOf('zoneDamper') === -1, 'zone unit with airflow control valves: no zone damper is reported missing');
+check(missingKeys(Object.assign({}, labRoom, { id: 'syn-lab-b', points: { 'Zone Temp': '70', 'Zone Airflow': '400' } })).indexOf('zoneDamper') !== -1, 'zone unit with no valve point: the zone damper is still required');
+
+// ── 2026-12-30: points with a vendor name cover their category; a packaged unit with its own controller has no coil valve ──
+const lacks = (category, points, key, extra) => missingKeys(Object.assign({ id: 'syn-' + category + '-' + key + '-' + Object.keys(points)[0], category: category, equipName: 'SYN ' + category, equipType: 'SYN ' + category, points: points }, extra)).indexOf(key) !== -1;
+check(!lacks('ct', { 'Leaving Tower Temperature': '80', 'Fan Enable': 'On' }, 'cwst') && lacks('ct', { 'Leaving Tower Temperature': '80', 'Fan Enable': 'On' }, 'cwrt'), 'tower: the leaving temperature is the supply; the return is still required');
+check(!lacks('chwp', { 'Remote Start/Stop Input': 'On', 'Chiller Status': 'On' }, 'chillerEnable') && lacks('chwp', { 'Compressor Starts': '12', 'Chiller Status': 'On' }, 'chillerEnable'), 'chiller: a remote start is the enable; a count of starts is not');
+check(!lacks('ef', { 'SP01 Hi Spd Amps': '4', 'SP01 Hi Spd Enable': 'On' }, 'fanStatus') && lacks('ef', { 'SP01 Hi Spd Enable': 'On' }, 'fanStatus'), 'two-speed exhaust fan: the motor current is the status; the enable is not');
+check(!lacks('fcu', { 'Temperature': '70', 'Humidity': '40' }, 'zoneTemp') && lacks('fcu', { 'Temperature Setpoint': '70', 'Humidity': '40' }, 'zoneTemp'), 'computer room unit: "Temperature" is the zone temperature; a set point is not');
+const packagedPoints = { 'Supply Fan Enable': 'On', 'Supply Air Temperature': '60', 'Zone Temp': '70', 'Cooling Enable': 'On' };
+check(!lacks('rtu', packagedPoints, 'clgValve', { subtype: 'sz' }) && lacks('rtu', packagedPoints, 'htgValve', { subtype: 'sz' }), 'packaged unit with a cooling enable: no cooling valve is missing; heating is still required');
+
 console.log(passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
