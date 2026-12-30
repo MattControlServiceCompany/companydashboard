@@ -18,8 +18,8 @@ button[aria-pressed=true]{background:var(--mark);color:#191919;border-color:var(
 .over{position:fixed;z-index:2}.over button{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 #views{left:12px;bottom:12px;max-width:calc(100% - 180px);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:3px}#views button{flex:none}
 #pad{right:12px;bottom:12px;display:grid;grid-template-columns:repeat(3,44px);gap:4px;touch-action:none}#pad button{padding:0;width:44px;font-size:18px;line-height:1;user-select:none;-webkit-user-select:none;touch-action:none}#pad svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;vertical-align:middle}
-#open{right:12px;top:12px;z-index:1}#hint{left:12px;bottom:122px;background:rgba(20,20,20,.78);color:#fff;padding:9px 14px;border-radius:6px;font-size:14px;pointer-events:none;transition:opacity .5s;width:max-content;max-width:calc(100% - 24px)}#hint.off{opacity:0}
-#picked{left:12px;top:12px;width:min(320px,calc(100% - 120px));max-height:calc(100% - 100px);overflow:auto;background:var(--bg);border-radius:8px;padding:14px 16px;box-shadow:0 2px 12px rgba(0,0,0,.3)}#picked[hidden]{display:none}#picked h3{font-size:19px;font-weight:500;line-height:1.2;margin:0 40px 6px 0}#picked div+div h3{margin-top:12px}#picked ul{list-style:none;padding:0;font-size:14px}#picked li{margin:0 0 3px}#picked b{display:block;font-size:24px;font-weight:500;line-height:1.15}#picked .pair{display:flex;gap:24px;flex-wrap:wrap}#picked .pair span{font-size:14px;color:var(--soft)}#shut{position:absolute;right:4px;top:4px;border:0;box-shadow:none!important;width:44px;padding:0;font-size:20px;background:none}
+#open{right:12px;top:12px;z-index:1}#hint{left:12px;bottom:134px;background:rgba(20,20,20,.78);color:#fff;padding:9px 14px;border-radius:6px;font-size:14px;pointer-events:none;transition:opacity .5s;width:max-content;max-width:calc(100% - 24px)}#hint.off{opacity:0}
+#picked{left:12px;top:58px;width:min(320px,calc(100% - 120px));max-height:calc(100% - 200px);overflow:auto;background:var(--bg);border-radius:8px;padding:14px 16px;box-shadow:0 2px 12px rgba(0,0,0,.3)}#picked[hidden]{display:none}#picked h3{font-size:19px;font-weight:500;line-height:1.2;margin:0 40px 6px 0}#picked div+div h3{margin-top:12px}#picked ul{list-style:none;padding:0;font-size:14px}#picked li{margin:0 0 3px}#picked b{display:block;font-size:24px;font-weight:500;line-height:1.15}#picked .pair{display:flex;gap:24px;flex-wrap:wrap}#picked .pair span{font-size:14px;color:var(--soft)}#shut{position:absolute;right:4px;top:4px;border:0;box-shadow:none!important;width:44px;padding:0;font-size:20px;background:none}
 #panel{right:0;top:0;bottom:0;width:min(560px,100%);overflow:auto;background:var(--bg);box-shadow:0 0 24px rgba(0,0,0,.35);padding:14px 20px 40px;z-index:3}#panel[hidden]{display:none}#panel section{padding:18px 0;border-top:1px solid var(--line)}#panel section:first-of-type{border:0}#panel header button{flex:none}#panel header{display:flex;justify-content:space-between;gap:12px;align-items:start}#panel h1{font-size:22px;line-height:1.2;font-weight:500;margin:8px 0 4px}#panel button{box-shadow:none}
 .tools{display:grid;gap:12px}.tools label{display:grid;gap:4px;font-size:14px;color:var(--soft)}.tools .line{display:flex;gap:12px;align-items:end}.hour{flex:1}input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--model)}
 /* floor plan controls over the 3D model */
@@ -28,7 +28,7 @@ button[aria-pressed=true]{background:var(--mark);color:#191919;border-color:var(
 .ptop{position:absolute;left:12px;top:10px;right:calc(var(--side) + 12px);display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;pointer-events:none}.ptop>*{pointer-events:auto}.ptop button{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .punits{display:flex;gap:6px;align-items:center;font-size:13px}.punits span{background:var(--bg);padding:4px 8px;border-radius:6px}.punit{min-height:34px;padding:0 10px;font-size:14px}.hshort{display:none}.plegend{display:flex;gap:2px 12px;font-size:13px;line-height:1.2;align-items:center;padding:0 10px}.plegend span{white-space:nowrap}.plegend i,.prule i{display:inline-block;width:14px;height:14px;margin-right:4px;border-radius:2px;vertical-align:-2px;border:1px solid rgba(0,0,0,.25)}.plegend i+i{margin-left:-1px}
 .prule,.players{flex-basis:100%;max-width:480px;background:var(--bg);box-shadow:0 2px 12px rgba(0,0,0,.3);border-radius:8px;padding:8px 14px;font-size:14px}.prule[hidden],.players[hidden]{display:none}.prule ul{list-style:none;padding:0;margin:0 0 6px}.prule li{margin:0;min-height:24px}.prule p{margin:0}.heatkey{color:var(--heat);font-weight:700}.coolkey{color:var(--cool);font-weight:700}
-.players{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 14px}.players label{display:flex;align-items:center;gap:10px;min-height:44px}.players input{width:20px;height:20px;accent-color:var(--model)}
+.players{position:absolute;left:0;top:calc(100% + 6px);width:min(480px,100%);z-index:4;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 14px}.players label{display:flex;align-items:center;gap:10px;min-height:44px}.players input{width:20px;height:20px;accent-color:var(--model)}
 .pbar{position:absolute;left:12px;bottom:68px;right:calc(var(--side) + 12px);display:grid;grid-template-columns:minmax(0,max-content) minmax(120px,1fr);gap:12px;align-items:center;background:var(--bg);border-radius:6px;padding:0 8px;max-width:760px}.phour{font-size:14px;line-height:1.25}.pbar input{margin:0}
 .pside{color:var(--ink);position:absolute;right:0;top:0;bottom:0;width:380px;overflow:auto;background:var(--bg);box-shadow:0 0 18px rgba(0,0,0,.3);padding:12px 16px 40px;z-index:3}#plan[data-panel=page] .pside{width:min(780px,62vw)}
 .flabels{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}.flabels[hidden]{display:none}
@@ -44,7 +44,7 @@ table.values{font-size:14px;margin:4px 0}table.values th{font-weight:400;text-al
 body[data-view=floor] .labels{display:none}body:not([data-view=walk]) #pad{display:none}
 body[data-sheet=open] #views{max-width:calc(100% - 404px)}body[data-sheet=open] #pad{right:404px}
 @media(max-width:1000px){.hlong{display:none}.hshort{display:inline;font-size:14px}#pad{bottom:124px}}
-@media(max-width:700px){#plan,#plan[data-panel=page],#plan[data-panel]:not([data-panel=""]){--side:0px}.pbar{grid-template-columns:1fr;gap:0;bottom:64px}.phour{font-size:12px}
+@media(max-width:700px){#plan,#plan[data-panel=page],#plan[data-panel]:not([data-panel=""]){--side:0px}.pbar{grid-template-columns:1fr;gap:0;bottom:64px;padding-top:6px}.phour{font-size:12px}
  .pside,#plan[data-panel=page] .pside{top:auto;left:0;width:auto;height:46%;box-shadow:0 -4px 18px rgba(0,0,0,.3)}
  #plan[data-panel]:not([data-panel=""]) .pbar{bottom:calc(46% + 4px)}
  body[data-sheet=open] #views{display:none}body[data-sheet=open] #pad{right:10px;bottom:calc(46% + 56px)}}
@@ -54,9 +54,12 @@ body[data-sheet=open] #views{max-width:calc(100% - 404px)}body[data-sheet=open] 
 .chart{position:relative}.chart svg{display:block;width:100%;height:240px}.chart text{fill:var(--soft);font-size:13px}
 .tip{min-height:1.5em;font-size:14px;margin:6px 0 0}
 .row{display:grid;gap:2px;margin:10px 0}.row .bar{display:flex;align-items:center;gap:8px;white-space:nowrap}.row .bar i{height:16px;background:var(--model);border-radius:0 4px 4px 0;flex:0 0 auto}.row.key-row .bar i{background:var(--mark)}
-@media(max-width:700px){#views{left:0;right:0;bottom:8px;max-width:100%;padding:3px 12px}#pad{bottom:124px;right:10px}body:not([data-view=walk]) #pad{display:none}}
+@media(max-width:700px){#picked{top:104px;max-height:calc(100% - 260px)}#views{left:0;right:0;bottom:8px;max-width:100%;padding:3px 12px}#pad{bottom:124px;right:10px}body:not([data-view=walk]) #pad{display:none}}
 ul{margin:0;padding-left:1.1em;max-width:66ch}li{margin:0 0 8px}
 details{margin-top:14px}summary{cursor:pointer;padding:10px 0;min-height:44px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+/* the move pad stays clear of the side panel of a zone (right) and of the hour bar (phone: above the panel and the bar) */
+body:has(#plan[data-panel]:not([data-panel=""])) #pad{right:392px}body:has(#plan[data-panel=page]) #pad{right:calc(min(780px,62vw) + 12px)}
+@media(max-width:700px){body:has(#plan[data-panel]:not([data-panel=""])) #pad,body:has(#plan[data-panel=page]) #pad{right:10px;bottom:calc(46% + 72px)}}
 </style></head><body data-view="plan">
 <div id="plan" aria-label="Floor plan"></div>
 <div id="stage" role="application" aria-label="3D view of the building"><div id="nogl">The 3D view loads.</div></div>
@@ -87,16 +90,12 @@ for(const k of ['name','lead','meterTitle','meterText','useTitle','whatTitle','w
 D.notes.forEach(t=>$('notes').append(el('li',t)));
 D.facts.forEach(([v,t])=>{const d=el('div');d.append(el('b',v),el('span',t));$('facts').append(d)});
 M.forEach((m,i)=>$('month').append(new Option(m+' '+D.years[i],i)));
-let picked=null, spot=null, hour=14, month=5, timer=null, viewer=null;$('month').value=month;
+let picked=null, hour=14, month=5, timer=null, viewer=null;$('month').value=month;
 const clock=h=>(h%12||12)+(h<12?' AM':' PM');
-const temp=(z,k)=>z[k]&&z[k][month*24+hour]!=null?z[k][month*24+hour]/10:null;
-const inZone=p=>D.zones.findIndex(z=>{let hit=false;z.polygon.forEach((a,i)=>{const b=z.polygon[(i+1)%z.polygon.length];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit});return hit});
 function show(){
-  $('hourText').textContent=`${M[month]} ${D.years[month]}, ${clock(hour)} (standard time)`;
-  const f=v=>v==null?'No data':v.toFixed(1)+' °F',box=$('picked');box.replaceChildren();
+  $('hourText').textContent=`Sunlight at ${clock(hour)}, ${M[month]} (standard time)`;
+  const box=$('picked');box.replaceChildren();
   if(picked){const d=el('div');d.append(el('h3',picked.title));const u=el('ul');picked.lines.forEach(t=>u.append(el('li',t)));d.append(u);box.append(d)}
-  const z=D.zones[spot];
-  if(z){const d=el('div'),pair=el('div',null,'pair');d.append(el('h3',z.name),el('p',`Zone of ${z.unit}, ${n(z.area)} ft². Average day of the month.`,'small soft'));[[temp(z,'model'),'Model'],[temp(z,'measured'),'WebCTRL trend']].forEach(([v,t])=>{const e=el('div');e.append(el('b',f(v)),el('span',t));pair.append(e)});d.append(pair);box.append(d)}
   box.hidden=!picked;if(picked){const b=el('button','×');b.id='shut';b.setAttribute('aria-label','Close');b.onclick=()=>viewer.selectItem(null);box.append(b)}
 }
 const setTime=()=>{show();if(viewer)viewer.setTime(month,hour)};
@@ -150,7 +149,7 @@ const rooms=D.scene.architecture.rooms, inside=(point,polygon)=>{let hit=false;p
 const roomOfZone=D.zones.map(z=>rooms.findIndex(r=>r.polygon&&inside(z.middle,r.polygon)));
 const zonesOfArea=floorPlan.areas.map(a=>a.zoneIndex!=null?[a.zoneIndex]:[...new Set(a.unitList.flatMap(u=>u.zones))]);
 const areaOfZone=new Map();zonesOfArea.forEach((list,i)=>list.forEach(z=>{if(!areaOfZone.has(z))areaOfZone.set(z,i)}));
-const areaOfRoom=r=>{const z=zoneOfRoom(r);return z>=0&&areaOfZone.has(z)?areaOfZone.get(z):null};
+const areaOfRoom=r=>{const z=zoneOfRoom(r);if(z>=0&&areaOfZone.has(z))return areaOfZone.get(z);const at=rooms[r].label_at;return floor&&at?floor.areaAtFeet(at[0],at[1]):null};   // a zone with more rooms: the zone of the floor plan under the room label
 const zoneOfRoom=r=>roomOfZone.findIndex(x=>x===r);
 let syncing=false;
 function showInModel(area){                                       // the chosen zone is the chosen room of the 3D model
@@ -163,12 +162,12 @@ async function startViewer(){
   say('The 3D view loads.');await new Promise(r=>setTimeout(r,30));
   const textures=await loadBuildingImages(PICTURES);
   viewer=makeBuildingViewer($('stage'),Object.assign({zones:D.zones},D.scene),{textures,
-    onPick(item,index,point){
+    onPick(item,index){
       if(syncing)return;
       const byRoom=item&&item.room!=null?areaOfRoom(item.room):null;
       if(item&&byRoom!=null){picked=null;floorPlan.select(byRoom)}
       else if(item&&item.unit&&floorPlan.units.some(u=>u.label===item.unit)){picked=null;floorPlan.selectUnit(item.unit)}
-      else{picked=item;if(item){const z=item.zone!=null?item.zone:point?inZone(point):-1;spot=z>=0?z:null}}
+      else{if(item&&floorPlan.panel()){floorPlan.close();viewer.selectItem(index);return}picked=item}                    // one thing at a time: the card of a unit closes the panel of a zone
       show()},
     onView(name){mode=name==='walk'?'walk':name==='outside'?'outside':'top';document.body.dataset.view=mode==='walk'?'walk':'floor';pressed(mode);say(hints(name));
       if(mode==='walk'&&!VIEWS.walk&&viewer){VIEWS.walk={floor:false,labels:true};LAYERS.forEach(([key,,names])=>{if(names.length)VIEWS.walk[key]=names.some(n=>viewer.layers[n]&&viewer.layers[n].visible)})}

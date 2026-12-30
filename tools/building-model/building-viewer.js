@@ -167,6 +167,7 @@ function makeBuildingViewer(stage, scene, options) {
     const half = w.thickness_ft / 2, layerName = 'walls', isGlassWall = /glass/.test(w.kind), leftKey = finishKey(w.finish_a, w.color_a), rightKey = finishKey(w.finish_b, w.color_b);
     const where = (w.room_sides || []).filter(Boolean).map(r => roomNames[r] || r).join(' and ');
     const owner = item(w.kind === 'outside' ? 'Outside wall' : isGlassWall ? 'Glass partition' : 'Inside wall', [where && 'Between ' + where, `${feet(w.length)} long, ${feet(w.top_ft - w.base_ft)} high, ${(w.thickness_ft * 12).toFixed(1)} in. thick`, w.finish_a && 'Finish: ' + [...new Set([w.finish_a, w.finish_b].filter(Boolean))].join(' / ')]);
+    const paintFace = /^paint/.test(leftKey) ? leftKey : /^paint/.test(rightKey) ? rightKey : null;                  // the under side of the wall over an opening (soffit) shows the paint of the room, not the core
     const coreKey = w.kind === 'outside' ? (/^paint/.test(leftKey) === !(w.base_ft > 1) ? rightKey : leftKey) : 'paint|#d9d6cd', base = architecture.wall_base, baseKey = base && 'paint|' + base.color;
     const ends = { left: [wallEnd(w, true, true), wallEnd(w, false, true)], right: [wallEnd(w, true, false), wallEnd(w, false, false)] };
     const piece = (s0, s1, z0, z1) => {
@@ -180,7 +181,7 @@ function makeBuildingViewer(stage, scene, options) {
         if (/^paint/.test(rightKey)) quad(strip, owner, P(R0, -out, z0), P(R1, -out, z0), P(R1, -out, top), P(R0, -out, top));
       }
       const a = half - (w.kind === 'outside' && /^paint/.test(leftKey) ? .04 : 0), b = -half + (w.kind === 'outside' && /^paint/.test(rightKey) ? .04 : 0);      // the core stays behind a painted face: no line of the outside color in a room
-      quad(core, owner, P(L0, a, z1), P(R0, b, z1), P(R1, b, z1), P(L1, a, z1)); quad(core, owner, P(L1, a, z0), P(R1, b, z0), P(R0, b, z0), P(L0, a, z0));
+      quad(core, owner, P(L0, a, z1), P(R0, b, z1), P(R1, b, z1), P(L1, a, z1)); quad(z0 > w.base_ft + .05 && paintFace ? bucket(layerName, paintFace) : core, owner, P(L1, a, z0), P(R1, b, z0), P(R0, b, z0), P(L0, a, z0));
       quad(core, owner, P(L0, a, z0), P(R0, b, z0), P(R0, b, z1), P(L0, a, z1)); quad(core, owner, P(R1, b, z0), P(L1, a, z0), P(L1, a, z1), P(R1, b, z1));
     };
     const openings = [...(w.openings || [])].sort((a, b) => a.offset_ft - b.offset_ft);
@@ -188,15 +189,16 @@ function makeBuildingViewer(stage, scene, options) {
     openings.forEach(o => {
       const s0 = Math.max(0, o.offset_ft), s1 = Math.min(w.length, o.offset_ft + o.width_ft), z0 = w.base_ft + (o.sill_ft || 0), z1 = Math.min(w.top_ft, z0 + o.height_ft);
       if (s0 > at) piece(at, s0, w.base_ft, w.top_ft);
-      piece(s0, s1, w.base_ft, z0); piece(s0, s1, z1, w.top_ft); at = Math.max(at, s1);
-      drawOpening(w, o, s0, s1, z0, z1, where);
+      const glassAbove = o.above && o.above.kind === 'glass' && z1 < w.top_ft - .05;                     // the elevation shows glass (a transom) over the door: glass up to the wall top, with a bar at the door head
+      piece(s0, s1, w.base_ft, z0); if (!glassAbove) piece(s0, s1, z1, w.top_ft); at = Math.max(at, s1);
+      drawOpening(w, glassAbove ? Object.assign({}, o, { height_ft: w.top_ft - z0, horizontals_ft: [...(o.horizontals_ft || []), z1 - z0] }) : o, s0, s1, z0, glassAbove ? w.top_ft : z1, where, o);
     });
     piece(at, w.length, w.base_ft, w.top_ft);
   });
-  function drawOpening(w, o, s0, s1, z0, z1, where) {
+  function drawOpening(w, o, s0, s1, z0, z1, where, data) {
     if (/cased/.test(o.type)) return;
     const isDoor = /door/.test(o.type) || o.leafs > 0, frameKey = 'steel|' + (o.frame_color || '#5a5d60'), wide = o.frame_width_ft || .17, deep = Math.min(.42, w.thickness_ft) / 2;
-    const owner = item(isDoor ? 'Door ' + (o.tag || '') : 'Window ' + (o.tag || ''), [where && (w.kind === 'outside' ? 'Outside wall of ' : 'Between ') + where.replace(' and outside', '').replace(/^outside and /, ''), `${feet(o.width_ft)} wide, ${feet(o.height_ft)} high`, o.sill_ft > .3 && `Sill ${feet(o.sill_ft)} above the floor`, o.operable && 'Can be opened', o.note]);
+    const owner = item(isDoor ? 'Door ' + (o.tag || '') : 'Window ' + (o.tag || ''), [where && (w.kind === 'outside' ? 'Outside wall of ' : 'Between ') + where.replace(' and outside', '').replace(/^outside and /, ''), `${feet(o.width_ft)} wide, ${feet((data || o).height_ft)} high`, o.door_kind && 'Kind: ' + o.door_kind, o.above && 'Above the opening: ' + o.above.kind + (o.above.class === 'assumed' ? ' (assumed)' : ''), o.sill_ft > .3 && `Sill ${feet(o.sill_ft)} above the floor`, o.operable && 'Can be opened', o.note]);
     const bar = (a, b, c, d) => box('glazing', frameKey, owner, w.f, a, b, -deep, deep, c, d);
     bar(s0, s0 + wide, z0, z1); bar(s1 - wide, s1, z0, z1); bar(s0 + wide, s1 - wide, z1 - wide, z1);
     if (!isDoor || o.sill_ft > .3) bar(s0 + wide, s1 - wide, z0, z0 + wide);
@@ -208,9 +210,19 @@ function makeBuildingViewer(stage, scene, options) {
     }
     const count = o.leafs || 1, top = horizontals.length ? horizontals[horizontals.length - 1] : z1 - wide, leafWidth = (s1 - s0 - 2 * wide) / count;
     if (horizontals.length) { bar(s0, s1, top - wide / 2, top + wide / 2); box('glazing', 'glass|', owner, w.f, s0 + wide, s1 - wide, -.04, .04, top + wide / 2, z1 - wide); }
-    for (let i = 0; i < count; i++) {
-      const fromHinge = count === 2 ? i === 0 : o.hinge !== 'to', hinge = count === 2 ? (i ? s1 - wide : s0 + wide) : fromHinge ? s0 + wide : s1 - wide, sense = fromHinge ? 1 : -1, toLeft = o.swing_side === 'a' ? 1 : -1, open = w.kind === 'outside' || /sliding/.test(o.type) ? 0 : 1.15;
-      const along = [w.f.u[0] * sense * Math.cos(open) - w.f.u[1] * toLeft * Math.sin(open), w.f.u[1] * sense * Math.cos(open) + w.f.u[0] * toLeft * Math.sin(open)], f = { origin: [w.f.origin[0] + w.f.u[0] * hinge, w.f.origin[1] + w.f.u[1] * hinge], u: along }, leaf = (key, a, b, c, d, t) => box('glazing', key, owner, f, a, b, -t, t, c, d);
+    const kind = (o.door_kind || '').toLowerCase();
+    if (/sliding/.test(kind) || /sliding/.test(o.type)) {                          // sliding panels in the plane of the wall, on two tracks (bi-parting: two panels that meet in the middle; triple: three that overlap)
+      const inner = s1 - s0 - 2 * wide, panels = /triple/.test(kind) ? 3 : /bi-parting/.test(kind) || count > 1 ? 2 : 1, lap = panels === 3 ? .3 : 0, panelWidth = (inner + lap * (panels - 1)) / panels, rail = .2, bottom = z0 + .03;
+      for (let i = 0; i < panels; i++) {
+        const track = panels === 1 ? 0 : i % 2 ? .1 : -.1, f = { origin: [w.f.origin[0] - w.f.u[1] * track, w.f.origin[1] + w.f.u[0] * track], u: w.f.u }, p = s0 + wide + i * (panelWidth - lap), q = p + panelWidth, leaf = (key, a, b, c, d, t) => box('glazing', key, owner, f, a, b, -t, t, c, d);
+        leaf(frameKey, p, p + rail, bottom, top, .07); leaf(frameKey, q - rail, q, bottom, top, .07); leaf(frameKey, p + rail, q - rail, bottom, bottom + .5, .07); leaf(frameKey, p + rail, q - rail, top - rail, top, .07); leaf('glass|', p + rail, q - rail, bottom + .5, top - rail, .03);
+      }
+      return;
+    }
+    if (/partition/.test(kind)) { box('glazing', 'paint|#d8d4ca', owner, w.f, s0 + wide, s1 - wide, -.12, .12, z0 + .03, top); return; }          // folding partition: a closed wall of panels
+    for (let i = 0; i < count; i++) {                                              // swing leaves stand closed in the plane of the wall (pocket door: one closed leaf)
+      const fromHinge = count === 2 ? i === 0 : o.hinge !== 'to', hinge = count === 2 ? (i ? s1 - wide : s0 + wide) : fromHinge ? s0 + wide : s1 - wide, sense = fromHinge ? 1 : -1;
+      const f = { origin: [w.f.origin[0] + w.f.u[0] * hinge, w.f.origin[1] + w.f.u[1] * hinge], u: [w.f.u[0] * sense, w.f.u[1] * sense] }, leaf = (key, a, b, c, d, t) => box('glazing', key, owner, f, a, b, -t, t, c, d);
       if (o.leaf_glass) { const rail = .3; leaf(frameKey, 0, rail, z0 + .03, top, .07); leaf(frameKey, leafWidth - rail, leafWidth, z0 + .03, top, .07); leaf(frameKey, rail, leafWidth - rail, z0 + .03, z0 + .8, .07); leaf(frameKey, rail, leafWidth - rail, top - rail, top, .07); leaf('glass|', rail, leafWidth - rail, z0 + .8, top - rail, .03); } else leaf(finishKey(o.leaf_finish || 'wood', o.leaf_color || '#b98d5e'), 0, leafWidth, z0 + .03, top, .073);
       leaf('steel|#c9ccd0', leafWidth - .45, leafWidth - .12, z0 + 3.1, z0 + 3.2, .19);
     }
@@ -221,7 +233,7 @@ function makeBuildingViewer(stage, scene, options) {
   list(architecture, 'rooms').forEach((r, i) => { const owner = item((r.name + ' ' + (r.number || '')).trim(), [Math.round(Math.abs(area(r.polygon))).toLocaleString('en-US') + ' ft²', r.floor_finish && 'Floor: ' + r.floor_finish], { room: i }); flat('floor', finishKey(r.floor_finish, r.floor_color || '#b9b4aa', 'carpet'), owner, r.polygon, .02, true); });
   const roofs = list(architecture, 'roofs');
   slab('floor', 'concrete|#c9c6bf', 'concrete|#bdbab3', item('Floor slab'), scene.outside_line, -.6, 0);
-  list(architecture, 'ceilings').forEach(c => { const owner = item(c.name || 'Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (/open/.test(c.type)) return; if (!c.name) skirt('ceiling', 'paint|#e6e3dc', owner, c.polygon, c.height_ft, c.height_ft + .8); flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft, false, c.holes || holesIn(c.polygon)); });
+  list(architecture, 'ceilings').forEach(c => { const owner = item(c.name || 'Ceiling', [roomNames[c.room] || c.room, `${feet(c.height_ft)} above the floor`, c.type && c.type[0].toUpperCase() + c.type.slice(1)]); if (/open/.test(c.type)) return; if (!c.name) skirt('ceiling', 'paint|#e6e3dc', owner, c.polygon, c.height_ft, c.height_ft + .8); flat('ceiling', /tile/.test(c.type) ? 'ceiling|' + (c.color || '#f4f3ee') : /wood/.test(c.type) ? 'wood|' + (c.color || '#c79f6b') : 'paint|' + (c.color || '#f1efe9'), owner, c.polygon, c.height_ft + (c.z_bias || 0), false, c.holes || holesIn(c.polygon)); });
   list(architecture, 'columns').forEach(c => { const key = finishKey(c.finish, c.color || '#8c9094', c.finish ? 'paint' : 'steel'), size = [].concat(c.size_ft || .67), owner = item('Column', [c.shape && c.shape[0].toUpperCase() + c.shape.slice(1), size.map(v => (v * 12).toFixed(0) + ' in.').join(' x ')]), f = frame(c.at, c.rotation_deg), a = size[0] / 2, b = (size[1] || size[0]) / 2; c.shape === 'round' ? round('walls', key, owner, f, 0, 0, c.base_ft || 0, c.top_ft, a, a, 16) : box('walls', key, owner, f, -a, a, -b, b, c.base_ft || 0, c.top_ft); });
   // Where an outside wall stands beyond the edge of the roof deck (folded walls, saw-tooth walls), a flat strip joins the deck to the wall top: no gap between roof and walls.
   // The strip lies .06 ft under the deck and under the wall top, stretches 6 ft from the wall towards the deck, and a small triangle fills each corner between two strips. (The shape is an assumption: the drawings give the wall line and the deck edge, not the bay.)
@@ -376,7 +388,7 @@ function makeBuildingViewer(stage, scene, options) {
     } else if (/exhaust fan/.test(kind)) {
       round('equipment', 'steel|#b4b9bc', owner, f, 0, 0, z, z + h * .35, a * .6, a * .6, 20); round('equipment', 'steel|#c3c8cb', owner, f, 0, 0, z + h * .35, z + h, a, a * .55, 20);
     } else if (/heater/.test(kind) && !/water/.test(kind)) {
-      put('paint|#eceae3', -a, a, -b, b, z, z + h); put('louver|#8e9194', -a + .15, a - .15, -b + .15, b - .15, z - .02, z);
+      put('paint|#d9d6cf', -a, a, -b, b, z, z + h); put('louver|#6f7377', -a + .15, a - .15, -b + .15, b - .15, z - .02, z); put('louver|#6f7377', -a + .15, a - .15, b, b + .03, z + h * .15, z + h * .85);
     } else if (/water heater/.test(kind)) { round('equipment', 'paint|#cfd2d4', owner, f, 0, 0, z, z + h, a, a, 20);
     } else if (/tank/.test(kind)) { round('equipment', 'paint|#4b87b8', owner, f, 0, 0, z, z + h, a, a, 18);
     } else if (/condensate pump/.test(kind)) { put('plastic|#d9dcdd', -a, a, -b, b, z, z + h);
@@ -414,7 +426,10 @@ function makeBuildingViewer(stage, scene, options) {
       box(layerOf, 'paint|#e9e8e3', owner, f, -lengthHalf, lengthHalf, -.08, .08, level, level + .05); return;
     }
     const kind = l.kind.toLowerCase(), size = l.size_ft || [2, 2, .3], [a, b, h] = [size[0] / 2, (size[1] || size[0]) / 2, size[2] || .3], f = frame(l.at, l.rotation_deg), z = l.z_ft, owner = item('Light ' + (l.tag || ''), [l.kind[0].toUpperCase() + l.kind.slice(1), l.watts && l.watts + ' W', l.emergency && 'Also emergency light']), put = (key, ...p) => box(layerOf, key, owner, f, ...p);
-    if (/exit/.test(kind)) { put('paint|#f4f4f0', -.5, .5, -.06, .06, z - .35, z + .35); put('plastic|#c02a20', -.36, .36, -.075, .075, z - .16, z + .16); return; }
+    if (/exit/.test(kind)) { put('steel|#5d6165', -a, a, -b, b, z - h / 2, z + h / 2); put('plastic|#b32a22', -a + .05, a - .05, -b - .01, b + .01, z - h / 2 + .05, z + h / 2 - .05); // the word on both faces, letters of small bars (5 rows)
+      const word = ['1110101010111', '1000101010010', '1100010010010', '1000101010010', '1110101010010'], step = a * 1.5 / word[0].length, rowHigh = h * .6 / word.length;
+      word.forEach((row, r) => { for (let i = 0; i < row.length; i++) { if (row[i] !== '1') continue; let j = i; while (row[j + 1] === '1') j++; const top = z + h * .3 - r * rowHigh, x0 = -a * .75 + i * step, x1 = -a * .75 + (j + 1) * step; put('plastic|#f6efe6', x0, x1, -b - .02, -b - .01, top - rowHigh, top); put('plastic|#f6efe6', -x1, -x0, b + .01, b + .02, top - rowHigh, top); i = j; } });
+      return; }
     if (/downlight|recessed round|can/.test(kind)) { round(layerOf, 'paint|#e8e7e2', owner, f, 0, 0, z - .03, z + .02, Math.max(a, .28), Math.max(a, .28), 18); round(layerOf, 'lamp|', owner, f, 0, 0, z - .05, z - .03, Math.max(a, .28) * .78, Math.max(a, .28) * .78, 18); return; }
     if (/pole/.test(kind)) { round(layerOf, 'steel|#3d4042', owner, f, 0, 0, -.7, z, .22, .16, 10); put('steel|#3d4042', -.2, 2, -.45, .45, z, z + .25); put('lamp|', .3, 1.9, -.35, .35, z - .03, z); return; }
     if (/bollard/.test(kind)) { const post = l.size_ft && l.size_ft[2] < 2 ? l.size_ft[2] : 0; if (post) { round(layerOf, 'steel|#3d4042', owner, f, 0, 0, -.7, post, .08, .08, 8); put('steel|#3d4042', -a, a, -b, b, post - .1, post + .25); put('lamp|', -a + .05, a - .05, b, b + .02, post - .05, post + .2); return; } round(layerOf, 'steel|#3d4042', owner, f, 0, 0, -.6, 3, .28, .28, 14); round(layerOf, 'lamp|', owner, f, 0, 0, 2.5, 2.85, .3, .3, 14); return; }
@@ -570,9 +585,10 @@ function makeBuildingViewer(stage, scene, options) {
   // ---------- pick
   const ray = new T.Raycaster(), highlight = new T.Group(); view.add(highlight);
   const highlightMaterial = new T.MeshBasicMaterial({ color: '#ffd21c', transparent: true, opacity: .5, depthTest: false, side: T.DoubleSide });
+  const roomHighlightMaterial = new T.MeshBasicMaterial({ color: '#ffd21c', transparent: true, opacity: .5, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });   // a chosen room is marked on its floor and is not seen through a roof, a wall or furniture; a chosen unit is
   function selectItem(index, point) {
     highlight.children.slice().forEach(c => { c.geometry.dispose(); highlight.remove(c); });
-    if (index != null) { const points = []; pickable.forEach(m => { const p = m.geometry.attributes.position.array; m.userData.owner.forEach((o, i) => { if (o === index) for (let k = i * 9; k < i * 9 + 9; k++) points.push(p[k]); }); }); if (points.length) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(points, 3)); const m = new T.Mesh(g, highlightMaterial); m.renderOrder = 9; highlight.add(m); } }
+    if (index != null) { const points = []; pickable.forEach(m => { const p = m.geometry.attributes.position.array; m.userData.owner.forEach((o, i) => { if (o === index) for (let k = i * 9; k < i * 9 + 9; k++) points.push(p[k]); }); }); if (points.length) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(points, 3)); const m = new T.Mesh(g, items[index].room != null && !items[index].unit ? roomHighlightMaterial : highlightMaterial); m.renderOrder = 9; highlight.add(m); } }
     if (options.onPick) options.onPick(index == null ? null : items[index], index, point && [point.x + middle[0], middle[1] - point.z]); redraw();
   }
   function hitAt(clientX, clientY) {

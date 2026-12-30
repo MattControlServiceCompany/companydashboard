@@ -118,8 +118,8 @@ function makeFloorPlan(host, options) {
 
 
   // ---------- side panel
-  const closeSide = () => { panelMode = null; selectedLine = null; pageEntry = null; side.hidden = true; listButton.setAttribute('aria-expanded', 'false'); host.dataset.panel = ''; emit('panel', null); };
-  const openSide = mode => { panelMode = mode; side.hidden = false; listButton.setAttribute('aria-expanded', mode === 'list'); host.dataset.panel = mode; renderSide(); emit('panel', mode); };
+  const closeSide = () => { const hadZone = selectedZone != null; panelMode = null; selectedLine = null; selectedZone = null; selectedUnit = null; pageEntry = null; side.hidden = true; listButton.setAttribute('aria-expanded', 'false'); host.dataset.panel = ''; if (hadZone) emit('select', null); emit('panel', null); };
+  const openSide = mode => { panelMode = mode; layersBox.hidden = true; layersButton.setAttribute('aria-expanded', 'false'); side.hidden = false; listButton.setAttribute('aria-expanded', mode === 'list'); host.dataset.panel = mode; renderSide(); emit('panel', mode); };
   const shutButton = label => { const b = make('button', { class: 'shut', 'aria-label': label }, '×'); b.onclick = closeSide; return b; };
 
   const distinctHours = u => new Set(u.lines.flatMap(l => l.hours)).size;
@@ -128,7 +128,7 @@ function makeFloorPlan(host, options) {
     const items = [...units, ...handlers].filter(u => u.lines.length).sort((a, b) => trouble(b) - trouble(a) || distinctHours(b) - distinctHours(a) || b.lines.length - a.lines.length);
     const head = make('header'); head.append(make('h2', null, 'What is wrong now'), shutButton('Close the list'));
     side.append(head, make('p', { class: 'small soft' }, 'Measured in the 168 hours that end ' + hourText(plan.hours - 1) + ', standard time. A room inside its set points is not listed. No cost is shown: the model has no cost for a single zone.'));
-    if (!items.length) side.append(make('p', null, 'No line in this week.'));
+    if (!items.length) side.append(make('p', null, 'No problem was found in this week.'));
     const list = make('ol', { class: 'issues' });
     items.forEach((u, rank) => {
       const li = make('li'), name = make('button', { class: 'issue' }, (rank + 1) + '. ' + u.name); name.onclick = () => chooseUnit(u, null);
@@ -204,11 +204,11 @@ function makeFloorPlan(host, options) {
     if (cameFromList) { const back = make('button', { class: 'back' }, 'Back to the list'); back.onclick = () => { cameFromList = false; selectedLine = null; openSide('list'); }; side.append(back); }
     if (area) {
       const now = zoneNow(selectedZone, hour);
-      side.append(make('p', { class: 'state' }, now.temp == null ? 'No temperature in this hour.' : now.temp.toFixed(1) + ' °F. ' + stateName[now.state] + (now.heat != null && now.cool != null ? ' (' + now.heat.toFixed(1) + ' to ' + now.cool.toFixed(1) + ' °F).' : '.')));
+      side.append(make('p', { class: 'state' }, now.temp == null ? !serving.length ? 'No WebCTRL unit is matched to this zone.' : 'No temperature in this hour: ' + serving.map(u => u.label + (u.series.temp && u.series.temp.some(x => x != null) ? ' has no sample in this hour' : ' has no trend')).join(', ') + '.' : now.temp.toFixed(1) + ' °F. ' + stateName[now.state] + (now.heat != null && now.cool != null ? ' (' + now.heat.toFixed(1) + ' to ' + now.cool.toFixed(1) + ' °F).' : '.')));
       const ownPage = area.ref && pageOf(area.ref); if (ownPage && !serving.length) side.append(pageButton(ownPage, 'zone'));
       if (area.ref && unitPages[area.ref] && !pageOf(area.ref)) side.append(make('p', { class: 'small soft' }, 'No WebCTRL page link: the page file is missing in the data.'));
     }
-    side.append(make('p', { class: 'small soft' }, 'Values are the average of the hour that starts at ' + hourText(hour) + ', standard time. A dash means no sample.'));
+    if (selectedZone == null || unitsOfArea[selectedZone].length) side.append(make('p', { class: 'small soft' }, 'Values are the average of the hour that starts at ' + hourText(hour) + ', standard time. A dash means no sample.'));
     if (tabs.length > 1) { const row = make('div', { class: 'tabs', role: 'group', 'aria-label': 'Unit' }); tabs.forEach(u => { const b = make('button', { 'aria-pressed': u === selectedUnit }, u.isHandler ? u.label + ' (air handler)' : u.label); b.onclick = () => { selectedUnit = u; selectedLine = null; renderSide(); }; row.append(b); }); side.append(row); }
     const u = selectedUnit; if (!u) return;
     const unitHead = make('h3'); unitHead.append(u.name); side.append(unitHead);
@@ -237,7 +237,7 @@ function makeFloorPlan(host, options) {
 
   listButton.onclick = () => { if (panelMode === 'list') closeSide(); else { selectedZone = null; selectedUnit = null; selectedLine = null; cameFromList = false; pageEntry = null; openSide('list'); emit('select', null); } };
   slider.oninput = () => { hour = +slider.value; paint(); };
-  addEventListener('keydown', e => { if (e.key === 'Escape' && panelMode) { closeSide(); emit('select', null); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && panelMode) closeSide(); });
   paint();
   return {
     on(name, handler) { (listeners[name] = listeners[name] || []).push(handler); }, topBar: top, layersBox, host,

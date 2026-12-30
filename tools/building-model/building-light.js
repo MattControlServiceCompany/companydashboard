@@ -77,6 +77,7 @@ void main(){ vec3 c=mix(texture2D(first,q).rgb,texture2D(sum,q).rgb,share)*expos
   const runStep = (material, to) => { page.material = material; renderer.setRenderTarget(to); renderer.render(pageView, flat); };
 
   // ---------- one time of the day
+  const ROOM_FILL = 1.7;                                                        // room light that fills the shadow side of a wall: Extra White paint looked gray at 1
   const now = { sun: new T.Vector3(0, 1, 0), sunColor: black(), skyColor: black(), bounce: black(), lamps: black(), film: 1, insideGain: 1 };
   const why = {}; let shadowDraws = 0, lastScene = null, placePixels = null, count = 0, timer = 0, width = 0, height = 0;
   const isInside = (x, z) => { if (!placePixels) return false; const b = place.placeBox.value, i = Math.floor((x - b.x) / b.z * placePixels.width), j = Math.floor((z - b.y) / b.w * placePixels.height); return i >= 0 && j >= 0 && i < placePixels.width && j < placePixels.height && placePixels.data[(j * placePixels.width + i) * 4 + 1] > 127; };
@@ -119,7 +120,7 @@ void main(){ vec3 c=mix(texture2D(first,q).rgb,texture2D(sum,q).rgb,share)*expos
     if (lamp.intensity) castLamp();
     dirty = false;
     place.outUp.value.copy(now.skyColor).multiplyScalar(.5); place.outDown.value.copy(now.bounce); place.cut.value = turned ? .06 + .86 * ((i * .618034 + .5) % 1) : .5;
-    place.inUp.value.copy(now.lamps).multiplyScalar(.4).add(now.skyColor.clone().multiplyScalar(.08)).multiplyScalar(now.insideGain); place.inDown.value.copy(now.lamps).multiplyScalar(.42).add(now.skyColor.clone().multiplyScalar(.05)).multiplyScalar(now.insideGain);
+    place.inUp.value.copy(now.lamps).multiplyScalar(.4).add(now.skyColor.clone().multiplyScalar(.08)).multiplyScalar(now.insideGain * ROOM_FILL); place.inDown.value.copy(now.lamps).multiplyScalar(.42).add(now.skyColor.clone().multiplyScalar(.05)).multiplyScalar(now.insideGain * ROOM_FILL);
   };
   const show = () => { const u = lastStep.uniforms; u.first.value = quick.texture; u.sum.value = sums[count % 2].texture; u.share.value = count < 3 ? 0 : Math.min(1, (count - 2) / 14); u.film.value = now.film; runStep(lastStep, null); };
   const camSpot = () => { dome.position.copy(camera.position); place.hazeFrom.value = 500 + camera.position.length(); };

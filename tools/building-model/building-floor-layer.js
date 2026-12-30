@@ -7,7 +7,7 @@
  * const layer = makeFloorLayer(viewer, floorPlan, { stage, walls, graphic, fit, zones });
  *   viewer: makeBuildingViewer() (uses viewer.layers.floor.group.parent, viewer.camera, viewer.orbit, viewer.redraw, viewer.view)
  *   floorPlan: makeFloorPlan()   walls: scene.architecture.walls (the viewer centers the building on them)   graphic: { maps }  fit: floorplan_data.fit_graphic()  zones: zones of the building file
- * layer.setVisible(on), layer.refresh(), layer.focus(area), layer.cameraTop(), layer.cameraOutside(), layer.areaAtClient(x, y), layer.visible
+ * layer.setVisible(on), layer.refresh(), layer.focus(area), layer.cameraTop(), layer.cameraOutside(), layer.areaAtClient(x, y), layer.areaAtFeet(east, north), layer.visible
  */
 function makeFloorLayer(viewer, floorPlan, options) {
   const T = THREE, { stage, graphic, fit } = options, areas = floorPlan.areas, colors = floorPlan.colors, one = floorPlan.one;
@@ -119,27 +119,42 @@ function makeFloorLayer(viewer, floorPlan, options) {
   const textWidth = (text, bold) => { const key = (bold ? 'b' : 'n') + text; if (!widths.has(key)) { measure.font = (bold ? 'bold ' : '') + '12px Arial, sans-serif'; widths.set(key, measure.measureText(text).width + 10); } return widths.get(key); };
   const shortName = name => name.split(/,| and /)[0].trim();
   const areaOnScreen = screen => Math.abs(screen.reduce((s, p, i) => { const q = screen[(i + 1) % screen.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+  // a wall between the eye and the floor point under a text (the wall is not glass and has no glass opening at that height)
+  const eyeRay = new T.Raycaster(), floorPlane = new T.Plane(new T.Vector3(0, 1, 0), -.2), floorPoint = new T.Vector3();
+  function blockedByWall(screenX, screenY) {
+    eyeRay.setFromCamera(new T.Vector2(screenX / stage.clientWidth * 2 - 1, 1 - screenY / stage.clientHeight * 2), viewer.camera); if (!eyeRay.ray.intersectPlane(floorPlane, floorPoint)) return false;
+    const eye = viewer.camera.position, ex = eye.x + middle[0], ey = middle[1] - eye.z, dx = floorPoint.x + middle[0] - ex, dy = middle[1] - floorPoint.z - ey;
+    return options.walls.some(w => {
+      if (/glass/.test(w.kind)) return false;
+      const ux = w.to[0] - w.from[0], uy = w.to[1] - w.from[1], den = dx * uy - dy * ux; if (Math.abs(den) < 1e-9) return false;
+      const t = ((w.from[0] - ex) * uy - (w.from[1] - ey) * ux) / den, s = ((w.from[0] - ex) * dy - (w.from[1] - ey) * dx) / den; const pad = (w.thickness_ft || .5) / 2 / Math.hypot(ux, uy); if (t <= .001 || t >= .999 || s < -pad || s > 1 + pad) return false;       // the wall reaches half its thickness past each end: no gap at a corner
+      const z = eye.y + (floorPoint.y - eye.y) * t, base = w.base_ft || 0, along = Math.max(0, Math.min(1, s)) * Math.hypot(ux, uy); if (z < base || z > w.top_ft) return false;
+      return !(w.openings || []).some(o => (o.leaf_glass || /window|storefront/.test(o.type)) && along >= o.offset_ft && along <= o.offset_ft + o.width_ft && z >= base + (o.sill_ft || 0) && z <= base + (o.sill_ft || 0) + o.height_ft);
+    });
+  }
   function placeLabels() {                                                                                   // larger zones first; a text is placed only if it lies inside its zone and does not touch a text placed before
     const hour = floorPlan.hour(), now = states(hour), taken = [], work = [];
     areas.forEach((a, i) => { const L = labelEl[i]; if (!L) return; const screen = outlineFeet[i].map(screenOf); if (screen.some(p => p[2] > 1)) { L.e.hidden = true; return; } work.push({ i, L, screen, size: areaOnScreen(screen) }); });
     work.sort((p, q) => (q.i === pickedArea) - (p.i === pickedArea) || q.size - p.size).forEach(({ i, L, screen }) => {
       const a = areas[i], n = now[i], [cx, cy] = centerOf(screen, outlineFeet[i], i), hasTemp = n.temp != null && floorPlan.biggestOfUnit[i], hasSp = hasTemp && n.heat != null && n.cool != null;
-      const text = { name: a.name, short: shortName(a.name), temp: hasTemp ? n.temp.toFixed(1) + ' °F' : '', sp: hasSp ? one(n.heat) + ' / ' + one(n.cool) : '' };
-      const tiers = [['name', 'temp', 'sp'], ['short', 'temp', 'sp'], ['temp', 'sp'], ['short', 'temp'], ['temp'], ['short']].map(t => t.filter(k => text[k]));
+      const unit = !hasTemp && floorPlan.biggestOfUnit[i] && a.unitList.length ? a.unitList[0] : null;                       // a gray zone that has a unit says which unit and why it is gray
+      const text = { name: a.name, short: shortName(a.name), temp: hasTemp ? n.temp.toFixed(1) + ' °F' : '', sp: hasSp ? one(n.heat) + ' / ' + one(n.cool) : '', unit: unit ? unit.label + (unit.series.temp && unit.series.temp.some(x => x != null) ? ': no sample this hour' : ': no trend') : '' };
+      const tiers = [['name', 'temp', 'sp'], ['name', 'unit'], ['short', 'temp', 'sp'], ['short', 'unit'], ['temp', 'sp'], ['short', 'temp'], ['unit'], ['temp'], ['short']].map(t => t.filter(k => text[k]));
       if (i === pickedArea && text.temp) tiers.splice(0, tiers.length, ...tiers.filter(t => t.includes('temp')));
       let chosen = null, rect = null;
       for (const rows of tiers) {
         if (!rows.length) continue;
-        const wide = Math.max(...rows.map(k => textWidth(text[k], k === 'temp'))), high = rows.length * lineHeight, top = cy - high / 2;
+        const wide = Math.max(...rows.map(k => textWidth(text[k], k === 'temp' || k === 'unit'))), high = rows.length * lineHeight, top = cy - high / 2;
         const inside = rows.every((k, r) => { const y = top + (r + .5) * lineHeight, probes = [y - lineHeight / 2 + 1, y, y + lineHeight / 2 - 1].map(yy => chordAt(screen, yy, cx)); return probes.every(c => c && c[1] - cx >= wide / 2 && cx - c[0] >= wide / 2); });
         const candidate = [cx - wide / 2, top, cx + wide / 2, top + high];
         if (inside && candidate[0] >= 2 && candidate[2] <= stage.clientWidth - 2 && candidate[1] >= 2 && candidate[3] <= stage.clientHeight - 2 && !taken.some(t => candidate[0] < t[2] && candidate[2] > t[0] && candidate[1] < t[3] && candidate[3] > t[1])) { chosen = rows; rect = candidate; break; }
       }
       if (!chosen && i === pickedArea && text.temp) { chosen = ['temp']; const wide = textWidth(text.temp, true); rect = [cx - wide / 2, cy - lineHeight / 2, cx + wide / 2, cy + lineHeight / 2]; }          // the chosen zone always shows its temperature
       if (!chosen) { L.e.hidden = true; return; }
+      if (viewer.view() === 'walk' && blockedByWall(cx, cy)) { L.e.hidden = true; return; }                      // in the walk view a text behind a wall is not shown
       taken.push(rect);
-      L.e.hidden = false; L.name.hidden = !(chosen.includes('name') || chosen.includes('short')); L.temp.hidden = !chosen.includes('temp'); L.sp.hidden = !chosen.includes('sp');
-      const shown = chosen.includes('name') ? text.name : text.short; if (L.name.textContent !== shown) L.name.textContent = shown; L.temp.textContent = text.temp; L.heat.textContent = one(n.heat); L.cool.textContent = one(n.cool);
+      L.e.hidden = false; L.name.hidden = !(chosen.includes('name') || chosen.includes('short')); L.temp.hidden = !(chosen.includes('temp') || chosen.includes('unit')); L.sp.hidden = !chosen.includes('sp');
+      const shown = chosen.includes('name') ? text.name : text.short; if (L.name.textContent !== shown) L.name.textContent = shown; L.temp.textContent = chosen.includes('unit') ? text.unit : text.temp; L.heat.textContent = one(n.heat); L.cool.textContent = one(n.cool);
       L.e.style.transform = 'translate(' + Math.round(cx) + 'px,' + Math.round(cy) + 'px) translate(-50%,-50%)';
     });
   }
@@ -196,7 +211,8 @@ function makeFloorLayer(viewer, floorPlan, options) {
     if (!fitDistance || Math.abs(state.distance - fitDistance) / fitDistance > .12 || state.tilt < 1.4) return false;
     fitState(state, buildingPoints()); fitDistance = state.distance; animateTo(state, 300); return true;
   };
-  const cameraOutside = () => { const state = { target: new T.Vector3(0, 6, 0), turn: topTurn + .6, tilt: .5, distance: 300 }; fitState(state, buildingPoints().concat(buildingPoints().map(p => p.clone().setY(18)))); animateTo(state); };
+  const cameraOutside = () => { const far = 4 * Math.max(...buildingPoints().map(p => p.length()));                 // the first guess stands outside of the building: a corner behind the camera gives a wrong fit
+    const state = { target: new T.Vector3(0, 6, 0), turn: topTurn + .6, tilt: .5, distance: far }; fitState(state, buildingPoints().concat(buildingPoints().map(p => p.clone().setY(18)))); animateTo(state); };
   function focus(areaIndex) {                                                                                // the chosen zone stays in the free part of the stage
     if (areaIndex == null || !areas[areaIndex]) return; const feet = outlineFeet[areaIndex], x = feet.reduce((s, p) => s + p[0], 0) / feet.length, y = feet.reduce((s, p) => s + p[1], 0) / feet.length;
     const sheetSide = floorPlan.host.querySelector('.pside'), sheet = sheetSide && !sheetSide.hidden && sheetSide.getBoundingClientRect().width >= stage.clientWidth * .9, flat = current();
@@ -213,12 +229,14 @@ function makeFloorLayer(viewer, floorPlan, options) {
 
   // ---------- pointer: choose a zone, mouse over a zone
   const ray = new T.Raycaster(), plane = new T.Plane(new T.Vector3(0, 1, 0), -.2), hitPoint = new T.Vector3();
-  const areaAtClient = (clientX, clientY) => {
-    const r = stage.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((clientX - r.left) / r.width * 2 - 1, 1 - (clientY - r.top) / r.height * 2), viewer.camera);
-    if (!ray.ray.intersectPlane(plane, hitPoint)) return null; const x = hitPoint.x + middle[0], y = middle[1] - hitPoint.z;
-    if (useGraphic) { const [px, py] = toPicture(x, y), ix = Math.round(px - box.x0 + graphic.maps[0].offset[0] - graphic.maps[0].offset[0]), iy = Math.round(py - box.y0); if (ix < 0 || iy < 0 || ix >= width || iy >= height) return null; const id = idPicture[iy * width + ix]; return id ? id - 1 : null; }
+  const areaAtFeet = (x, y) => {
+    if (useGraphic) { const [px, py] = toPicture(x, y), ix = Math.round(px - box.x0), iy = Math.round(py - box.y0); if (ix < 0 || iy < 0 || ix >= width || iy >= height) return null; const id = idPicture[iy * width + ix]; return id ? id - 1 : null; }
     const inside = polygon => { let hit = false; polygon.forEach((a, i) => { const b = polygon[(i + 1) % polygon.length]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) hit = !hit; }); return hit; };
     const index = outlineFeet.findIndex(inside); return index >= 0 ? index : null;
+  };
+  const areaAtClient = (clientX, clientY) => {
+    const r = stage.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((clientX - r.left) / r.width * 2 - 1, 1 - (clientY - r.top) / r.height * 2), viewer.camera);
+    if (!ray.ray.intersectPlane(plane, hitPoint)) return null; return areaAtFeet(hitPoint.x + middle[0], middle[1] - hitPoint.z);
   };
   let down = null, hoverAt = null, hoverQueued = false;
   stage.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, e.target]; tip.hidden = true; });
@@ -250,6 +268,6 @@ function makeFloorLayer(viewer, floorPlan, options) {
   floorPlan.on('select', i => { pickedArea = i == null ? null : i; dirty = true; });
   requestAnimationFrame(tick);
   return {
-    get visible() { return group.visible; }, setVisible(on) { group.visible = on; if (!on) tip.hidden = true; lastKey = ''; dirty = true; exposureFix(); viewer.redraw(); }, setLabels(on) { labelsOn = on; labelBox.hidden = !on; dirty = true; viewer.redraw(); }, refresh, focus, cameraTop, cameraOutside, refit, areaAtClient, ready, middle, world,
+    get visible() { return group.visible; }, setVisible(on) { group.visible = on; if (!on) tip.hidden = true; lastKey = ''; dirty = true; exposureFix(); viewer.redraw(); }, setLabels(on) { labelsOn = on; labelBox.hidden = !on; dirty = true; viewer.redraw(); }, refresh, blockedByWall, focus, cameraTop, cameraOutside, refit, areaAtClient, areaAtFeet, ready, middle, world,
   };
 }
