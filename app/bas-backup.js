@@ -816,16 +816,29 @@
   }
 
   /**
-   * The backup file of the reader that waits for its import in this project, or null. A project with no record yet: the newest file. A project with a record:
+   * The backup file of the reader that waits for its import in this project, or null. A project with no record yet: the newest file of a server that no other
+   * project holds (otherRecords; the backup of another client is never offered here as waiting). A project with a record:
    * the newest file of a server that the record holds, when it is newer than the backup of the record. A file of another server is never named here: the user picks it in the review.
    */
-  function waitingFile(files, record) {
+  function waitingFile(files, record, otherRecords) {
     var servers = (record && record.servers) || {};
-    if (!Object.keys(servers).length) return newestOf(files);
+    if (!Object.keys(servers).length) {
+      return newestOf((files || []).filter(function (file) {
+        return !(otherRecords || []).some(function (otherRecord) { return !!heldServerOf(otherRecord, serverOfFileName(file.name), file.name); });
+      }));
+    }
     return newestOf((files || []).filter(function (file) {
       var held = heldServerOf(record, serverOfFileName(file.name), file.name);
       return !!held && !isImported(record, file.name) && dateOfFile(file) > (servers[held].backupDate || '');
     }));
+  }
+
+  /** The backup records of all the other projects. */
+  function recordsOfOtherProjects(pid) {
+    return sget('en_projects', [])
+      .filter(function (project) { return String(project.id) !== String(pid); })
+      .map(function (project) { return sget(KEY_PREFIX + project.id, null); })
+      .filter(Boolean);
   }
 
   /** The server of a record with the newest backup date, or '' when the record holds none. */
@@ -1256,7 +1269,7 @@
         return;
       }
       var line = '';
-      var waiting = waitingFile(list.files, record);
+      var waiting = waitingFile(list.files, record, recordsOfOtherProjects(pid));
       if (waiting) line = 'WebCTRL backup of ' + dateText(dateOfFile(waiting)) + ' found, not imported yet';
       else if (newest && held && !record.servers[held].share) line = 'WebCTRL backup of ' + dateText(record.servers[held].backupDate) + ': import it again to share its data with every user';
       slot.innerHTML =
@@ -1318,7 +1331,7 @@
       if (!document.getElementById(DIALOG_ID)) return;
       if (sharedFirst && sharedFirst(list.files)) return openShared(pid);
       var picked = list.files.filter(function (file) { return file.name === fileName; })[0];
-      var file = picked || waitingFile(list.files, sget(KEY_PREFIX + pid, null)) || newestOf(list.files);
+      var file = picked || waitingFile(list.files, sget(KEY_PREFIX + pid, null), recordsOfOtherProjects(pid)) || newestOf(list.files);
       if (!file) return dialog('WebCTRL backup', '<p style="' + NOTE_STYLE + '">The reader does not list a WebCTRL backup. Start the reader on this PC and put the full backup file in its backup folder.</p>', CLOSE_BUTTON);
       return step(pid, file);
     });

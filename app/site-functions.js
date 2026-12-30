@@ -2521,7 +2521,7 @@ var RELEASE_NOTES = [
     items: [
       { type: 'feature', text: 'WebCTRL backup: when the computer holds more than one backup file, the import window has a "Backup file" choice. A project can hold the backups of several servers.' },
       { type: 'fix', text: 'WebCTRL backup: a backup is named by its own server. Before, a server that was copied from another server had the name of that other server. A newer backup of the same server replaces the older one.' },
-      { type: 'fix', text: 'WebCTRL backup: the line "found, not imported yet" is about a server that the project has. The backup of another server does not start it.' },
+      { type: 'fix', text: 'WebCTRL backup: the line "found, not imported yet" is about a server that the project has. The backup of another server, or of a server that another project holds, does not start it.' },
     ] },
   { v: 'v2026.12.26.517', date: '2026-12-26', title: 'Calendar: events in a holiday need the Override priority',
     items: [

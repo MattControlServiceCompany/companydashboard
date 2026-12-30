@@ -218,9 +218,11 @@ eq([BasBackup.serverOfFileName('test_site_20261201_0500_full.zip'), BasBackup.se
 const named = BasBackup.withBackup(both, Object.assign({}, args, { header: Object.assign({}, header, { server: 'test_site', backupDate: '2026-12-28' }), file: 'test_site_20261228_1029_full.zip' }));
 eq(Object.keys(named.servers).sort(), Object.keys(both.servers).filter((name) => name !== 'test_server_one').concat('test_site').sort(), 'a server that was saved under another name is replaced by its newer backup; the other server stays');
 const fileOf = (name) => ({ name: name, mtime: 1 });
-const waits = (names, rec) => { const file = BasBackup.waitingFile(names.map(fileOf), rec); return file && file.name; };
+const waits = (names, rec, otherRecords) => { const file = BasBackup.waitingFile(names.map(fileOf), rec, otherRecords); return file && file.name; };
 const oneServer = BasBackup.withBackup(null, args);
 eq(waits([NE1, 'test_other_20261228_1205_full.zip'], null), 'test_other_20261228_1205_full.zip', 'a project with no record: the newest file waits');
+eq(waits([NE1], null, [oneServer]), null, 'a project with no record: the backup of a server that another project holds does not wait here');
+eq(waits([NE1, 'test_other_20261228_1205_full.zip'], null, [oneServer]), 'test_other_20261228_1205_full.zip', 'a project with no record: the backup of a server that no project holds waits');
 eq(waits([NE1, 'test_other_20261228_1205_full.zip'], oneServer), null, 'a newer file of ANOTHER server does not wait in a project that holds this server');
 eq(waits([NE1, 'test_site_20261228_1029_full.zip', 'test_other_20261229_1205_full.zip'], oneServer), 'test_site_20261228_1029_full.zip', 'a newer file of the same server waits');
 eq(waits(['test_site_20261101_0500_full.zip'], oneServer), null, 'an older file of the same server does not wait');
