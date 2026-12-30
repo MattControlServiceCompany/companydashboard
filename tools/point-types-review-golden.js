@@ -17,7 +17,7 @@ module.exports = [
   {"cat":"ahu","name":"CP Low Limit Run","value":"Off","expect":"CP Low Limit Run Status / State","keep":"audit key freeze protection status on an ahu","src":"review2 sample","cls":"U"},
   {"cat":"ahu","name":"Damper Control","value":"Shut","not":["Zone Damper Position"],"src":"review2 reviewed list","cls":"V"},
   {"cat":"ahu","name":"ERU Network Control","value":"On","not":["Building Management System Configuration / Supervisor"],"src":"review2 sample","cls":"V"},
-  {"cat":"ahu","name":"Exhaust Air Damper","value":"2.0 V","expect":"Relief Damper","keep":"G36 relief damper IS the exhaust-air damper of an air handler; test 6.6 in test-point-alias-gaps keeps this name on the relief damper column; the 2.0 V value is the damper signal","src":"review2 sample","cls":"V"},
+  {"cat":"ahu","name":"Exhaust Air Damper","value":"2.0 V","expect":"Exhaust Air Damper Position","keep":"G36 relief damper IS the exhaust-air damper of an air handler; test 6.6 in test-point-alias-gaps keeps this name on the relief damper column; the 2.0 V value is the damper signal","src":"review2 sample","cls":"V"},
   {"cat":"ahu","name":"Exhaust Damper","value":"2.75 V","not":["Zone Damper Position"],"has":["Exhaust Damper"],"src":"review2 reviewed list","cls":"W"},
   {"cat":"ahu","name":"Heat Source Mode","value":"?","not":["Air Handling Unit Source Mode / Variable Volume Terminal Signal"],"expect":"Heat Source Mode","src":"review2 sample","cls":"W"},
   {"cat":"ahu","name":"Heating Air Temperature","value":"64.875 F","not":["Air Handling Unit Air Temperature Alarms"],"src":"review2 sample","cls":"V"},

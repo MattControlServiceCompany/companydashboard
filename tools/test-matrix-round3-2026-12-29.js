@@ -178,6 +178,62 @@ const matrixSource = fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'),
 });
 check(coverOf('chwp', ['CH-1 Condenser Valve Signal', 'CH-1 Evaporator Valve Signal']).chwIsoValveCmd === 'CH-1 Evaporator Valve Signal', 'the evaporator valve is the chilled water isolation valve');
 check(coverOf('dhw', ['Mixing Valve Error', 'Mixing Valve Supply Temperature']).dhwMixingValve === 'Mixing Valve Supply Temperature', 'the mixing valve line takes the water of the valve, not its fault flag');
+// Round 5, labels: the unit that a tag names, and names that had a false or cut label.
+[
+  ['controls', 'RTU-2 Fan Status', 'On', 'Rooftop Unit 2 Fan Status'],
+  ['fire', 'Fire Alm Ahu-19', 'Normal', 'Air Handling Unit 19 Fire Alarm / Fault Flag'],
+  ['controls', 'ERU-1 - Exhaust Fan 2 Status', 'On', 'Energy Recovery Unit 1 Exhaust Fan 2 Status / State'],
+  ['fcu', 'UH-4 Heating Valve Signal', '0.0 V', 'Unit Heater 4 Heating Valve Position'],
+  ['doas', 'VCC-X Outside Air Temperature', '40.0', 'Outdoor Air Temperature'],
+  ['chwp', 'Module 1 3 Phase Volts', '480.0', 'Module 1 Voltage'],
+  ['chwp', 'Demand Levels 4 and 5', 'Off', 'Demand Levels 4 and 5'],
+  ['power', 'A-B Input RMS Voltage Above Threshold Alarm', 'Normal', 'Power Equipment Input Voltage A-B Alarm / Fault Flag'],
+  ['chwp', 'Oil Sump Temperature', '120.0', 'Chiller Oil Sump Temperature'],
+  ['hwp', 'Stack Temperature', '150.0', 'Boiler Stack Temperature'],
+  ['hwp', 'Steam Pressure', '5.0', 'Steam Pressure'],
+  ['hwp', 'Boiler 1 Low Water Alarm', 'Off', 'Boiler 1 Low Water Alarm / Fault Flag'],
+  ['hwp', 'Combustion Air Damper 1 Position', 'Open', 'Combustion Air Damper 1 Position Status / State'],
+  ['hwp', 'Combustion Fan Runtime Hours Exceeded', 'Normal', 'Combustion Fan Runtime Alarm / Fault Flag'],
+  ['meter', 'Instant Demand', '0.0 cu m/hr', 'Meter Instantaneous Flow'],
+  ['meter', 'Instant Demand', '0.0 L/min', 'Meter Instantaneous Flow'],
+  ['chwp', 'Cooling Tower Bypass Valve Signal - To Tower', '100.0 %', 'Cooling Tower Bypass Valve Signal (To Tower)'],
+  ['ct', 'Tower Bypass Valve Signal', '2.0 V', 'Cooling Tower Bypass Valve Signal'],
+  ['rtu', 'Cooling Set Point Signal', '5.7 V', 'Cooling Setpoint Signal'],
+  ['hwp', 'Boiler 1 Pump Enable', 'On', 'Boiler 1 Pump Enable Command'],
+  ['hwp', 'Boiler 1 Mixing Valve Signal', '5.0 V', 'Boiler 1 Mixing Valve Signal'],
+  ['chwp', 'Chilled-Water Bypass Valve', '10.0 %', 'Chilled Water Bypass Valve Position'],
+  ['chwp', 'Chiller 1 Latched Failure (Condenser Flow)', 'Normal', 'Chiller 1 Condenser Flow Alarm / Fault Flag'],
+  ['chwp', 'Chiller 3 Unavailable', 'Off', 'Chiller 3 Availability Status / State'],
+  ['rtu', 'Energy Wheel Supply Air Temperature', '71.25 F', 'Energy Wheel Supply Air Temperature'],
+  ['rtu', 'Hot Gas Reheat 1 Enable', 'Off', 'Hot Gas Reheat 1 Enable Command'],
+  ['rtu', 'Cooling Stage 1 Status', 'Off', 'Cooling Stage 1 Status / State'],
+  ['doas', 'Preheating Valve Signal', '0.0 V', 'Preheating Valve Signal'],
+  ['damper', 'Relief Plenum Low Limit Safety Alarm (Manual Reset)', 'Normal', 'Relief Plenum Low Limit Safety Alarm / Fault Flag'],
+  ['controls', 'Bypass A-B Voltage', '480.0', 'Bypass Voltage A-B'],
+  ['monitoring', 'CHW Cost Today', '16.0', 'Chilled Water Cost (Today)'],
+  ['fcu', 'Occupancy Mode', 'Occupied', 'Occupancy Mode Command'],
+  ['fcu', 'Relief Fan VFD Enabled, Status Is Off', 'Normal', 'Relief Fan Alarm / Fault Flag (Off While Enabled)'],
+  ['ahu', 'Exhaut Fan Status', 'On', 'Exhaust Fan Status'],
+].forEach(function (entry) {
+  const shown = labelOf(entry[1], entry[0], entry[2]);
+  check(shown === entry[3], entry[1] + ' (' + entry[0] + ') = ' + shown);
+});
+// Another fan proves nothing about the fan of the line.
+check(!coverOf('rtu', ['Outside Air Fan Status']).sfStatus && coverOf('rtu', ['Outside Air Fan Status', 'Supply Fan Amps']).sfStatus === 'Supply Fan Amps', 'an outside air fan does not fill the supply fan status line');
+check(coverOf('fcu', ['Relief Fan Status', 'Supply Fan Status']).fanStatus === 'Supply Fan Status', 'a fan coil: the supply fan fills the fan status line, not the relief fan');
+check(!coverOf('ef', ['RTU-2 Outside Air Fan Status', 'RTU-2 Outside Air Fan Speed']).fanStatus && !coverOf('ef', ['RTU-2 Outside Air Fan Speed']).fanSpeed, 'an exhaust fan: a fan of another unit fills no line');
+// A second sensor of another part never fills the table column of the unit.
+[
+  ['rtu', 'Energy Wheel Supply Air Temperature', null],
+  ['rtu', 'Heat Recovery Supply Air Temperature', null],
+  ['ahu', 'ERV Supply Fan Status', null],
+  ['ahu', 'OA Pre-Coil Temperature', null],
+  ['ahu', 'Supply Air Temperature', 'column'],
+  ['erv', 'Supply Air Temperature', 'column'],
+].forEach(function (entry) {
+  const column = sandbox.emMapPointToColumn(entry[1], '', entry[0]);
+  check(entry[2] ? !!column : !column, entry[1] + ' (' + entry[0] + ') ' + (entry[2] ? 'has its table column' : 'has no table column'));
+});
 // An object literal keeps only the last value of a repeated key: a guard that stands twice is silently lost.
 ['_EM_CAT_NAME_GUARDS', '_EM_UNKNOWN_ROW_GUARDS', 'EM_KEY_PARTS'].forEach(function (tableName) {
   const start = matrixSource.indexOf('var ' + tableName + ' = {');
