@@ -254,6 +254,7 @@ check(!coverOf('ef', ['RTU-2 Outside Air Fan Status', 'RTU-2 Outside Air Fan Spe
   ["fcu", "Cool Source Communications Lost", "Normal", "Cool Source Communication Lost Alarm / Fault Flag"],
   ["lighting", "Flash-Warn", "Off", "Flash Warning Command"],
   ["vav", "Heating PID Status", "0.0", "Heating PID Status"],
+  ["damper", "RTU-1 Lockout BV", "Run", "Rooftop Unit 1 Lockout Status"],
   ["doas", "Active Supply Air Setpoint", "60.0", "Active Supply Air Temperature Setpoint"],
 ].forEach(function (entry) {
   const shown = sandbox.emPointPanelInfo(entry[1], entry[0], entry[2]).label;

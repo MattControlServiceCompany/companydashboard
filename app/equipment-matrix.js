@@ -7132,6 +7132,8 @@ var EM_PROVEN_LABEL_RULES = [
     ['ahu,rtu', /^(?:ahu\d+ )?(mixed air|zone)( temperature)? low limit$/, null, '', function (label, match) { return emKeepCapitalWords(match[1] + (match[2] || '')) + ' Low Limit Alarm / Fault Flag'; }],
     ['ct', /^tower sump overflow$/, null, '', 'Cooling Tower Sump Overflow Alarm / Fault Flag'],
     ['damper', /^(?:oa|outside damper) lockout(?: bvs)?$/, null, '', 'Outside Air Lockout Status / State'],
+    // The program trends the same value as "RTU-1 Locked Out": it is the state, no output commands it.
+    ['damper', /^rtu-?\d+ lockout$/, null, '', 'Rooftop Unit Lockout Status'],
     ['fcu', /^return air co2$/, null, '', 'Return Air CO2'],
     ['hwp', /^fan speed$/, null, '', 'Boiler Fan Speed'],
     ['hwp', /^(?:boiler \d+ )?flame signal$/, null, '', 'Boiler Flame Signal'],
