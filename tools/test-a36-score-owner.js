@@ -116,7 +116,7 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
     ok(pill(r.pillsSearch, 'Sensor Coverage') === l.pointPct && pill(r.pillsSearch, 'Sequence Readiness') === l.seqPct && pill(r.pillsSearch, 'Overall Score') === l.composite, 'Search filter: score pills stay the building scores: ' + r.pillsSearch);
     ok(r.pillsTypeTitle.indexOf('Type and Search filters do not change them') >= 0 && r.pillsNoFilterTitle.indexOf('Type and Search filters do not change them') === -1, 'the filter sentence is in the titles only when Type or Search is on');
     ok(new RegExp(l.equipCount + '\\s*Units Scored', 'i').test(r.pills), 'Units Scored shows the owner count (' + l.equipCount + '): ' + r.pills);
-    ok(/Programs Imported/i.test(r.pills), 'the program count is labelled Programs Imported: ' + r.pills);
+    ok(/\d\s*equipment/i.test(r.pills), 'the program count is labelled equipment: ' + r.pills);
     ok(r.noSeq.portfolio.seqPct === null && r.noSeqRep.seqPct === null, 'no sequence applies: owner portfolio seqPct is null and the Audit portfolio agrees: ' + JSON.stringify(r.noSeq.portfolio));
     ok(/None apply\s*Sequence Readiness/i.test(r.pillsNoSeq) && !/0%\s*Sequence Readiness/i.test(r.pillsNoSeq), 'no sequence applies: pill reads None apply: ' + r.pillsNoSeq);
     ok(r.footNoSeq === 'None apply', 'no sequence applies: footer reads None apply: ' + r.footNoSeq);

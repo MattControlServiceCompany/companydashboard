@@ -1,4 +1,5 @@
 // tools/test-equipment-matrix-tree-2026-12-22.js - the WebCTRL-style tree on the left of the Equipment Matrix tab (backlog 789041bb).
+// 2026-12-30: the tree stands in the Checklist view ONLY (Matt: the table takes the width in every other view). Every tree step below runs in the Checklist view.
 // Real headless Chromium, the real site files, SYNTHETIC rows made at run time (no client data). Covers acceptance criteria 1 to 9:
 //   1 layout (320 px, own scroll, sticky header, no sideways page scroll at 1920 and 1366, Hide tree / Show tree, storage keys, hidden under 1500 px)
 //   2 content (building > area > unit, no path, slash in a building name, no building, building icon, phantom rows only in Raw View, escaping)
@@ -14,6 +15,7 @@ const c = require('./section-s9-common.js');
 const { lib, seed, sleep, PID, MX, gotoMatrix, actDump, short } = c;
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
 const T0 = Date.now();
+setTimeout(() => { console.log('  FAIL: time limit of 420 s'); process.exit(1); }, 420000).unref(); // a hang fails fast
 const { st, check } = c.makeChecker();
 const SHOT_DIR = process.env.TREE_SHOT_DIR || '';
 const BASE = '/Synth District/';
@@ -44,7 +46,9 @@ function rowsWithoutPaths() {
 const matrixOf = (rows) => ({ rows, buildings: [...new Set(rows.map((r) => r.building).filter(Boolean))], importedAt: '2026-01-05T00:00:00.000Z', totalBASPoints: 0 });
 const NAMES_ALL = ['AHU-1', 'VAV-1', 'VAV-2', 'VAV-3', 'VAV-9', 'VAV-4', '<i>VAV-X</i>', 'EF-1', 'VAV-5', 'VAV-6', 'VAV-7', 'VAV-8'];
 
+// the unit names of the table of the view now: the Checklist table (unit rows) or, in Raw and Audit View, the Equipment Name column
 const nameCol = (S) => S.page.evaluate(() => {
+  if (document.getElementById('ec-table')) return [...document.querySelectorAll('#ec-table tbody tr')].filter((r) => r.querySelector('a[data-em-detail-row]')).map((r) => r.children[1].innerText.trim()).sort();
   const ths = [...document.querySelectorAll('#em-table-wrap thead th')];
   const i = ths.findIndex((t) => /^Equipment Name/.test(t.innerText.trim()));
   return [...document.querySelectorAll('#em-table-wrap tbody tr')].filter((t) => t.children.length > i && i >= 0 && !t.querySelector('td[colspan]')).map((t) => t.children[i].innerText.trim()).sort();
@@ -66,7 +70,7 @@ const layout = (S) => S.page.evaluate(() => {
   const wrap = document.getElementById('em-table-wrap');
   const th = wrap.querySelector('thead th');
   return {
-    tree: r('em-tree'), wrap: r('em-table-wrap'), toolbar: r('em-filter-bldg'), stats: r('em-stats-bar'),
+    tree: r('em-tree'), wrap: r('em-table-wrap'), toolbar: r('em-filter-bldg'), stats: r('em-line2'),
     docScrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth, bodyScrollX: document.body.scrollWidth - window.innerWidth,
     wrapScrollsY: wrap.scrollHeight > wrap.clientHeight, wrapScrollsX: wrap.scrollWidth > wrap.clientWidth,
     thSticky: th ? getComputedStyle(th).position : '', toggleText: (document.getElementById('em-tree-toggle') || {}).textContent, toggleDisplay: getComputedStyle(document.getElementById('em-tree-toggle')).display,
@@ -84,6 +88,8 @@ async function openMatrix(task, rows, srv, width, height) {
   await S.page.setViewportSize({ width, height });
   await c.enter(S);
   await gotoMatrix(S, PID);
+  await S.page.click('#em-checklist-btn');
+  await sleep(900);
   return S;
 }
 
@@ -140,7 +146,7 @@ async function main(srv) {
     check(same(await nameCol(S), ['AHU-1', 'VAV-1', 'VAV-2', 'VAV-3']), '3/4: area click: the rows of that area and of the areas below it, not "Area 10", not the Annex "Area 1" (' + (await nameCol(S)).join(', ') + ')');
     check(JSON.stringify(await selectedRows(S)) === JSON.stringify(['p:Synth Hall/Area 1']), '3: the area row is the selected row');
     const countText = await S.page.evaluate(() => document.getElementById('em-row-count').textContent);
-    check(/in this view/.test(countText), '7: the line of #em-row-count says "in this view" with a tree filter (' + countText + ')');
+    check(/^4 units\./.test(countText), '7: the line of #em-row-count counts the units of the tree filter (' + countText + ')');
     await shot(S, 'area-selected-audit', 1920);
     // AND with the type, the search box
     await S.page.selectOption('#em-filter-type', 'ahu');
@@ -193,31 +199,26 @@ async function main(srv) {
       const hidden = await S.page.evaluate(() => ({ tree: getComputedStyle(document.getElementById('em-tree')).display, btn: getComputedStyle(document.getElementById('em-tree-toggle')).display, tree_: _emFilters.tree, building: _emFilters.building }));
       check(hidden.tree === 'none' && hidden.btn === 'none' && hidden.tree_ === null, '6: ' + label + ': the tree and its button are hidden and the area filter has ended');
       check(hidden.building === 'Synth Hall', '6: ' + label + ': the building filter stays as it works today (' + hidden.building + ')');
-      await view(S, id); // the second click returns to Audit View (Summary, Sequence); Counts is left by Audit View below
-      if (id === 'counts') await view(S, 'audit');
+      await view(S, 'checklist');
       const back = await layout(S);
-      check(back.tree.display !== 'none' && back.toggleDisplay !== 'none', '6: back in Audit View the tree and its button show again (' + label + ')');
+      check(back.tree.display !== 'none' && back.toggleDisplay !== 'none', '6: back in the Checklist view the tree and its button show again (' + label + ')');
       check(JSON.stringify(await selectedRows(S)) === JSON.stringify(['p:Synth Hall']), '5/6: the tree selection is the building of the filter (' + label + ')');
       check(same(await nameCol(S), ['AHU-1', 'VAV-1', 'VAV-2', 'VAV-3', 'VAV-9', 'VAV-4', '<i>VAV-X</i>', 'EF-1']), '6: the table is the building rows, none hidden by an area filter (' + label + ')');
       await S.page.selectOption('#em-filter-bldg', '');
       await sleep(400);
     }
 
-    // ---------- Raw View: phantom rows and a unit selection ----------
+    // ---------- Raw View and Audit View: no tree; the phantom row is a Raw View row, not a tree unit ----------
+    const unitsChecklist = await S.page.evaluate(() => _emTree.units.length);
+    check(unitsChecklist === 12, '2: Checklist: 12 units in the tree, the phantom row is not one of them (' + unitsChecklist + ')');
+    for (const id of ['raw', 'audit']) {
+      await view(S, id);
+      const noTree = await S.page.evaluate(() => ({ tree: getComputedStyle(document.getElementById('em-tree')).display, btn: getComputedStyle(document.getElementById('em-tree-toggle')).display }));
+      check(noTree.tree === 'none' && noTree.btn === 'none', '1: ' + id + ': no tree and no Hide tree button');
+    }
     await view(S, 'raw');
-    const unitsRaw = await S.page.evaluate(() => _emTree.units.length);
-    check(unitsRaw === 13, '2: Raw View: 13 units in the tree, the phantom row is one of them (' + unitsRaw + ')');
-    await open(S, 'p:Synth Hall');
-    await open(S, 'p:Synth Hall/Area 2');
-    await click(S, 'p:Synth Hall/Area 2');
-    const rawNames = await nameCol(S);
-    check(rawNames.includes('VAV-4 - Supply Duct') && rawNames.length === 3, '2/3: Raw View: Area 2 lists the phantom row too (' + rawNames.join(', ') + ')');
-    await click(S, 'u:Synth Hall||VAV-4');
-    check(same(await nameCol(S), ['VAV-4']), '3: Raw View: a unit click shows that one row');
-    await shot(S, 'unit-selected-raw', 1920);
-    await click(S, 'u:Synth Hall||VAV-4');
-    await view(S, 'audit');
-    check((await S.page.evaluate(() => document.querySelectorAll('#em-tree [data-id="u:Synth Hall||VAV-4 - Supply Duct"]').length)) === 0, '2: Audit View: the phantom row is not in the tree');
+    check((await nameCol(S)).includes('VAV-4 - Supply Duct'), '2: Raw View lists the phantom row');
+    await view(S, 'checklist');
 
     // ---------- the "Find a room" box still works beside the tree ----------
     await S.page.fill('#rl-search', 'VAV');
@@ -246,13 +247,12 @@ async function main(srv) {
     await S.page.click(treeRow('p:Synth Hall/Area 1') + ' .bt-label').catch(() => {});
     await sleep(500);
     await shot(S, 'area-selected-audit', 1366);
-    await view(S, 'raw');
     await open(S, 'p:Synth Hall');
     await open(S, 'p:Synth Hall/Area 2');
     await click(S, 'u:Synth Hall||VAV-4');
-    await shot(S, 'unit-selected-raw', 1366);
+    await shot(S, 'unit-selected-checklist', 1366);
     L = await layout(S);
-    check(L.docScrollX <= 0 && L.bodyScrollX <= 0, '1366: no sideways page scroll in Raw View with the tree shown (' + L.docScrollX + ')');
+    check(L.docScrollX <= 0 && L.bodyScrollX <= 0, '1366: no sideways page scroll in the Checklist view with the tree shown (' + L.docScrollX + ')');
     check(S.loadErrors.length === 0 && S.errors.length === 0 && S.pageErrors.length === 0, 'no console or page error in part 1 (' + [...S.loadErrors, ...S.errors, ...S.pageErrors].slice(0, 2).join(' | ') + ')');
   } finally { await S.close(); }
 
@@ -275,7 +275,7 @@ async function main(srv) {
       await S.page.click('#em-tree-toggle');
       await view(S, 'raw');
       await view(S, 'summary');
-      await view(S, 'audit');
+      await view(S, 'checklist');
     });
     check(r.writes.length === 0 && r.changed.length === 0, '9: opening the page, the tree and every click write nothing to the database (' + short(r) + ')');
   } finally { await S.close(); }

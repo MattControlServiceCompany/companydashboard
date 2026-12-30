@@ -793,7 +793,8 @@ function ecRenderChecklist(data, filters) {
   emUpdateStatsPillsForRaw(
     view.scope.map(function (entry) {
       return entry.row;
-    })
+    }),
+    emPointTotal(emFilterRows(data.rows || [], filters || {}).filter(emIsPhantomRow)).total // the points of the sub programs: the facts line says they are left out
   );
 }
 

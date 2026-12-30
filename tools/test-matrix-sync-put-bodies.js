@@ -178,7 +178,7 @@ const expireAction = async (page) => {
     setRow(MK, matrix);
     await signInAndOpen(page, true);
     await openMatrix(page);
-    assert((await page.locator('#em-clear-all-btn').count()) === 1, 'sync mode: matrix toolbar shown');
+    assert((await page.locator('#emManageBtn').count()) === 1, 'sync mode: matrix toolbar shown');
     const since = () => puts.length;
 
     // 1. Save Edits: a changed matrix is sent with the edit in the body
@@ -198,7 +198,7 @@ const expireAction = async (page) => {
     const colsVersion = rows.get('en_eqmatrix_cols_' + PID).version;
     await expireAction(page);
     n = since();
-    await page.locator('#em-clear-all-btn').click();
+    await (async () => { await page.click('#emManageBtn'); await page.locator('#emManageMenu [role=menuitem]').filter({ hasText: 'Clear All Data' }).click(); })();
     await page.waitForTimeout(3000);
     p = puts.slice(n);
     const del = (k) => p.filter((x) => x.key === k && x.deleted);
@@ -283,7 +283,7 @@ const expireAction = async (page) => {
       const before = puts.length;
       kvMode = mode;
       await expireAction(page);
-      await page.locator('#em-clear-all-btn').click();
+      await (async () => { await page.click('#emManageBtn'); await page.locator('#emManageMenu [role=menuitem]').filter({ hasText: 'Clear All Data' }).click(); })();
       await page.waitForTimeout(mode === 'down' ? 2500 : mode === 'bad-manifest' ? 2500 : 6500);
       const queued = await page.evaluate(() => DB.getQueueDepth());
       assert(queued > 0, mode + ': the deletes wait in the queue (' + queued + ')');
@@ -306,7 +306,7 @@ const expireAction = async (page) => {
     await openMatrix(page);
     kvMode = 'slow-manifest';
     await expireAction(page);
-    await page.locator('#em-clear-all-btn').click();
+    await (async () => { await page.click('#emManageBtn'); await page.locator('#emManageMenu [role=menuitem]').filter({ hasText: 'Clear All Data' }).click(); })();
     await page.waitForTimeout(300);
     await page.evaluate(() => CH_AUTH.signIn('other@example.com', 'fixture-pass'));
     await page.waitForTimeout(4500);

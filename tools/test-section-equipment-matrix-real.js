@@ -24,7 +24,7 @@ function inPage() {
 const read = () => ({
   opts: [...document.querySelectorAll('#em-filter-bldg option')].map((o) => o.textContent),
   foot: [...document.querySelectorAll('#em-counts-type tfoot tr td')].map((td) => td.textContent.trim()),
-  text: document.getElementById('em-proj-wrap') ? document.getElementById('em-proj-wrap').innerText : '',
+  text: (document.getElementById('em-proj-wrap') ? document.getElementById('em-proj-wrap').innerText : '') + ' ' + ((document.getElementById('em-row-count') || {}).textContent || ''), // the point-type sentence is the hover text of the points fact since 2026-12-30 (hidden holder)
 });
 
 async function main(srv) {

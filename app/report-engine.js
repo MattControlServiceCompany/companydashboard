@@ -32974,7 +32974,8 @@ window.a36PointCheckListHtml = a36PointCheckListHtml;
 
 // Jump from an item to its one unit in the Equipment Matrix: close the report dialog, open the Equipment Matrix tab, clear the other filters, then select the unit in the matrix tree
 // (emTreeSelect, the area or unit filter of the tree). The table shows that row only, also when another unit of the building has the same name; the tree marks the unit and the Building filter shows its building.
-// The Audit View, Raw View or Checklist view must be on and the tree shown, or the tree filter does not hold: the jump sets them (a unit with no program shows in the Raw View).
+// The Audit View, Raw View or Checklist view must be on, or the filter does not hold: the jump sets it (a unit with no program shows in the Raw View). The tree shows in the Checklist view
+// only; in the other views the button of the filter (#em-tree-chip) names the unit and ends the filter.
 function a36PointCheckJump(projId, rowId) {
   var modal = document.getElementById('ashrae36ReportModal');
   if (modal) modal.classList.remove('open');
@@ -32989,7 +32990,7 @@ function a36PointCheckJump(projId, rowId) {
     });
     _emFilters = { building: '', type: '', search: '', tree: null }; // the column filters too: one of them could hide the unit
     if (_emViewMode !== 'audit' && _emViewMode !== 'raw' && _emViewMode !== 'checklist') emSetAuditView();
-    if (!BasTree.shown(EM_TREE_KEY)) BasTree.toggleShown(EM_TREE_KEY);
+    if (_emViewMode === 'checklist' && !BasTree.shown(EM_TREE_KEY)) BasTree.toggleShown(EM_TREE_KEY);
     emTreeUnits(matData.rows);
     if (!_emTree.byId['u:' + row.id] && _emViewMode !== 'raw') {
       emSetRawView();

@@ -86,7 +86,7 @@ async function run(ctx) {
   await u.showApp();
   const R = c13.rpt(S, { check() {} });
   const openSection = async (x) => { await page.evaluate((id) => { openDetail(id); }, PID); await page.waitForTimeout(500); await page.evaluate((x2) => { const r = projTabResolve(x2); sPTab(r.tab, null, x2); }, x); await page.waitForTimeout(1200); };
-  const openMatrixTab = async () => { await openSection('matrix'); await page.waitForSelector('button:has-text("Audit Report")', { timeout: 15000 }); };
+  const openMatrixTab = async () => { await openSection('matrix'); await page.waitForSelector('#emReportsBtn', { timeout: 15000 }); };
   const screenText = async (root) => { const sc = await R.screen(root, false); return squash(Array.isArray(sc && sc.texts) ? sc.texts.join('\n') : String(sc)); };
   const readXlsx = async (buf) => {
     const ExcelJS = require('exceljs');
@@ -288,7 +288,7 @@ async function run(ctx) {
   const makeReport = async (kind, ids) => {
     const [idPreview, idPdf, idWord] = ids;
     await openMatrixTab();
-    await page.click('button:has-text("' + (kind === 'audit' ? 'Audit Report' : 'Service Proposal') + '")');
+    await require('../section-s9-common.js').menuPick(page, 'Reports', kind === 'audit' ? 'Audit Report' : 'Service Proposal');
     await page.waitForSelector('#ashrae36ReportModal.open', { timeout: 10000 });
     await page.click('#ashrae36ReportModal .modal-ftr button:has-text("Generate")');
     await page.waitForSelector('#reportOverlay', { state: 'visible', timeout: 60000 });

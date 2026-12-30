@@ -206,7 +206,7 @@ async function main(srv) {
     S.dlgAnswer = 'accept';
     // an edit and a custom column on B first, to prove they stay (UNDO SCOPE)
     S.dlgAnswer = 'Synth Col B';
-    await P.locator('#em-proj-wrap button:has-text("+ Column")').click(); await sleep(400);
+    await c.menuPick(P, 'Manage', 'Add Column'); await sleep(400);
     S.dlgAnswer = 'accept';
     r = await actDump(S, async () => { await P.click('#em-delete-all-btn'); await sleep(700); });
     const emp = pick(r.after, MX(PID_B));
@@ -221,7 +221,7 @@ async function main(srv) {
     await view(S, 'raw');
     await P.click('#em-edit-mode-btn'); await sleep(400);
     S.dlgAnswer = 'Synth Col A';
-    await P.locator('#em-proj-wrap button:has-text("+ Column")').click(); await sleep(400);
+    await c.menuPick(P, 'Manage', 'Add Column'); await sleep(400);
     S.dlgAnswer = 'accept';
     await btn(S, 'Manage Mappings').click(); await P.waitForFunction(() => document.querySelectorAll('#em-mm-tbody tr').length > 3); await sleep(2500);
     await P.evaluate(() => { const row = [...document.querySelectorAll('#em-mm-tbody tr')].find((t) => t.children[0] && t.children[0].textContent.trim() === 'Zone Temp'); [...row.querySelectorAll('*')].find((x) => x.textContent.trim() === 'Edit' && !x.children.length).click(); });
@@ -231,10 +231,10 @@ async function main(srv) {
     const dump = await S.dump();
     check([MX(PID), COLS(PID), EDITS(PID), CMAPS(PID)].every((k) => !!pick(dump, k)), 'project A has all four record kinds before Clear All Data (matrix, columns, edits, mappings)');
     S.dlgAnswer = 'dismiss';
-    r = await actDump(S, async () => { await P.click('#em-clear-all-btn'); await sleep(400); });
+    r = await actDump(S, async () => { await c.menuPick(P, 'Manage', 'Clear All Data'); await sleep(400); });
     check(noWrite(r) && /Clear ALL Equipment Matrix data for this project\? This removes 33 rows/.test(S.dialogs[S.dialogs.length - 1].message), 'Clear All Data then Cancel: the question names the 33 rows; nothing changes');
     S.dlgAnswer = 'accept';
-    r = await actDump(S, async () => { await P.click('#em-clear-all-btn'); await sleep(900); });
+    r = await actDump(S, async () => { await c.menuPick(P, 'Manage', 'Clear All Data'); await sleep(900); });
     const gone = [MX(PID), COLS(PID), EDITS(PID), CMAPS(PID)].every((k) => !pick(r.after, k));
     check(gone && keysOf(r).every((k) => [MX(PID), COLS(PID), EDITS(PID), CMAPS(PID)].includes(k)) && keysOf(r).length === 4, 'ONE EDIT: Clear All Data removes exactly the four records of project A (' + keysOf(r).join(', ') + ')');
     check(sameJson(pick(r.after, 'en_projects'), pick(r.before, 'en_projects')) && !!pick(r.after, MX(PID_B)) && !!pick(r.after, COLS(PID_B)), 'UNDO SCOPE: en_projects and the records of project B are byte-equal');

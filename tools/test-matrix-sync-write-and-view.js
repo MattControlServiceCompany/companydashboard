@@ -117,8 +117,8 @@ async function expireAction(page) {
     await page.locator('#projTableBody tr', { hasText: 'Fixture Project' }).first().locator('td').first().click({ timeout: 90000 });
     await page.locator('button:has-text("Equipment Matrix")').first().waitFor({ state: 'visible', timeout: 90000 });
     await page.locator('button:has-text("Equipment Matrix")').first().click({ timeout: 90000 });
-    await page.locator('#em-clear-all-btn').waitFor({ state: 'attached', timeout: 90000 }).catch(() => {});
-    assert((await page.locator('#em-clear-all-btn').count()) === 1, 'matrix toolbar is shown for the synthetic project');
+    await page.locator('#emManageBtn').waitFor({ state: 'attached', timeout: 90000 }).catch(() => {});
+    assert((await page.locator('#emManageBtn').count()) === 1, 'matrix toolbar is shown for the synthetic project');
 
     // ---- Defect 3: view and edit mode survive a remote refresh ----
     await page.locator('#em-raw-btn').click();
@@ -181,7 +181,7 @@ async function expireAction(page) {
     await page.waitForTimeout(1500);
     await expireAction(page);
     n0 = await autoCount(page);
-    await page.locator('#em-clear-all-btn').click();
+    await (async () => { await page.click('#emManageBtn'); await page.locator('#emManageMenu [role=menuitem]').filter({ hasText: 'Clear All Data' }).click(); })();
     await page.waitForTimeout(600);
     assert((await autoCount(page)) === n0, 'defect 1: Clear All Data click is not counted as a write with no user cause');
     assert(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs[0] : ''));

@@ -57,7 +57,17 @@ async function gotoMatrix(S, pid) {
   await S.page.waitForSelector('#em-proj-wrap button', { state: 'attached', timeout: 15000 });
   await sleep(700);
 }
-const btn = (S, text) => S.page.locator('#em-proj-wrap button').filter({ hasText: text }).filter({ visible: true }).first();
+// A hang fails fast (2026-12-30): every test that loads this file stops itself after the limit (default 480 s; CH_TEST_LIMIT_MS changes it).
+setTimeout(() => { console.log('  FAIL: time limit of the test'); process.exit(1); }, Number(process.env.CH_TEST_LIMIT_MS) || 480000).unref();
+// The tools of the toolbar that stand in the four menus (Import, Manage, Export, Reports; 2026-12-30): a click opens the menu, then the item.
+const MENU_OF = { 'Import CSVs': 'Import', 'Re-Import CSVs': 'Import', 'Copy From Project': 'Import', 'Schedules: import on Calendar': 'Import', 'WebCTRL backup': 'Import', 'Add Row': 'Manage', 'Add Column': 'Manage', 'Manage Mappings': 'Manage', 'Create Buildings': 'Manage', 'Clear All Data': 'Manage', 'Export CSV': 'Export', 'Export Setpoints & Schedules': 'Export', 'Audit Report': 'Reports', 'Service Proposal': 'Reports', 'Energy Services Agreement': 'Reports' };
+async function menuPick(page, menu, label) {
+  await page.click('#em' + menu + 'Btn');
+  await page.locator('#em' + menu + 'Menu [role=menuitem]').filter({ hasText: new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }).first().click();
+}
+const btn = (S, text) => MENU_OF[text]
+  ? { click: async () => ((await S.page.locator('#em' + MENU_OF[text] + 'Btn').count()) ? menuPick(S.page, MENU_OF[text], text) : S.page.locator('#em-proj-wrap button').filter({ hasText: text }).filter({ visible: true }).first().click()) }
+  : S.page.locator('#em-proj-wrap button').filter({ hasText: text }).filter({ visible: true }).first();
 // Import one or more CSV texts through the real Import CSVs panel (file chooser input), wait for the summary, press Done.
 async function importFiles(S, files, mode) {
   await btn(S, mode === 'reimport' ? 'Re-Import CSVs' : 'Import CSVs').click();
@@ -193,4 +203,4 @@ async function installFileStore(S, store) {
 }
 const signedIn = (S, on) => S.page.evaluate((value) => { window.__signedIn = value; }, on);
 
-module.exports = { installFileStore, signedIn, installDialogs, download, readXlsx, toastText, s10, lib, seed, sleep, clone, bare, pick, makeChecker, enter, openProject, actDump, keysOf, short, PID, PID_B, PID_C, MX, COLS, EDITS, CMAPS, ZOOM_KEY, HEADER, BLDG_HALL, BLDG_ANNEX, UNITS, EXTRA_UNITS, csvFor, pointCount, gotoMatrix, btn, importFiles, dropFiles, ownerFacts, shownFacts, matrixKeys, onlyKeys, rowsOf, sameJson };
+module.exports = { menuPick, MENU_OF, installFileStore, signedIn, installDialogs, download, readXlsx, toastText, s10, lib, seed, sleep, clone, bare, pick, makeChecker, enter, openProject, actDump, keysOf, short, PID, PID_B, PID_C, MX, COLS, EDITS, CMAPS, ZOOM_KEY, HEADER, BLDG_HALL, BLDG_ANNEX, UNITS, EXTRA_UNITS, csvFor, pointCount, gotoMatrix, btn, importFiles, dropFiles, ownerFacts, shownFacts, matrixKeys, onlyKeys, rowsOf, sameJson };

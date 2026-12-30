@@ -1259,10 +1259,14 @@
   }
 
   /**
-   * The button "WebCTRL backup" beside "Import CSVs". Every user sees it when the project holds a backup record: the window shows the data of the shared
-   * file store. On the computer of the reader it also shows when the reader lists a backup. One line says what waits there: a backup that is not
-   * imported yet, or a record whose data is not in the shared store yet.
+   * What the "Import" and "Manage" menus of the Equipment Matrix show of the backup: the item "WebCTRL backup" and the item "Deleted in WebCTRL (n)".
+   * Every user gets the item when the project holds a backup record: the window shows the data of the shared file store. On the computer of the reader it also
+   * shows when the reader lists a backup. One line beside the toolbar (#em-backup-slot) says what waits there: a backup that is not imported yet, or a record
+   * whose data is not in the shared store yet. menuState(pid) is what the menus read when they open.
    */
+  function menuState(pid) {
+    return _bk.menu && _bk.menu.pid === pid ? _bk.menu : { pid: pid, backup: false, deletedCount: 0 };
+  }
   function mountButton(pid) {
     if (!document.getElementById('em-backup-slot')) return Promise.resolve();
     return listBackups().then(function (list) {
@@ -1273,19 +1277,16 @@
       var held = newestServerOf(record);
       var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(pid) : null;
       var deletedCount = matrix && matrix.deletedRows ? matrix.deletedRows.length : 0;
-      var deletedButton = deletedCount ? '<button class="btn btn-ghost btn-sm" type="button" data-bk-deleted="' + _escHtml(pid) + '" title="Rows of units that WebCTRL deleted. They are not counted as equipment." style="height:28px;font-size:11px;margin-left:6px">Deleted in WebCTRL (' + deletedCount + ')</button>' : '';
+      _bk.menu = { pid: pid, backup: !!(newest || held), deletedCount: deletedCount };
       if (!newest && !held) {
-        slot.innerHTML = deletedButton;
+        slot.innerHTML = '';
         return;
       }
       var line = '';
       var waiting = waitingFile(list.files, record, recordsOfOtherProjects(pid));
       if (waiting) line = 'WebCTRL backup of ' + dateText(dateOfFile(waiting)) + ' found, not imported yet';
       else if (newest && held && !record.servers[held].share) line = 'WebCTRL backup of ' + dateText(record.servers[held].backupDate) + ': import it again to share its data with every user';
-      slot.innerHTML =
-        '<button id="em-backup-btn" class="btn btn-ghost btn-sm" type="button" data-bk-open="' + _escHtml(pid) + '" title="The data of the WebCTRL backup of this server: settings, operator changes, trend points, pictures, schedules and alarms." style="height:28px;font-size:11px">WebCTRL backup</button>' +
-        (line ? '<span id="em-backup-line" style="font-size:11px;color:var(--amber);font-weight:600;margin-left:6px">' + _escHtml(line) + '</span>' : '') +
-        deletedButton;
+      slot.innerHTML = line ? '<span id="em-backup-line" style="font-size:11px;color:var(--amber);font-weight:600">' + _escHtml(line) + '</span>' : '';
     });
   }
 
@@ -2564,7 +2565,9 @@
     factsOf: factsOf,
     isImported: isImported,
     mountButton: mountButton,
+    menuState: menuState,
     open: open,
+    openDeleted: openDeleted,
     detailHtml: detailHtml,
     viewLines: viewLines,
     summaryLine: summaryLine,
