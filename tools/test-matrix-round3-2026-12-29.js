@@ -110,8 +110,81 @@ check(!coverOf('ahu', ['Mixed Air Sensor Low Limit']).freezeStat && coverOf('ahu
 const alarmOnly = sandbox.emCoilEvidence(['Compressor 1 Status', 'Gas Heat Enable', 'Cooling Valve Failure Alarm', 'Low Cooling Coil Suction Temperature']);
 check(!alarmOnly.waterCoil && !alarmOnly.coilTemp && sandbox.emCoilEvidence(['Cooling Valve Signal']).waterCoil, 'a valve failure alarm or a suction temperature proves no water coil, a valve signal does');
 const bypassCover = coverOf('chwp', ['Loop Bypass Control / PID out', 'Loop Bypass Control / Setpoint']);
-check(bypassCover.chwSetpoint === 'Loop Bypass Control / Setpoint', 'the PID setpoint fills the setpoint line, the PID output does not');
+check(!bypassCover.chwSetpoint && coverOf('chwp', ['Chilled Water PID / PID out', 'Chilled Water PID / Setpoint']).chwSetpoint === 'Chilled Water PID / Setpoint', 'the PID setpoint fills the setpoint line, the PID output and the pressure setpoint of a loop bypass do not');
 check(sandbox.emProgramNameType('Chiller 1 Condenser Water Exercise').category === 'controls', 'a condenser water exercise program is a controls program');
+
+// Round 4: a number stands behind the part that it belongs to, and the label names the part.
+[
+  ['ahu', 'CU 1 - Stage 1', 'Off', 'Condensing Unit 1 Stage 1 Command'],
+  ['ahu', 'CU 2 - Stage 3', 'Off', 'Condensing Unit 2 Stage 3 Command'],
+  ['hwp', 'Boiler 2 Flame 1 Status', 'Off', 'Boiler 2 Flame 1 Status'],
+  ['hwp', 'Boiler B-1B Status', 'Off', 'Boiler 1B Status / State'],
+  ['hwp', 'Pump P-1 Runtime Hours Exceeded', 'Normal', 'Pump 1 Runtime Alarm / Fault Flag'],
+  ['hwp', 'Fan Speed', '33792.0', 'Boiler Fan Speed'],
+  ['ac', 'Circuit 2 Compressor 1 Run', 'Off', 'Circuit 2 Compressor 1 Status / State'],
+  ['chwp', 'CH-3 Compressor 2 Hours', '100', 'Chiller 3 Compressor 2 Run Hours'],
+  ['chwp', 'CH-3 Compressor 2 Starts', '100', 'Chiller 3 Compressor 2 Start Count'],
+  ['controls', 'CHWP-2 Drive Run Enable', 'Run', 'VFD 2 Run Enable Command'],
+  ['controls', 'CHWP-2 Drive Run Status', 'Run', 'VFD 2 Run Status'],
+  ['ct', 'CT-2 Fan Runtime Hours Exceeded', 'Normal', 'Cooling Tower 2 Fan Runtime Alarm / Fault Flag'],
+  ['ct', 'Tower Sump Overflow', 'Normal', 'Cooling Tower Sump Overflow Alarm / Fault Flag'],
+  ['erv', 'Supply Fan Running At 2/3 Speed', 'Normal', 'Supply Fan Two-Thirds Speed Alarm / Fault Flag'],
+  ['rtu', 'Morning Warm-Up Trip Set Point', '72.0', 'Morning Warm-Up Trip Setpoint'],
+  ['rtu', 'Relief Duct Static Pressure', '0.22 in H2O', 'Relief Duct Static Pressure'],
+  ['heater', 'Unit Heater 2 Runtime Hours Exceeded', 'Normal', 'Unit Heater 2 Runtime Alarm / Fault Flag'],
+].forEach(function (entry) {
+  const shown = labelOf(entry[1], entry[0], entry[2]);
+  check(shown === entry[3], entry[1] + ' (' + entry[0] + ') = ' + shown);
+});
+check(!coverOf('ahu', ['Return Air Carbon Dioxide']).rat, 'a return air carbon dioxide point does not fill the return air temperature line');
+check(!coverOf('rtu', ['Relief Duct Static Pressure']).dsp, 'a relief duct static pressure does not fill the duct static pressure line');
+check(!coverOf('rtu', ['PHP Low Limit Run']).freezeStat && !coverOf('rtu', ['Zone Temperature Low Limit']).freezeStat, 'a pump low limit run or a zone low limit alarm is no freeze protection');
+check(!coverOf('chwp', ['Loop DP Set Pont']).chwdp && !!coverOf('chwp', ['Area A Loop DP']).chwdp && !!coverOf('hwp', ['Area A Loop DP']).hwdp, 'the loop differential pressure fills its line, its setpoint does not');
+check(!coverOf('chwp', ['Chiller 1 Condenser Flow']).chwFlow, 'a condenser flow does not fill the chilled water flow line');
+check(coverOf('hwp', ['Active LL Setpoint']).hwSetpoint && coverOf('chwp', ['Active Setpoint']).chwSetpoint, 'the active setpoint of a boiler or a chiller fills its setpoint line');
+check(coverOf('hwp', ['Flame Signal', 'Burner Status']).boilerStatus === 'Burner Status' && !!coverOf('hwp', ['Flame Signal']).boilerStatus, 'a flame shows that a boiler runs; a status goes first');
+check(!coverOf('dhw', ['Water Heater Enable']).dhwHeaterStatus, 'a heater enable does not fill the heater status line');
+check(!coverOf('dhw', ['Stack Temperature']).dhwTemp && !!coverOf('dhw', ['DHW Sensor']).dhwTemp, 'the stack temperature is no water temperature');
+[['Dom HW Boiler 1', 'dhw'], ['DHW Pump', 'dhw'], ['Chiller Rm Ventilation', 'ef']].forEach(function (entry) {
+  const found = sandbox.emProgramNameType(entry[0]);
+  check(!!found && found.category === entry[1], entry[0] + ' is ' + entry[1]);
+});
+['Domestic Hot Water Flow Meter', 'Cooling Coil in Domestic Hot Water Heater Room', 'Chiller System'].forEach(function (name) {
+  check(!sandbox.emProgramNameType(name), name + ' gets no type from its name');
+});
+
+// A speed is no proof that a fan runs: the status input of the fan fills the fan status line.
+check(coverOf('fcu', ['Fan Speed', 'Manual Fan Speed MSV', 'Indoor Fan Status BNI']).fanStatus === 'Indoor Fan Status BNI', 'the fan status line takes the status input, not a speed');
+check(!coverOf('fcu', ['Fan Speed', 'Fan Issue']).fanStatus && coverOf('fcu', ['Fan Speed', 'Fan State']).fanStatus === 'Fan State', 'a speed or a fan alarm alone leaves the fan status line open; "Fan State" fills it');
+check(coverOf('fcu', ['Cooling Control Temperature']).zoneTemp === 'Cooling Control Temperature', 'a computer room unit: the temperature it controls fills the zone temperature line');
+check(!coverOf('ahu', ['Return Air Cooling Enable Setpoint']).coolSP, 'an enable set point of the cooling is no zone cooling set point');
+const matrixSource = fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'), 'utf8').replace(/\r\n/g, '\n');
+// Round 5: the water of one machine, and points that only look like the line.
+[
+  ['chwp', 'chwst', 'Evaporator Leaving Water Temperature'], ['chwp', 'chwrt', 'Evaporator Entering Water Temperature'], ['chwp', 'chwst', 'Evaporator Leaving Water Temperature - Unit'],
+  ['chwp', 'chwst', 'MCS Lvg Chw Temp'], ['chwp', 'chwrt', 'MCS Ent Chw Temp'], ['chwp', 'chwst', 'System LCHW Temperature'], ['chwp', 'chwrt', 'MCS ECHWTemp'],
+  ['chwp', 'chwst', 'Lev Evap Water Temp'], ['chwp', 'chwrt', 'Evaporator Entering Fluid Temperature'], ['chwp', 'chillerEnable', 'ACCU-1 Enable'], ['chwp', 'chillerEvapDP', 'Chiller 1 Evap Diff Pressure'],
+  ['hwp', 'hwst', 'Outlet Sensor'], ['hwp', 'hwrt', 'Inlet Sensor'], ['hwp', 'hwSetpoint', 'ModSync Set Point'],
+].forEach(function (line) {
+  check(coverOf(line[0], [line[2]])[line[1]] === line[2], line[2] + ' fills ' + line[1]);
+});
+[
+  ['chwp', 'chwst', 'Condenser Leaving Water Temperature'], ['chwp', 'chwst', 'Evaporator Saturated Refrigerant Temperature'],
+  ['chwp', 'chwrt', 'MCS Ent Cndw Temp'], ['chwp', 'chillerEvapDP', 'Chiller 1 Evaporator Return Pressure'], ['chwp', 'chillerEvapDP', 'Chiller System Controlling DP'],
+  ['chwp', 'chwIsoValveCmd', 'CH-1 Condenser Valve Signal'], ['hwp', 'hwSetpoint', 'Hot Water Loop Bypass Control / Setpoint'],
+  ['hwp', 'hwSetpoint', 'ModSync Set Point Mode'], ['dhw', 'dhwMixingValve', 'Mixing Valve Error'], ['doas', 'ervWheel', 'Heat Wheel Leaving Air Temperature'],
+].forEach(function (line) {
+  check(!coverOf(line[0], [line[2]])[line[1]], line[2] + ' does not fill ' + line[1]);
+});
+check(coverOf('chwp', ['CH-1 Condenser Valve Signal', 'CH-1 Evaporator Valve Signal']).chwIsoValveCmd === 'CH-1 Evaporator Valve Signal', 'the evaporator valve is the chilled water isolation valve');
+check(coverOf('dhw', ['Mixing Valve Error', 'Mixing Valve Supply Temperature']).dhwMixingValve === 'Mixing Valve Supply Temperature', 'the mixing valve line takes the water of the valve, not its fault flag');
+// An object literal keeps only the last value of a repeated key: a guard that stands twice is silently lost.
+['_EM_CAT_NAME_GUARDS', '_EM_UNKNOWN_ROW_GUARDS', 'EM_KEY_PARTS'].forEach(function (tableName) {
+  const start = matrixSource.indexOf('var ' + tableName + ' = {');
+  const body = matrixSource.slice(start, matrixSource.indexOf('\n};', start));
+  const keys = (body.match(/^  \w+(?=:)/gm) || []).map(function (key) { return key.trim(); });
+  check(start > 0 && keys.length > 5 && new Set(keys).size === keys.length, tableName + ' has each key once (' + keys.length + ' keys)');
+});
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

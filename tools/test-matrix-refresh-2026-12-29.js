@@ -133,6 +133,15 @@ section('C', () => {
   eq(result.lists.added.map((x) => x.name), ['Room 105 - VAV-5'], 'C8 the review lists it');
 });
 
+section('C2 one word at the end of a name', () => {
+  const programs = { prog_vav: { program: 'prog_vav', modified: '2026-08-01', points: [['setpoint', 'm$bsptcs', 'Setpoint', 'Setpoint', '', ''], ['flow', 'm$baf', 'Flow Control', 'Flow Control', '', '']], others: [] } };
+  const values = { 'OA Enable Setpoint': '45.0', 'Hot Deck Flow Control': '10' };
+  const rows = [row('Room 101 - UH-1', { unitRef: '#uh_1', serverName: SERVER, pointsRaw: values, points: values })];
+  const after = apply(rows, [], run({ rows, programs, units: [unit('Room 101 - UH-1', '#uh_1')], changes: [{ kind: 'definition', ref: '#uh_1', date: '2026-08-15', from: 'prog_old', to: 'prog_vav' }] })).rows[0];
+  check('Setpoint' in after.pointsRaw && !('OA Enable Setpoint' in after.pointsRaw), 'C9 "OA Enable Setpoint" of the old program is not the "Setpoint" of the new one');
+  check('Hot Deck Flow Control' in after.pointsRaw, 'C10 a name that ends with a block name of two words is still that block');
+});
+
 // ---- D. one row for several units: the first keeps the row and its id, each other unit gets a row
 section('D', () => {
   const rows = [row('Differential Pressure', { notes: 'kept note' })];

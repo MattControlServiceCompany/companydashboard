@@ -663,7 +663,7 @@ module.exports = [
   ["hwp","ET Day ANI","33.0","ET Day"],
   ["hwp","Fintube Heater Run","Off","Variable Air Volume Fintube Heater Points"],
   ["hwp","Firing Rate AV","0.0","Boiler Firing Rate"],
-  ["hwp","Flame Signal ANI","0.0","Boiler Signal"],
+  ["hwp","Flame Signal ANI","0.0","Boiler Flame Signal"],
   ["hwp","Flow Peak Synch","12.5","Flow Peak Synchronization"],
   ["hwp","Heat Request 3","0.0","Heating Request"],
   ["hwp","Heat Request 7","0.0","Heating Request"],
@@ -1005,7 +1005,7 @@ module.exports = [
   ["plumbing","Hot Water Staging PID","12.5","Hot Water Staging PID Output"],
   ["plumbing","Hot Water Staging PID / Input","12.5","Hot Water Staging PID Input"],
   ["plumbing","Hot Water Staging PID / PID out","12.5","Hot Water Staging PID Output"],
-  ["plumbing","HWP-1 Runtime Hours Exceeded","Off","Hot Water Pump Runtime Exceeded Alarm / Fault Flag"],
+  ["plumbing","HWP-1 Runtime Hours Exceeded","Off","Hot Water Pump Runtime Alarm / Fault Flag"],
   ["plumbing","HWP-1 VFD Enable","Off","Hot Water Pump VFD Enable Command"],
   ["plumbing","HWP-2 VFD Status","Off","Hot Water Pump VFD Status"],
   ["plumbing","Latched HWP-2 Run Status Failure","Off","Hot Water Pump Latched Failure Alarm / Fault Flag"],
@@ -1691,6 +1691,7 @@ module.exports = [
   ["ahu","Auto Off Switch","Off","Auto Off Switch"],
   ["power","Yearly Use Write","1121429.8","Yearly Use"],
   ["chwp","ActiveFaultDesc_1","0.0","Chiller Active Fault Description Code"],
-  ["hwp","HWP-1 Runtime Hours Exceeded","Normal","Hot Water Pump Runtime Exceeded Alarm / Fault Flag"],
-  ["chwp","MCS LCWTemp","82.9","Condenser Water Leaving Temperature"]
+  ["hwp","HWP-1 Runtime Hours Exceeded","Normal","Hot Water Pump Runtime Alarm / Fault Flag"],
+  ["chwp","MCS LCWTemp","82.9","Condenser Water Leaving Temperature"],
+  ["doas","Heat Wheel Leaving Air Temperature","91.5 F","Heat Wheel Leaving Air Temperature"]
 ];

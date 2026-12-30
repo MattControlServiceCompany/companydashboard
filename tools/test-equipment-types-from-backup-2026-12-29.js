@@ -129,6 +129,18 @@ check(!!auditable && !/'rhc'|'damper'/.test(auditable[1]), 'rhc and damper are n
 // ---- 8: round 2 (2026-12-29): the type rules of the Manager decisions. Names and points are synthetic. ----
 const N = (nm) => sandbox.emParseEquipBaseName(nm);
 const own = (nm, names, provisional) => sandbox.emOwnProgramType(nm, names, provisional);
+const outsideAirUnit = ['Ventilation Enable', 'Supply Fan Control', 'Supply Air Temperature', 'Outside Air Damper Status', 'Radiant Heating Enable', 'Zone Temp'];
+check(own('Shop VAS-9', outsideAirUnit, 'ahu').category === 'mau', 'a unit that only brings in outside air (damper open or closed, no coil, no return air) is a makeup air unit');
+check(own('Shop VAS-9', outsideAirUnit.concat('Return Air Temperature'), 'ahu').category === 'ahu' && own('Shop VAS-9', outsideAirUnit.concat('Cooling Stage 1'), 'ahu').category === 'ahu', 'near miss: with return air or a cooling stage it stays an air handler');
+// Round 5: types proven by the own points of the unit.
+const splitUnit = ['Zone Temp', 'Cooling Stage 1', 'Supply Fan Enable', 'Supply Fan Status', 'Zone Cool Set Point', 'Zone Heat Set Point', 'Return Air Temperature', 'Supply Air Temperature'];
+check(own('Head End 12', splitUnit, 'ahu').category === 'ac', 'one cooling stage, a fan and a zone, no heat and no outside air: an air conditioner');
+check(own('Head End 12', splitUnit.concat('Heating Stage 1'), 'ahu') === null && own('Room AHU-3', splitUnit, 'ahu') === null, 'near miss: a heating stage or an air handler tag keeps the air handler');
+const plainAirHandler = ['Supply Fan VFD Enable', 'Supply Fan VFD Status', 'Cooling Valve Signal', 'Heating Valve Signal', 'Mixed Air Temperature', 'Supply Air Temperature', 'Cool Request 1', 'Cool Request 2', 'SSDP'];
+check(own('ASU-1', plainAirHandler, 'monitoring').category === 'ahu' && own('ASU-1', ['SSDP', 'Supply Air Temperature'], 'monitoring') === null, 'fan, valves, mixed air and supply air: an air handler; a pressure and a temperature alone are not');
+check(own('Laundry F2', ['Zone Temp', 'Heating SCR', 'Air Source Mode', 'Primary Air Source Run'], 'monitoring').category === 'rhc', 'an electric heating signal on the air of an air handler is a reheat coil');
+check(own('Class 12 RF-3', ['Zone Temp', 'Supply Fan Enable', 'Heating Valve Signal', 'Mixed Air Temperature', 'Supply Air Temperature'], 'zone') === null, 'near miss: the fan coil of one classroom is no air handler');
+check(N('Kitchen Hot Water HX-9') === 'dhw', 'kitchen hot water is domestic hot water');
 check(N('Pit 2 Sump Pump') === 'plumbing' && N('Elevator Sump') === 'plumbing', 'name table: a sump is plumbing');
 check(N('Pit Leak Detector Sump') !== 'plumbing', 'near miss: a leak detector of a pit is not plumbing');
 check(N('Fire Pump Monitoring') === 'fire' && N('Server Room Fire System Monitor') === 'fire', 'name table: a fire pump or fire system monitor is fire');
@@ -195,7 +207,7 @@ check(lab('HP Low Limit Run', 'ahu') === 'HP Low Limit Run Status / State', 'HP 
   ['Virtual Zone Temperature', 'Zone Temp', 'vav', '72.0', 'Virtual Zone Temperature'],
   ['CD Air Source Mode', 'HD Air Source Mode', 'ddvav', 'Occupied', 'Cold Deck Air Source Mode'],
   ['Zone Cooling Load', 'Zone Heating Load', 'vav', '10.0', 'Zone Cooling Capacity / Load'],
-  ['Supply Fan 100% Runtime Hours Exceeded', 'Supply Fan 50% Runtime Hours Exceeded', 'ahu', 'Normal', 'Supply Fan Time / Count Alarm / Fault Flag (100%)'],
+  ['Supply Fan 100% Runtime Hours Exceeded', 'Supply Fan 50% Runtime Hours Exceeded', 'ahu', 'Normal', 'Supply Fan Runtime Alarm / Fault Flag (100%)'],
   ['Engine Runtime (high)', 'Engine Runtime (low)', 'power', '1.0', 'Engine Runtime (High)'],
 ].forEach(function (pair) {
   check(lab(pair[0], pair[2], pair[3]) === pair[4] && lab(pair[1], pair[2], pair[3]) !== pair[4], pair[0] + ' = ' + lab(pair[0], pair[2], pair[3]) + ', not the label of ' + pair[1] + ' (' + lab(pair[1], pair[2], pair[3]) + ')');
@@ -298,7 +310,7 @@ check(lab('Oil Filter Differential Pressure', 'chwp', '10.0').indexOf('Pre-Filte
   ['Infrared Heater Stage 2', 'heater', 'Off', 'Infrared Heater Stage 2 Command'],
   ['Gas Heating Stage 2', 'furnace', 'Off', 'Gas Heating Stage 2 Command'],
   ['B2 Alarm Reason ANI', 'hwp', '0.0', 'Boiler B2 Alarm Reason'],
-  ['CH-3 Compressor 1 Starts', 'chwp', '100.0', 'Chiller 3 Compressor 1 Starts'],
+  ['CH-3 Compressor 1 Starts', 'chwp', '100.0', 'Chiller 3 Compressor 1 Start Count'],
   ['CU-2 Stage 1/2 Cooling Amperage', 'ahu', '0.0 A', 'Condensing Unit 2 Cooling Stage 1/2 Current (Amps)'],
   ['Energy Recovery Return Water Temperature', 'erv', '73.9 F', 'Energy Recovery Return Water Temperature'],
   ['Energy Recovery Pump System Enabled', 'erv', 'Enabled', 'Energy Recovery Pump System Enable'],

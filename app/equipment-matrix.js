@@ -2426,6 +2426,10 @@ var EM_PROGRAM_NAME_TYPES = [
   [/\bfuel (?:system|tank)\b/i, 'monitoring', 'name-fuel-tank-monitor'], // a tank gauge (level, volume, leak and overfill alarms); it is not the generator
   // 2026-12-29 round 3: an exercise program holds a schedule and one active flag. It starts a pump now and then. It is a controls program, not a chiller.
   [/\bcondenser water exercise\b/i, 'controls', 'name-exercise-schedule'],
+  // 2026-12-29 round 4: a boiler or a pump of the domestic hot water heats no building. The ventilation of a machine room is an exhaust fan, not the machine.
+  [/^(?!.*\b(?:meter|flow|coil|room|monitor\w*)\b).*\b(?:domestic hot water|dom(?:estic)? hw|dhw)\b/i, 'dhw', 'name-domestic-hot-water'],
+  [/^kitchen hot water\b/i, 'dhw', 'name-kitchen-hot-water'], // hot water for a kitchen is domestic hot water
+  [/\b(?:chiller|boiler|mechanical|mech|pump) (?:rm|room) ventilation\b/i, 'ef', 'name-machine-room-ventilation'],
 ];
 function emProgramNameType(nameStr) {
   var n = String(nameStr || '');
@@ -3063,6 +3067,15 @@ function emOwnProgramType(nameStr, pointNames, provisional) {
   // A program that reads only a zone temperature with its alarms and schedule is a room monitor: Monitoring, the same type as the rooms that emVerifyTypeByPoints finds (2026-12-29).
   // Only when the name gives no type: a unit that a name types as a heater, a coil or an air conditioner ("Telecom - AC-2A") stays that type.
   if (!/\b(?:cuh|uh|fcu|vrf|vav|ahu|rtu|erv|hrv|doas|unit heater|heater|fan coil)\b|\bac-?\d/i.test(name) && has(/^zone temp/i) && allOwn(/^(?:high|low) zone temperature$|^zone temp(?:erature)?$|^virtual zone temperature$|^schedule$|^demand level$/i)) return result('monitoring', 'own-zone-temperature-only');
+  // A unit that only brings in outside air: a ventilation enable, an outside air damper that is open or closed with the fan, a supply air temperature, and no coil, stage, compressor,
+  // return air or mixed air point. It is a makeup air unit, not an air handler that recirculates (2026-12-29, round 4).
+  if (
+    has(/^ventilation enable$/i) &&
+    has(/^outside air damper status$/i) &&
+    has(/^supply air temp/i) &&
+    !has(/\b(?:return|mixed) air\b|\b(?:cooling|heating|reheat|chilled water|hot water) (?:valve|stage|coil)\b|\bcompressor\b|\beconomizer\b/i)
+  )
+    return result('mau', 'own-outside-air-ventilation', '');
   // A ventilation unit of one zone: supply fan control, supply air temperature, zone temperature, a ventilation enable (and a radiant heat enable).
   if (has(/^supply fan control/i) && has(/^supply air temp/i) && has(/^zone temp/i) && has(/^ventilation enable$/i)) return result('ahu', 'own-ventilation-unit', 'sz');
   // A cooling only unit: two cooling stages and a supply fan; no heat, damper, valve, economizer, mixed air or compressor point.
@@ -3074,6 +3087,27 @@ function emOwnProgramType(nameStr, pointNames, provisional) {
     !has(/heat|damper|valve|economizer|mixed air|compressor|exhaust|return|preheat/i)
   )
     return result('ac', 'own-cooling-only-unit');
+  // A split system of one room ("Head End DX"): one cooling stage, a supply fan and a zone temperature; no heat, outside air, valve or damper, and no air handler tag (round 5).
+  if (
+    provisional === 'ahu' &&
+    !/\b(?:ahu|rtu|asu|mau|doas)\b|air handl|roof ?top/i.test(name) &&
+    has(/^cooling stage 1$/i) &&
+    has(/^supply fan enable$/i) &&
+    has(/^zone temp/i) &&
+    !has(/\bheating (?:stage|valve|coil|scr|signal)|(?:electric|gas) heat|reheat|preheat|damper|valve|economizer|mixed air|compressor|exhaust|return fan/i)
+  )
+    return result('ac', 'own-room-split-system');
+  // An air handler whose name gives no type: its own supply fan, a cooling or heating valve, a supply air temperature, mixed air or an economizer, and proof that it serves more
+  // than one zone. The same points without that proof can be the fan coil of one classroom (round 5).
+  if (
+    /^(?:other|monitoring|sensor|zone)$/.test(provisional) &&
+    has(/^supply fan (?:vfd )?enable$/i) &&
+    has(/^(?:cooling|heating) valve\b/i) &&
+    has(/^supply air temp/i) &&
+    has(/^mixed air temp|^economizer damper/i) &&
+    /^(?:vav|mtz)$/.test(emAirUnitSubtype(pointNames))
+  )
+    return result('ahu', 'own-air-handler', emAirUnitSubtype(pointNames));
   // An air handler with an energy wheel, a supply fan and an exhaust fan, and no zone of its own to serve: an energy recovery unit.
   if (
     provisional === 'ahu' &&
@@ -3099,7 +3133,7 @@ function emOwnProgramType(nameStr, pointNames, provisional) {
     return result('damper', 'own-damper');
   // Reheat coil: a heating valve on the air of an air handler (air source points), with no airflow, damper, fan or cooling of its own.
   if (
-    has(/^heating valve\b/i) &&
+    has(/^heating (?:valve|scr)\b/i) &&
     has(/^(?:primary )?air source\b/i) &&
     !has(/air ?flow|flow control|flow input|\bcfm\b|damper|\bfan\b|cooling valve|cooling stage|\bdeck\b|\bcompressor\b/i)
   )
@@ -6944,7 +6978,7 @@ var EM_PROVEN_LABEL_RULES = [
     ['chwp', /^active stages (?:av )?- secondary chilled water pumps$/, null, '', 'Active Secondary Chilled Water Pump Stages'],
     ['', /^(?:ahu-\d+ - |air handler |unit local\/)network control$/, null, '', 'Network Control Status'],
     ['', /^air source supply static$/, null, '', 'Air Source Supply Static Pressure'],
-    ['lifesafety,monitoring', /^alarm horn$/, null, '', 'Alarm Horn Status'],
+    ['monitoring', /^alarm horn$/, null, '', 'Alarm Horn Status'],
     ['', /^alarm reset$/, null, '', 'Alarm Reset Command'],
     ['hwp', /^boiler plant disabled, a boiler status is on$/, null, '', 'Boiler Plant Alarm / Fault Flag (On While Disabled)'],
     ['hwp', /^boiler system units active$/, null, '', 'Active Boiler Units'],
@@ -6955,6 +6989,51 @@ var EM_PROVEN_LABEL_RULES = [
     ['chwp', /^chw pumps running due to ahu low lim/, null, '', 'Air Handling Unit Low Limit Trip Alarm / Fault Flag'],
     ['ahu,rtu', /^(cold|hot) deck (temperature|discharge humidity)$/, null, '', function (label, match) { return emKeepCapitalWords(match[1] + ' deck ' + match[2]); }],
     ['', /^(?:ahu-\d+ )?(cd |hd |cold deck |hot deck )?(mixed air|supply air|heating air|pre-?heat) sensor low limit$/, null, '', function (label, match) { return (/^c/.test(match[1] || '') ? 'Cold Deck ' : match[1] ? 'Hot Deck ' : '') + (/^pre/.test(match[2]) ? 'Preheat' : emKeepCapitalWords(match[2])) + ' Sensor Low Limit Alarm / Fault Flag'; }],
+    // 2026-12-29, round 4.
+    ['controls', /^(?:ch|h)wp-\d+ drive run (enable|status)$/, null, '', function (label, match) { return 'VFD Run ' + emKeepCapitalWords(match[1]) + (match[1] === 'enable' ? ' Command' : ''); }],
+    ['ahu', /^cu[- ]\d+ -? ?stage \d+ (disabled, status is on|enabled, status is off)$/, null, '', 'Condensing Unit Stage Alarm / Fault Flag'],
+    ['ef,erv', /^(?:mech rm )?ahu-\d+ (ventilation )?request$/, null, '', function (label, match) { return 'Air Handling Unit ' + (match[1] ? 'Ventilation ' : '') + 'Request'; }],
+    ['rtu', /^morning warm-?up trip set ?point$/, null, '', 'Morning Warm-Up Trip Setpoint'],
+    ['rtu', /^supply air temperature set ?point$/, /Status/, '', 'Supply Air Temperature Setpoint'],
+    ['ahu,rtu', /^(?:ahu\d+ )?(mixed air|zone)( temperature)? low limit$/, null, '', function (label, match) { return emKeepCapitalWords(match[1] + (match[2] || '')) + ' Low Limit Alarm / Fault Flag'; }],
+    ['ct', /^tower sump overflow$/, null, '', 'Cooling Tower Sump Overflow Alarm / Fault Flag'],
+    ['damper', /^(?:oa|outside damper) lockout(?: bvs)?$/, null, '', 'Outside Air Lockout Status / State'],
+    ['fcu', /^return air co2$/, null, '', 'Return Air CO2'],
+    ['hwp', /^fan speed$/, null, '', 'Boiler Fan Speed'],
+    ['hwp', /^(?:boiler \d+ )?flame signal$/, null, '', 'Boiler Flame Signal'],
+    ['hwp', /^boiler \d+ flame \d+ status$/, null, '', 'Boiler Flame Status'],
+    ['chwp', /^(?:bas )?lag chiller go$/, null, '', 'Lag Chiller Start Command'],
+    ['erv', /^supply fan running at 2\/3 speed$/, null, '', 'Supply Fan Two-Thirds Speed Alarm / Fault Flag'],
+    ['rtu', /^relief duct static pressure$/, null, '', 'Relief Duct Static Pressure'],
+    ['ef', /^rh-\d+ enable$/, null, '', 'RH Enable Command'],
+    ['chwp', /^chwp-\d+ runtime hours exceeded$/, null, '', 'Chilled Water Pump Runtime Alarm / Fault Flag'],
+    ['dhw', /^boiler \d+ runtime hours exceeded$/, null, '', 'Boiler Runtime Alarm / Fault Flag'],
+    ['heater,fcu', /^(unit|tube|radiant) heater \d+ (fan )?runtime hours exceeded$/, null, '', function (label, match) { return emKeepCapitalWords(match[1]) + ' Heater ' + (match[2] ? 'Fan ' : '') + 'Runtime Alarm / Fault Flag'; }],
+    ['ct', /^ct-\d+ fan runtime hours exceeded$/, null, '', 'Cooling Tower Fan Runtime Alarm / Fault Flag'],
+    ['hwp', /^(boiler|pump)?(?: ?b| p)-\d+b? runtime hours exceeded$/, null, '', function (label, match) { return (match[1] === 'pump' ? 'Pump' : 'Boiler') + ' Runtime Alarm / Fault Flag'; }],
+    ['chwp', /^ch-\d+ compressor \d+ starts$/, null, '', 'Chiller Compressor Start Count'],
+    ['chwp', /^circuit \d+ - compressor run hours$/, null, '', 'Circuit Compressor Run Hours'],
+    ['hwp', /^boiler \d+ stage \d+$/, null, '', 'Boiler Stage Command'],
+    ['hwp', /^boiler \d+ status code(?: msv \d+)?$/, null, '', 'Boiler Status Code'],
+    ['ac', /^circuit \d+ compressor \d+ run$/, null, '', 'Circuit Compressor Status / State'],
+    ['ahu', /^cu \d+ - stage \d+$/, null, '', 'Condensing Unit Stage Command'],
+    ['controls', /^ahu-\d+ - (supply|return) fan \d+ status$/, null, '', function (label, match) { return 'Air Handling Unit ' + emKeepCapitalWords(match[1]) + ' Fan Status'; }],
+    ['', /^lef-\d+ (?:disabled, status is on|enabled, status is off)$/, null, '', 'Exhaust Fan Alarm / Fault Flag'],
+    ['', /^lef-\d+ runtime hours exceeded$/, null, '', 'Exhaust Fan Runtime Alarm / Fault Flag'],
+    ['hwp', /^hwp-\d+ (?:disabled, status is on|enabled, status is off)$/, null, '', 'Hot Water Pump Alarm / Fault Flag'],
+    ['hwp,plumbing', /^hwp-\d+ runtime hours exceeded$/, null, '', 'Hot Water Pump Runtime Alarm / Fault Flag'],
+    // "Time / Count" says only the kind of number. The name says which: the hours that a part ran, its starts or its cycles.
+    ['', /\bruntime (?:hours )?exceeded$/, /Time \/ Count/, '', function (label) { return label.replace('Time / Count', 'Runtime'); }],
+    ['chwp', /^ch-\d+ compressor \d+ hours$/, null, '', 'Chiller Compressor Run Hours'],
+    ['rtu', /^return\/exhaust fan hours$/, null, '', 'Return / Exhaust Fan Run Hours'],
+    ['rtu', /^energy recovery wheel hours$/, null, '', 'Energy Recovery Wheel Run Hours'],
+    ['', /\bhours$/, /Time \/ Count$/, '', function (label) { return label.replace('Time / Count', 'Run Hours'); }],
+    ['', /\bstarts\b/, /Time \/ Count$/, '', function (label) { return label.replace('Time / Count', 'Start Count'); }],
+    ['', /\bcycles?\b/, /Time \/ Count$/, '', function (label) { return label.replace('Time / Count', 'Cycle Count'); }],
+    ['', /^zone override time$/, null, '', 'Zone Override Time'],
+    ['lighting', /^calibrate daylight harvesting$/, null, '', 'Calibrate Daylight Harvesting Command'],
+    ['plumbing', /^condenser water bd valve$/, null, '', 'Condenser Water Blowdown Valve Command'],
+    ['lifesafety', /^alarm horn$/, null, '', 'Alarm Horn Command'],
     ['rtu,ac', /^circuit \d+ head pressure$/, null, '', 'Refrigerant Discharge Pressure'],
     ['chwp', /^(?:compressor low suction - circuit [ab]|circuit [ab] low suction pressure alarm)$/, null, '', 'Low Refrigerant Suction Pressure Alarm / Fault Flag'],
     ['chwp', /^c\d oil feed pressure$/, null, '', 'Compressor Oil Feed Pressure'],
@@ -7346,6 +7425,7 @@ var EM_PROVEN_LABEL_RULES = [
     ['erv', /^energy recovery valve$/, null, 'n', 'Energy Recovery Valve Position'],
     ['erv', /^energy recovery valve feedback/, null, 'n', 'Energy Recovery Valve Position Feedback'],
     ['erv', /^heat wheel speed/, null, 'n', 'Heat Wheel Speed'],
+    ['', /^heat wheel leaving air temp(erature)?$/, null, 'n', 'Heat Wheel Leaving Air Temperature'],
     ['erv', /^heat wheel status/, null, '', 'Heat Wheel Status'],
     ['erv,ahu', /^heat wheel (disabled|enabled), status is/, null, '', 'Heat Wheel' + EM_PROVEN_ALARM],
     ['erv,ahu', /^heat wheel fan (disabled|enabled), status is/, null, '', 'Heat Wheel Fan' + EM_PROVEN_ALARM],
@@ -8323,9 +8403,10 @@ var EM_QUALIFIER_UNIT_TAG_ROWS = {
 var EM_QUALIFIER_UNIT_NEXT_RE = /^(hour|hours|hr|day|days|minute|minutes|second|seconds|deg|degree|degrees)$/i;
 // The number of a tag goes after the part that the tag names: "CH-1 Condenser Entering Temperature" = "Chiller 1 Condenser Entering Temperature".
 var EM_QUALIFIER_TAG_PARTS = {
-  ch: /\bChiller\b/, hx: /\bHeat Exchanger\b/, ct: /\bCooling Tower\b/,
+  ch: /\bChiller\b/, hx: /\bHeat Exchanger\b/, ct: /\bCooling Tower\b/, b: /\bBoiler\b/, p: /\bPump\b/, accu: /\bCondensing Unit\b/,
   chwp: /\b(?:Pump|VFD|HWP|CHWP|CWP)\b/, cwp: /\b(?:Pump|VFD|HWP|CHWP|CWP)\b/, hwp: /\b(?:Pump|VFD|HWP|CHWP|CWP)\b/, hhwp: /\b(?:Pump|VFD|HWP|CHWP|CWP)\b/, rp: /\bPump\b/,
-  ef: /\bExhaust Fan\b/, sf: /\bSupply Fan\b/, rf: /\bReturn Fan\b/,
+  cu: /\bCondensing Unit\b/, ahu: /\b(?:Air Handl(?:er|ing Unit)|AHU)\b/, rh: /\bRH\b/, boiler: /\b(?:Boiler|Water Heater)\b/,
+  ef: /\bExhaust Fan\b/, lef: /\bExhaust Fan\b/, sf: /\bSupply Fan\b/, rf: /\bReturn Fan\b/,
   eru: /\bEnergy Recovery (?:Ventilator|Unit)\b/, erv: /\bEnergy Recovery (?:Ventilator|Unit)\b/,
 };
 function emKeepQualifier(rawName, label, equipCategory) {
@@ -8336,12 +8417,16 @@ function emKeepQualifier(rawName, label, equipCategory) {
     .replace(/#/g, ' ')
     .replace(/(\d)\s*-\s*(\d)/g, '$1\u0001$2')
     .replace(/(\d)\s*[&,]\s*(\d)/g, '$1\u0002$2')
+    .replace(/([a-z]-\d)\/(\d)\b/gi, '$1\u0002$2') // "ACD-1/2" is two dampers
+    .replace(/ (?:MSV|BNI|ANI|BV|AV) \d\s*$/, ' ') // the number of a BACnet object is no part of the name
     .replace(/([a-z]{3,})(\d{1,2})\b/g, '$1 $2')
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\bL[- ]?[LN]\b/g, ' ') // line to line and line to neutral are no letter qualifiers
     .replace(/\b[A-Za-z]\/[A-Za-z]\b/g, ' ') // slash pairs such as F/S and E/F are no letter qualifiers
     .replace(/(?:\b(?:has|is|for|of)|,) A\b/gi, ' ') // the article "a" is no letter qualifier
     .replace(/\bH-A\b/g, ' ') // hand/auto
+    .replace(/\b(Pump) P-(?=\d)|\b(Boiler) B-(?=\d)/gi, '$1$2 ') // "Pump P-1" is pump 1
+    .replace(/\b2\/3 speed\b/i, ' ') // a share of the speed is no part number
     .replace(/ x 10+\s*$/i, ' ') // the scale of a value ("X 1000")
     .replace(/[_\-\/,:;]+/g, ' ')
     .replace(/\b(?:ani|ano|bni|bno|bv|av|msv|mv)\s*$/i, ' ');
@@ -8355,10 +8440,15 @@ function emKeepQualifier(rawName, label, equipCategory) {
     var isNumber = /^(?:\d{1,2}[A-Z]?(?:[\u0001\u0002]\d{1,2}[A-Z]?)?|[A-Z]\d{1,2})$/.test(token);
     var isLetter = /^[A-Z]$/.test(token) && t > 0;
     if (!isNumber && !isLetter) continue; // skip-ok: a word that is no qualifier; the label keeps its words
-    if (t + 1 < tokens.length && EM_QUALIFIER_UNIT_NEXT_RE.test(tokens[t + 1])) continue; // skip-ok: a number of a time or an angle is no qualifier; the point name shows it
+    if (t + 1 < tokens.length && EM_QUALIFIER_UNIT_NEXT_RE.test(tokens[t + 1]) && !/^compressor$/i.test(tokens[t - 1] || '')) continue; // skip-ok: a number of a time or an angle is no qualifier; the point name shows it
     var tagRows = t > 0 ? EM_QUALIFIER_UNIT_TAG_ROWS[tokens[t - 1].toLowerCase()] : null;
     if (tagRows && tagRows.indexOf(equipCategory) >= 0) continue; // skip-ok: the number of the unit itself; the row shows it
-    if (seenQualifiers[token]) continue; // skip-ok: the same qualifier is added once
+    if (seenQualifiers[token]) {
+      // "CU 1 - Stage 1" has the same number for two parts: the second part gets its number when the label names that part without a number.
+      var secondPart = /^(?:stage|fan|flame|compressor)$/i.test(tokens[t - 1] || '') ? new RegExp('\\b' + tokens[t - 1] + '\\b(?! \\d)', 'i').exec(text) : null;
+      if (secondPart) text = text.slice(0, secondPart.index + secondPart[0].length) + ' ' + token + text.slice(secondPart.index + secondPart[0].length);
+      continue; // skip-ok: the same qualifier is added once for each part
+    }
     seenQualifiers[token] = true;
     token = token.replace(/\u0001/g, '-').replace(/\u0002/g, ' & ');
     if (new RegExp('(^|[^A-Za-z0-9])' + token + '($|[^A-Za-z0-9])').test(text)) continue; // skip-ok: the label has the qualifier already
@@ -8385,7 +8475,7 @@ function emKeepQualifier(rawName, label, equipCategory) {
     }
     if (!inserted) text = emNumberBeforeState(text, token);
   }
-  return numberOfOtherPart && !/\d/.test(text) ? emNumberBeforeState(text, numberOfOtherPart) : text;
+  return numberOfOtherPart && !/\d/.test(text.replace(/CO2/g, '')) ? emNumberBeforeState(text, numberOfOtherPart) : text;
 }
 function emNumberBeforeState(text, token) {
   var stateMatch = EM_QUALIFIER_STATE_WORD_RE.exec(text) || /\((?!Amps|kW|kVA|percent)[^)]*\)$/.exec(text); // the unit stays behind the number: "Energy 1 (MWh)"
@@ -25902,27 +25992,37 @@ var _EM_GENERIC_BUCKET_KEYS = {
 };
 // Names a category must never take (the name says a different thing than the category reports). The next category or the words decide.
 var _EM_CAT_NAME_GUARDS = {
-  chillerStatus: /\bisolation\s+valve\b|\bexercise\b/i,
-  hwdp: /\bdp\s+status\b/i,
-  dsp: /\b(space|room|zone|building|mixed air)\b/i,
+  chillerStatus: /\bisolation\s+valve\b|\bexercise\b|\bchiller go\b/i,
+  dsp: /\b(space|room|zone|building|mixed air|relief)\b/i,
   // 2026-12-29, round 3: a point fills a line only if it IS that thing. Each guard below was read in the control program (block kind and unit code).
   // "CP / HP / PP Low Limit Run" is a network input of a pump low limit run, "Low Ambient Temp Cutout" is a cutout of an outdoor unit: neither is freeze protection.
   // "Mixed Air Sensor Low Limit" is an alarm that the program calculates from a sensor; the low limit safety device is its own input point.
-  freezeStat: /\b(rh|humidity)\b|\btrend\b|^\s*(?:cp|hp|pp|pcp) low limit run\b|^\s*low ambient temp(?:erature)? cutout\b|\beconomizer low limit pid\b|\bsensor low limit\b/i,
+  freezeStat: /\b(rh|humidity)\b|\btrend\b|^\s*(?:cp|hp|pp|pcp) low limit run\b|^\s*low ambient temp(?:erature)? cutout\b|\beconomizer low limit pid\b|\bsensor low limit\b|^\s*php low limit run\b|\b(?:zone|mixed air)(?: temperature)? low limit\b/i,
+  rat: /\bco2\b|\bcarbon dioxide\b/i, // the unit of the value can be wrong in the source ("1225.1 F"): the name decides
+  chwFlow: /\bcondenser\b/i,
+  chwdp: /\bset ?po(?:i)?nt\b/i,
+  hwdp: /\bset ?po(?:i)?nt\b|\bdp\s+status\b/i,
+  coolSP: /\benable set ?point\b|\bintegration\b/i,
+  sfSpeed: /\b(?:evening|school day)\b/i, // a speed that the operator sets for a part of the day
+  dhwTemp: /\bstack\b/i,
   zoneHumidity: /\b(?:outside|outdoor)\s+air\b/i,
   sfStatus: /^\s*supply fan enable\s*$/i,
-  dhwHeaterStatus: /\bboiler\s*\d*\s+enable\b|\bmain fan\b/i,
+  dhwHeaterStatus: /\b(?:boiler|heater)\s*\d*\s+enable\b|\bmain fan\b/i,
   boilerStatus: /\bpump\b|\bboiler plant enabled\b/i,
   boilerEnable: /\bflame\b/i,
-  chwSetpoint: /^(?!.*set\s?point).*\bpid\s*out(?:put)?\b/i,
-  hwSetpoint: /^(?!.*set\s?point).*\bpid\s*out(?:put)?\b/i,
+  // The set point of a loop bypass control is a pressure (round 5).
+  chwSetpoint: /^(?!.*set\s?point).*\bpid\s*out(?:put)?\b|\bvalve (?:maximum|minimum)\b|\bbypass\b/i,
+  hwSetpoint: /^(?!.*set\s?point).*\bpid\s*out(?:put)?\b|\bbypass\b/i,
+  chillerEvapDP: /\b(?:return|supply|entering|leaving|inlet|outlet) pressure\b|\bcontrolling dp\b|\bloop\b/i, // one pressure is no difference; the loop pressure is another line
+  chwIsoValveCmd: /\b(?:condenser|cond|cnd)\b/i, // the valve on the tower side
+  dhwMixingValve: /\b(?:error|scale|disinfect\w*)\b/i, // a fault flag is not the valve
+  ervWheel: /\btemp(?:erature)?\b/i, // the line asks for the speed or the status of the wheel
   sat: /^\s*airsourcesupplytemp\s*$/i,
   sfSpeedCmd: /\berv\b/i,
   sfEnable: /\berv\b/i,
   oaEnable: /\benable setpoint\b/i,
   htgValve: /\bhot gas\b/i,
-  fanStatus: /\bspeed\s+select(ion)?\b/i,
-  coolSP: /\bintegration\b/i,
+  fanStatus: /\bspeed\s+select(ion)?\b|\bfan speed\b(?!.*\b(?:feedback|status)\b)|\bissue\b/i, // a speed is no proof that the fan runs: the status input of the fan fills the line (round 4)
   zoneTempAlarm: /\bsupply\b/i,
   crestronOccDi: /^(?!.*occ)/i,
   heaterDoors: /^(?!.*\b(door|doors|occ|occupancy|interlock)\b)/i,
@@ -27954,6 +28054,8 @@ var EM_KEY_PARTS = {
   sat: { m: ['temperature'], s: ['supplyAir'], or: [{ m: ['temperature'], s: ['*'], types: ['ahu', 'rtu'], need: /^(?:cold|hot) deck (?:supply |discharge )?(?:air )?temp/i }] },
   rat: { m: ['temperature'], s: ['returnAir'] },
   mat: { m: ['temperature'], s: ['mixedAir'] },
+  // A computer room unit names the temperature that it controls "Cooling Control Temperature" (round 4).
+  zoneTemp: { m: ['*'], s: ['*'], types: ['fcu'], need: /^cooling control temperature$/i },
   oat: { m: ['temperature'], s: ['outdoorAir'], not: /dew ?point|wet ?bulb|enthalpy|humidity/i },
   dsp: { m: ['pressure'], s: ['ductStatic'] },
   sfStatus: { m: ['status', 'amps'], s: ['supplyFan'] },
@@ -27961,7 +28063,7 @@ var EM_KEY_PARTS = {
   sfSpeedCmd: { m: ['speed', 'command'], s: ['supplyFan'], role: ['command', 'unspecified'] },
   // or: a ventilation unit runs its supply fan with "Ventilation Enable" or "Supply Fan Control BV" (the program of a single zone ventilation unit has no other fan command) (2026-12-29).
   sfEnable: { m: ['enable'], s: ['supplyFan'], or: [{ m: ['enable'], s: ['*'], need: /^ventilation enable$/i }, { m: ['mode'], s: ['supplyFan'], need: /^supply fan control\b/i, not: /pid|mode|auto/i }] },
-  fanStatus: { m: ['status', 'amps'], s: ['exhaustFan', 'supplyFan'] },
+  fanStatus: { m: ['status', 'amps'], s: ['exhaustFan', 'supplyFan'], or: [{ m: ['*'], s: ['*'], types: ['fcu'], need: /^fan state$/i }] },
   // The own fan of a fan powered box: its status or current, and its enable or speed command (2026-12-29).
   termFanStatus: { m: ['status', 'amps'], s: ['supplyFan'] },
   termFanEnable: { m: ['enable', 'speed', 'command'], s: ['supplyFan'] },
@@ -27972,23 +28074,25 @@ var EM_KEY_PARTS = {
   oaDampCmd: { m: ['position', 'command'], s: ['oaDamper'], role: ['command', 'unspecified'] },
   htgValve: { m: ['position', 'command'], s: ['heatingCoil'], need: /valve|coil|signal|output|position/i, not: /stage|compressor|\bdx\b/i },
   clgValve: { m: ['position', 'command'], s: ['coolingCoil'], need: /valve|coil|signal|output|position/i, not: /stage|compressor|\bdx\b/i },
-  hwst: { m: ['temperature'], s: ['hwSupply'] },
-  hwrt: { m: ['temperature'], s: ['hwReturn'] },
-  hwdp: { m: ['pressure'], s: ['hwLoop'] },
+  // Round 5: the program of one boiler or one chiller names its own water "Outlet Sensor" or "Evaporator Leaving Water Temperature", with no "hot water" or "supply" word.
+  hwst: { m: ['temperature'], s: ['hwSupply'], or: [{ m: ['*'], s: ['*'], types: ['hwp'], need: /^(?:system )?outlet (?:sensor|temp(?:erature)?)$/i }] },
+  hwrt: { m: ['temperature'], s: ['hwReturn'], or: [{ m: ['*'], s: ['*'], types: ['hwp'], need: /^(?:system )?inlet (?:sensor|temp(?:erature)?)$/i }] },
+  hwdp: { m: ['pressure'], s: ['hwLoop'], or: [{ m: ['*'], s: ['*'], types: ['hwp'], need: /^(?:area [a-z] )?(?:loop )?dp\b/i, not: /set ?po(?:i)?nt|alarm|request/i }] },
   // A set point of the plant: the word of the water, the boiler or the loop is in the name (s '*' = the subject is not read; need decides). 2026-12-29: "Heating Water Set Point", "Boiler 1 Setpoint".
-  hwSetpoint: { m: ['setpoint'], s: ['*'], need: /\b(?:hot water|heating water|hw|boiler|loop|system|supply|outlet|leaving)\b/i, not: /differential|pressure|\bdp\b|outdoor|outside|lockout|return|domestic|reset|demand|adjust|high|low|limit|\bdhw\b|\bpid(?:\s*\/\s*(?:input|pid out))?\s*$/i },
+  hwSetpoint: { m: ['setpoint'], s: ['*'], need: /\b(?:hot water|heating water|hw|boiler|loop|system|supply|outlet|leaving)\b/i, not: /differential|pressure|\bdp\b|outdoor|outside|lockout|return|domestic|reset|demand|adjust|high|low|limit|\bdhw\b|\bpid(?:\s*\/\s*(?:input|pid out))?\s*$/i, or: [{ m: ['setpoint'], s: ['*'], types: ['hwp'], need: /^(?:active (?:ll )?|modsync )set ?point$/i }] },
   // The firing rate that the boiler reports back shows if the boiler runs (as the speed feedback of a fan does).
-  boilerStatus: { m: ['status'], s: ['boiler'], or: [{ m: ['*'], s: ['boiler'], need: /firing ?rate feedback$/i }] },
+  boilerStatus: { m: ['status'], s: ['boiler'], prefer: /status/i, or: [{ m: ['*'], s: ['boiler'], need: /firing ?rate feedback$/i }, { m: ['*'], s: ['*'], types: ['hwp'], need: /^(?:boiler \d+ )?flame(?: signal| \d+)?(?: status)?(?: (?:av|bv|ani|bni))?$/i }] }, // a flame proves that the burner runs
   boilerEnable: { m: ['enable', 'command'], s: ['boiler'] },
   hwPumpStatus: { m: ['status', 'amps'], s: ['hwPump', 'pump'] },
   hwPumpEnable: { m: ['enable'], s: ['hwPump', 'pump'] },
   hwPumpSpeed: { m: ['speed'], s: ['hwPump', 'pump'] },
-  chwst: { m: ['temperature'], s: ['chwSupply'] },
-  chwrt: { m: ['temperature'], s: ['chwReturn'] },
-  chwdp: { m: ['pressure'], s: ['chwLoop'] },
-  chwSetpoint: { m: ['setpoint'], s: ['*'], need: /\b(?:chilled water|chilled-water|chw|chiller|evaporator|leaving water|loop|system|supply)\b/i, not: /differential|pressure|\bdp\b|outdoor|outside|lockout|return|domestic|reset|demand|adjust|high|low|limit|condenser|\bdhw\b/i },
+  chwIsoValveCmd: { m: ['*'], s: ['*'], types: ['chwp'], need: /\b(?:evap(?:orator)?|chw|chilled water) (?:isolation )?valve (?:signal|command|enable)\b/i },
+  chwst: { m: ['temperature'], s: ['chwSupply'], or: [{ m: ['*'], s: ['*'], types: ['chwp'], need: /^(?:mcs |system )?(?:(?:chiller |evap(?:orator)? )?(?:leaving|lev|lvg)(?: evap(?:orator)?| chw| chilled water)? (?:water |fluid )?temp(?:erature)?|lchw ?temp(?:erature)?)(?: - unit| for unit)?$/i }] },
+  chwrt: { m: ['temperature'], s: ['chwReturn'], or: [{ m: ['*'], s: ['*'], types: ['chwp'], need: /^(?:mcs |system )?(?:(?:chiller |evap(?:orator)? )?(?:entering|ent)(?: evap(?:orator)?| chw| chilled water)? (?:water |fluid )?temp(?:erature)?|echw ?temp(?:erature)?)$/i }] },
+  chwdp: { m: ['pressure'], s: ['chwLoop'], or: [{ m: ['*'], s: ['*'], types: ['chwp'], need: /^(?:area [a-z] )?(?:loop )?dp\b|\bchw ?diff psi\b/i, not: /set ?po(?:i)?nt|alarm|request/i }] },
+  chwSetpoint: { m: ['setpoint'], s: ['*'], need: /\b(?:chilled water|chilled-water|chw|chiller|evaporator|leaving water|loop|system|supply)\b/i, not: /differential|pressure|\bdp\b|outdoor|outside|lockout|return|domestic|reset|demand|adjust|high|low|limit|condenser|\bdhw\b/i, or: [{ m: ['setpoint'], s: ['*'], types: ['chwp'], need: /^active set ?point\b/i }] },
   chillerStatus: { m: ['status'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
-  chillerEnable: { m: ['enable', 'command'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
+  chillerEnable: { m: ['enable', 'command'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i, or: [{ m: ['*'], s: ['*'], types: ['chwp'], need: /^accu-?\d* enable$/i }] }, // ACCU: the air cooled condensing unit that makes the chilled water
   // 2026-12-04: a secondary pump point is the secondary key's, never the primary key's (a name that says secondary or schwp), and a secondary key needs that word.
   pchwpStatus: { m: ['status', 'amps'], s: ['chwPump', 'pump'], not: /\bsecondary\b|\bschwp\b|\bdue to\b/i },
   pchwpEnable: { m: ['enable'], s: ['chwPump', 'pump'], not: /\bsecondary\b|\bschwp\b/i },
@@ -27997,10 +28101,10 @@ var EM_KEY_PARTS = {
   schwpSpeed: { m: ['speed'], s: ['chwPump', 'pump'], need: /\bsecondary\b/i },
   enable: { m: ['enable'], s: ['unit'] },
   // prefer: when several raw points match, the first one whose name fits this pattern is taken (supply before return).
-  dhwTemp: { m: ['temperature'], s: ['dhwWater', 'dhwHeater', 'dhwMixingValve', 'dhwPump'], prefer: /supply|\bsup\b|\bsupp\b|discharge/i, not: /dew ?point|wet ?bulb|enthalpy|humidity|\boa|outdoor|outside/i },
-  dhwPumpStatus: { m: ['status', 'amps'], s: ['dhwPump'] },
-  dhwPumpEnable: { m: ['enable'], s: ['dhwPump'] },
-  dhwHeaterStatus: { m: ['status', 'enable'], s: ['dhwHeater'] },
+  dhwTemp: { m: ['temperature'], s: ['dhwWater', 'dhwHeater', 'dhwMixingValve', 'dhwPump'], prefer: /supply|\bsup\b|\bsupp\b|discharge/i, not: /dew ?point|wet ?bulb|enthalpy|humidity|\boa|outdoor|outside/i, or: [{ m: ['*'], s: ['*'], types: ['dhw'], need: /^dhw sensor$/i }] },
+  dhwPumpStatus: { m: ['status', 'amps'], s: ['dhwPump'], or: [{ m: ['status', 'amps'], s: ['*'], types: ['dhw'], need: /^pump (?:status|amperage|amps)\b/i }] },
+  dhwPumpEnable: { m: ['enable'], s: ['dhwPump'], or: [{ m: ['enable'], s: ['*'], types: ['dhw'], need: /^pump enable\b/i }] },
+  dhwHeaterStatus: { m: ['status'], s: ['dhwHeater'], or: [{ m: ['status'], s: ['*'], types: ['dhw'], need: /^burner status\b/i }] },
   dhwMixingValve: { m: ['position', 'command', 'temperature'], s: ['dhwMixingValve'] },
 };
 // The subject of a point depends on the unit: in a water plant "supply" and "return" are water, a bare "Differential Pressure" is the loop, and in an

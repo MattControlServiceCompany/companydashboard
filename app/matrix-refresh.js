@@ -230,7 +230,7 @@
         expected.forEach(function (entry, index) {
           if (hit >= 0 || covered[index]) return;
           entry.keys.forEach(function (key) {
-            if (hit >= 0 || key.length < 4) return;
+            if (hit >= 0 || key.length < 4 || key.indexOf(' ') < 0) return; // one word is too general: "OA Enable Setpoint" of an old program is not the "Setpoint" of the new one
             if (text.length > key.length + 1 && text.slice(-(key.length + 1)) === ' ' + key) hit = index; // "Hot Deck Flow Control" ends with "Flow Control"
           });
         });
