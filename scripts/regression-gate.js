@@ -418,7 +418,10 @@ function compareNumbers(probe, oracle) {
   oracle.values.forEach((e) => {
     seen.add(e.key);
     const group = 'numbers:' + e.key.split('.')[0];
-    const actual = probe[e.key];
+    let actual = probe[e.key];
+    // The probe writes one count per equipment type that has rows. When the counts of the client exist, a type without rows is 0.
+    const typeCountPrefix = (/^.+\.em\.cat\./.exec(e.key) || [])[0];
+    if (actual === undefined && typeCountPrefix && Object.keys(probe).some((key) => key.startsWith(typeCountPrefix))) actual = 0;
     if (actual === undefined) {
       add(group, e.key, 'FAIL', 'protected value is no longer produced by the app (oracle ' + fmt(e.expect) + ')');
       diffs.push(e.key + ': ' + fmt(e.expect) + ' -> MISSING');
