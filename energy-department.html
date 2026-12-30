@@ -7389,14 +7389,26 @@
         color: var(--text);
         font-weight: 600;
       }
-      /* Bills to upload card (project Utility Data tab): one table, grid lines, header --s1, rows clickable. */
-      .ud-upl-card {
-        padding: 16px;
+      /* Bills to upload (PDF / OCR page): project choice, one table, grid lines, header --s1. */
+      #pdfUploadList {
+        margin-top: 16px;
+      }
+      #dropZone.collapsed ~ #pdfUploadList,
+      #dropZone[data-queue] ~ #pdfUploadList {
+        display: none;
+      }
+      .ud-upl-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 10px;
+      }
+      .ud-upl-head .fs {
+        width: auto;
       }
       .ud-upl-title {
         font-size: 14px;
         font-weight: 700;
-        margin-bottom: 10px;
       }
       .ud-upl-outer {
         border: 1px solid var(--border);
@@ -7431,12 +7443,6 @@
       }
       .ud-upl-tbl tbody tr:last-child td {
         border-bottom: none;
-      }
-      .ud-upl-tbl tbody tr.ud-upl-row {
-        cursor: pointer;
-      }
-      .ud-upl-tbl tbody tr.ud-upl-row:hover td {
-        background: var(--s4);
       }
       .ud-nav-bldg-actions {
         display: flex;
@@ -10503,6 +10509,8 @@
                     <button class="ptpill" onclick="setPDFType('contract', this)">Contract</button>
                   </div>
                 </div>
+                <!-- Bills that are missing for the baseline meters of a project (renderBillsToUpload, app/utility-data.js). Hidden while a file is on the page. -->
+                <div id="pdfUploadList" data-fb="energy.pdf.bills-to-upload"></div>
                 <div id="pdfStatusBox" class="ai-box" data-fb="energy.pdf.status-box"></div>
                 <div id="extractedFieldsHdr" data-fb="energy.pdf.extracted-fields-hdr"></div>
                 <!-- Destination selects: the save code reads them; the auto-detected match fills them. Never shown. -->
@@ -16793,7 +16801,7 @@
     <script src="app/sync-ui.js?v=c2fe50eb"></script>
     <script src="app/ems-leads-csv.js?v=7f4d5a43"></script>
     <script src="app/ems-leads-store.js?v=4a3b2064"></script>
-    <script src="app/core.js?v=15fb5ebf"></script>
+    <script src="app/core.js?v=b2648e0c"></script>
     <script src="app/energy-savings.js?v=870a0253"></script>
     <script src="app/bill-analysis.js?v=ba2f7967"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
@@ -16813,7 +16821,7 @@
     <script src="computations/calendar-sync.js?v=2d1602c3"></script>
     <script src="app/sched-actions.js?v=37c57d14"></script>
     <script src="app/scope-tree.js?v=5c5f3725"></script>
-    <script src="app/utility-data.js?v=21feed84"></script>
+    <script src="app/utility-data.js?v=4137e0a6"></script>
     <script src="app/baseline-calc-view.js?v=30620917"></script>
     <script src="app/savings-methods.js?v=33f54c84"></script>
     <script src="computations/integrity-check.js?v=909f8337"></script>
@@ -16886,7 +16894,7 @@
     <script src="app/agreement-engine.js?v=160f0777"></script>
 
     <script src="app/restore-merge.js?v=f9ebc489"></script>
-    <script src="app/site-functions.js?v=1114959d"></script>
+    <script src="app/site-functions.js?v=2b6a4978"></script>
     <script src="app/user-works.js?v=0aca72c6"></script>
     <script>
       /* -- DRAG-TO-RESIZE PANELS -- */

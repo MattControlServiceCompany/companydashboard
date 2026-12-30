@@ -1700,54 +1700,51 @@ function udGoToGapFromPill(evt, meterId, later, el) {
   udSelectMeter(meterId, el);
   udScrollToGapRow(later);
 }
-// "Bills to upload" list of the project Utility Data tab. The rows come from projectBillsToUpload (computations/report-data.js), the ONE list
-// of missing bills. A plain list (Matt 2026-12-30: "I need a simple freaking list"): one row per bill, newest first inside a building.
-function udBillsToUploadCardHtml(projId, rows) {
-  const pid = _escHtml(JSON.stringify(projId));
-  const title = '<div class="ud-upl-card"><div class="ud-upl-title">Bills to upload (' + rows.length + ')</div>';
-  if (!rows.length) return title + '<div>No bills are missing.</div></div>';
-  return (
-    title +
-    '<div class="ud-upl-outer"><table class="ud-upl-tbl"><thead><tr><th>Building</th><th>Utility</th><th>Account</th><th>Service dates</th></tr></thead><tbody>' +
-    rows
-      .map((r) => {
-        const at = pid + ',' + _escHtml(JSON.stringify(r.bldgId)) + ',' + _escHtml(JSON.stringify(r.meterId)) + ',true';
-        const go = r.kind === 'gap' ? 'udGoToGap(event,' + at + ',' + _escHtml(JSON.stringify(r.to)) + ')' : 'udGoToFlagged(event,' + at + ')';
-        // The end date of a bill that has not come yet is not known: only its first day shows.
-        const dates = r.kind === 'gap' ? fmtDate(r.from) + ' to ' + fmtDate(r.to) : 'From ' + fmtDate(r.from);
-        return (
-          '<tr class="ud-upl-row" onclick="projUDUploadGo(function(){' + go + '},' + pid + ')"><td>' + _escHtml(r.bldgName) + '</td><td>' + _escHtml(r.utilities.join(', ')) +
-          '</td><td>' + _escHtml(r.account || 'Not set') + '</td><td>' + dates + '</td></tr>'
-        );
-      })
-      .join('') +
-    '</tbody></table></div></div>'
-  );
-}
-// Row click: close the panel (it replaces the meters), then go to the meter.
-function projUDUploadGo(go, projId) {
-  if (typeof projUDSelPanel !== 'undefined') projUDSelPanel[projId] = null;
-  go();
-}
-// The rows of one project, computed once per draw and kept for the button and the card.
-const _projUDUpload = {};
-function projUDUploadRows(projId) {
+// "Bills to upload" on the PDF / OCR page, under the drop zone: the missing bills of the baseline meters of one project. The rows come
+// from projectBillsToUpload (computations/report-data.js), the ONE list of missing bills. One row per bill: a bill with several
+// utilities (same building, account and dates) is one row.
+let _pdfUploadProjId = null; // the project chosen in the list; else the project opened last
+function billsToUploadRows(projId) {
   const t = new Date();
   const today = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
-  // One bill can hold several utilities (a city bill: water, sewer, storm water): same building, account and dates = one row.
   const byBill = new Map();
-  projectBillsToUpload(projId, today).forEach((r) => {
+  projectBillsToUpload(projId, today).filter((r) => r.inBaseline).forEach((r) => {
     const key = [r.bldgId, r.account || r.meterId, r.kind, r.from, r.to].join('|');
     if (byBill.has(key)) byBill.get(key).utilities.push(r.commodity);
     else byBill.set(key, Object.assign({}, r, { utilities: [r.commodity] }));
   });
-  return (_projUDUpload[projId] = [...byBill.values()]);
+  return [...byBill.values()];
 }
-// Count on the header button of the project Utility Data tab (one compute per draw, from renderProjUDBldgNav).
-function projUDRefreshUpload(projId) {
-  const rows = projUDUploadRows(projId);
-  const btn = document.getElementById('proj-ud-upload-btn-' + projId);
-  if (btn) btn.textContent = 'Bills to upload (' + rows.length + ')';
+function billsToUploadHtml(projList, projId, rows) {
+  const options = projList
+    .map((p) => '<option value="' + _escHtml(String(p.id)) + '"' + (String(p.id) === String(projId) ? ' selected' : '') + '>' + _escHtml(p.name) + '</option>')
+    .join('');
+  const head =
+    '<div class="ud-upl-head"><span class="ud-upl-title">Bills to upload (' + rows.length + ')</span>' +
+    '<select class="fs" aria-label="Project" onchange="renderBillsToUpload(this.value)">' + options + '</select></div>';
+  if (!rows.length) return head + '<div>No baseline bills are missing.</div>';
+  return (
+    head +
+    '<div class="ud-upl-outer"><table class="ud-upl-tbl"><thead><tr><th>Building</th><th>Utility</th><th>Account</th><th>Service dates</th></tr></thead><tbody>' +
+    rows
+      .map(
+        (r) =>
+          '<tr><td>' + _escHtml(r.bldgName) + '</td><td>' + _escHtml(r.utilities.join(', ')) + '</td><td>' + _escHtml(r.account || 'Not set') + '</td><td>' +
+          // The end date of a bill that has not come yet is not known: only its first day shows.
+          (r.kind === 'gap' ? fmtDate(r.from) + ' to ' + fmtDate(r.to) : 'From ' + fmtDate(r.from)) +
+          '</td></tr>',
+      )
+      .join('') +
+    '</tbody></table></div>'
+  );
+}
+function renderBillsToUpload(chosenId) {
+  const box = document.getElementById('pdfUploadList');
+  if (!box) return;
+  if (chosenId) _pdfUploadProjId = chosenId;
+  const wanted = String(_pdfUploadProjId || window._activeProjId || '');
+  const proj = projects.find((p) => String(p.id) === wanted) || projects[0];
+  box.innerHTML = proj ? billsToUploadHtml(projects, proj.id, billsToUploadRows(proj.id)) : '';
 }
 // Bills change (edit, import, delete) -> saveUtilityData -> the badges in the left list are drawn again.
 let _udBadgeRefreshTimer = null;
@@ -1758,11 +1755,11 @@ function udScheduleBadgeRefresh() {
     if (document.getElementById('udNavList') && typeof renderUDProjList === 'function') renderUDProjList();
     if (typeof renderSidebarFolders === 'function') renderSidebarFolders();
     udRefreshMeterPills();
+    renderBillsToUpload();
     if (typeof renderProjUDBldgNav === 'function') {
       document.querySelectorAll('[id^="proj-ud-bldg-nav-"]').forEach((n) => {
         const pid = n.id.replace('proj-ud-bldg-nav-', '');
         renderProjUDBldgNav(pid);
-        if (projUDSelPanel[pid] === 'upload' && projUDSelBldg[pid]) renderProjUDBody(pid, projUDSelBldg[pid]); // the open card shows the new rows
       });
     }
   }, 0);

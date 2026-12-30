@@ -915,6 +915,7 @@ function sv(id, btn) {
   _syncHeaderTabs();
   if (id === 'pdf') {
     setTimeout(updateBillCountBadge, 50);
+    renderBillsToUpload();
   }
   if (id === 'utility') {
     renderUDProjList();
@@ -1605,7 +1606,6 @@ function renderDetail(p) {
                       <div id="proj-ud-hdr-sub-${p.id}" style="font-size:11px;color:var(--text2);margin-top:2px"></div>
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap">
-                      <button class="btn btn-ghost btn-sm" id="proj-ud-upload-btn-${p.id}" onclick="toggleProjUDPanel('${p.id}','upload')" title="Bills that are missing for this project">Bills to upload</button>
                       <button class="btn btn-ghost btn-sm" onclick="toggleProjUDPanel('${p.id}','baseline')">📊 Baseline Data</button>
                       <button class="btn btn-ghost btn-sm" onclick="toggleProjUDPanel('${p.id}','savproj')">📈 Savings Projection</button>
                       <button class="btn btn-ghost btn-sm" onclick="toggleProjUDPanel('${p.id}','perf')">💡 Building Performance</button>
@@ -4004,7 +4004,6 @@ function initProjUDTab(projId) {
 function renderProjUDBldgNav(projId) {
   const nav = document.getElementById('proj-ud-bldg-nav-' + projId);
   if (!nav) return;
-  projUDRefreshUpload(projId); // the count on the Bills to upload button: one compute per draw
   const bldgs = getUDBldgs(projId) || [];
   if (!bldgs.length) {
     nav.innerHTML = '<div style="padding:12px 14px;font-size:12px;color:var(--text3)">No buildings yet.</div>';
@@ -4098,7 +4097,6 @@ function renderProjUDBody(projId, bldgId) {
       if (panel === 'savproj') renderBldgSavProjPane(pane, b);
       if (panel === 'perf') renderBldgPerfPane(pane, b);
       if (panel === 'scorecard') renderBuildingScorecardPane(pane, b, storedProjId);
-      if (panel === 'upload') pane.innerHTML = udBillsToUploadCardHtml(storedProjId, _projUDUpload[projId] || projUDUploadRows(projId));
       // Append to DOM first so recalc can find elements via getElementById
       pEl.appendChild(pane);
       // Re-trigger calculation now that elements are in the document
