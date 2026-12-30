@@ -202,7 +202,9 @@ notRecognised('"High Supply Water Temperature" on a chilled water plant', 'chwp'
 notRecognised('"Supply Water Temperature Limit" on a hot water plant', 'hwp', ['Supply Water Temperature Limit'], 'hwst');
 recognised('"Supply Water Temperature" next to the limit', 'hwp', ['Low Supply Water Temperature', 'Supply Water Temperature'], 'hwst');
 check(!covered(comp('Synthetic Unit', 'rtu', ['Low Return Air Humidity']), 'rhReturn'), '"Low Return Air Humidity" (an alarm limit) does NOT cover rtu.rhReturn');
-recognised('"CP Low Limit Run" stays the freeze stat', 'ahu', ['CP Low Limit Run'], 'freezeStat');
+// 2026-12-29 round 3: "CP / HP / PP Low Limit Run" is the run input of a pump low limit (chilled, hot, preheat water pump), not freeze protection.
+notRecognised('"CP Low Limit Run" is a pump low limit run, not the freeze stat', 'ahu', ['CP Low Limit Run', 'HP Low Limit Run', 'PP Low Limit Run'], 'freezeStat');
+recognised('"Low Limit Safety" is the freeze stat', 'ahu', ['Low Limit Safety'], 'freezeStat');
 notRecognised('"Indoor RH Setpoint Low Limit" is not a freeze stat', 'ahu', ['Indoor RH Setpoint Low Limit'], 'freezeStat');
 {
   // two buildings of one project: A has no plant at all, B has a hot water plant. The row-lookup cache is the one the app builds in emLoadMatrix.

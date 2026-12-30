@@ -184,7 +184,7 @@ check(lab('Occupancy Mode ANI', 'rtu') !== 'Occupancy Command' && !/Command/.tes
 check(!/Command/.test(lab('Occupancy Mode MSV', 'rtu')), 'guard: the same name with the suffix MSV stays a status');
 check(lab('Fan Speed Feedback', 'fcu', 'Low') === 'Supply Fan Speed Feedback', 'a fan coil "Fan Speed Feedback" is a Supply Fan Speed Feedback');
 check(lab('Heating Valve Feedback', 'heater', '0.0 V') === 'Heating Valve Position Feedback' && lab('Heating Valve', 'heater', '0.0 V') !== lab('Heating Valve Feedback', 'heater', '0.0 V'), 'a heating valve and its feedback do not share one label');
-check(lab('Heating Water System South Bypass Valve Feedback', 'hwp') === 'Hot Water Bypass Valve Position Feedback', 'a bypass valve feedback has the feedback label');
+check(lab('Heating Water System South Bypass Valve Feedback', 'hwp') === 'South Hot Water Bypass Valve Position Feedback', 'a bypass valve feedback has the feedback label and keeps its place (south)');
 check(lab('CP Low Limit Run', 'ahu') === 'CP Low Limit Run Status / State', 'CP Low Limit Run keeps its letters: no program says what they stand for');
 check(lab('HP Low Limit Run', 'ahu') === 'HP Low Limit Run Status / State', 'HP Low Limit Run keeps its letters and does not share the label of the CP point');
 // Two points of one unit that differ by one word do not share a label.
@@ -204,7 +204,7 @@ check(lab('Economizer Disabled; Mechanical Cooling Only', 'rtu', 'Normal').index
 check(!/Heating/.test(lab('Heat Wheel Bypass Dampers', 'ahu', '0.0 %')), 'near miss: a heat wheel is not a heating part');
 check(!/^Low /.test(lab('AHU Low Limit Safety', 'ahu', 'Normal')), 'near miss: a low limit safety is no low alarm');
 // The point of another source is not the reading or the set point of the room.
-check(lab('Air Source CO2 Percent', 'vav', '40.0 %') === 'Air Source CO2' && lab('Heating Discharge Air Setpoint', 'vav', '90.0') === 'Heating Supply Air Temperature Setpoint', 'an air source CO2 point and a discharge air set point are no zone points');
+check(lab('Air Source CO2 Percent', 'vav', '40.0 %') === 'Air Source CO2 (Percent)' && lab('Heating Discharge Air Setpoint', 'vav', '90.0') === 'Heating Supply Air Temperature Setpoint', 'an air source CO2 point and a discharge air set point are no zone points');
 check(lab('Zone CO2 Percent', 'vav', '40.0 %') !== 'Air Source CO2', 'near miss: the zone CO2 point stays a zone point');
 
 // ---- 11: the Manager decision text: no sentence says that the owner decided about reheat coils ----
