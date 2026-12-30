@@ -56,6 +56,11 @@ const SyncClassification = (() => {
       prefix: true,
       note: 'per-project utility data en_utility_<pid> (utility-data.js).',
     },
+    {
+      pattern: 'en_bills_folder_',
+      prefix: true,
+      note: 'Bills to upload, the check of a bills folder, one key per project: { checkedAt, files: { <content hash>: { name, bills: [{ account, commodity, start, end, page, result }] } } } (utility-data.js billsFolderCheck). Shared so every signed-in user sees the file names.',
+    },
     { pattern: 'en_pdf_bills', prefix: false, note: 'bill metadata list (bill-analysis.js), 13 write sites' },
     {
       pattern: 'en_eqmatrix_',

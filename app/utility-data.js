@@ -1715,36 +1715,288 @@ function billsToUploadRows(projId) {
   });
   return [...byBill.values()];
 }
-function billsToUploadHtml(projList, projId, rows) {
+// The "Service dates" text of a row of the list.
+function billsToUploadDates(r) {
+  // The end date of a bill that has not come yet is not known: only its first day shows.
+  return r.kind === 'gap' ? fmtDate(r.from) + ' to ' + fmtDate(r.to) : 'From ' + fmtDate(r.from);
+}
+// The accounts of the meters of a project: [{ account, bldgId, bldgName, commodity, baseline }].
+function billsToUploadAccounts(projId) {
+  const out = [];
+  (getUDBldgs(projId) || []).forEach((b) => {
+    if (!b || b._unmatchedSentinel === true) return;
+    (b.meters || []).forEach((m) => {
+      if (m.account) out.push({ account: m.account, bldgId: b.id, bldgName: b.name || 'Unnamed', commodity: m.commodity || '', baseline: !isBaselineExcluded(projId, m.id) });
+    });
+  });
+  return out;
+}
+// True when a bill period (bs to be) and the dates of a missing bill (from to to) share at least 3 days.
+function billsToUploadOverlap(bs, be, from, to) {
+  return !!bs && !!be && !!from && !!to && calcDays(bs > from ? bs : from, be < to ? be : to, false) >= 3;
+}
+// The list with the result of the folder check (pure). rows = billsToUploadRows; folder = the check of the project with each bill's
+// result already judged by the duplicate check, or null; accounts = billsToUploadAccounts. Returns the rows to draw:
+// { bldgName, utilities, account, dates, fileText, found }. A row of `rows` takes the file of the unsaved folder bill that covers its
+// dates. With no such file: a file that holds a bill of the same account and dates and has a page with no readable text says so (the
+// only proof the reader has); else "Not in the folder" once every file to look at was read, "Not found yet" before. A folder bill
+// that is not saved, on the account of a baseline meter and in no row yet, is a row of its own; a file the reader could not read is a
+// row with "Could not be read". A bill outside the baseline gives no row.
+function billsToUploadWithFolder(rows, folder, accounts) {
+  const shown = rows.map((r) => ({ bldgName: r.bldgName, utilities: r.utilities, account: r.account || 'Not set', dates: billsToUploadDates(r), r: r, fileText: 'Folder not checked', found: false }));
+  if (!folder || !folder.checkedAt) return shown;
+  const open = [];
+  const unread = [];
+  const overlap = billsToUploadOverlap;
+  const files = Object.keys(folder.files || {}).map((h) => folder.files[h]).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  files.forEach((f) => {
+    (f.bills || []).forEach((b) => {
+      const item = { b: b, fileText: f.name + (b.page != null ? ', page ' + b.page : '') };
+      if (b.result === 'failed') unread.push(item);
+      else if (b.result === 'read' || b.result === 'held') open.push(item);
+    });
+  });
+  const keyOf = (b) => [String(b.account || '').replace(/[\s\-]/g, '').replace(/^0+/, '').toLowerCase(), b.start, b.end].join('|');
+  const baseline = (accounts || []).filter((a) => a.baseline);
+  const used = new Set();
+  shown.forEach((s) => {
+    const r = s.r;
+    const hit = open.find((o) => _acctFuzzyMatch(o.b.account, r.account) && overlap(o.b.start, o.b.end, r.from, r.to));
+    if (hit) {
+      s.fileText = hit.fileText;
+      s.found = true;
+      used.add(keyOf(hit.b));
+      return;
+    }
+    // The proof: the file holds a bill of the same building (any of its accounts) for the same dates, and one of its pages has no text.
+    const siblings = (accounts || []).filter((a) => a.bldgId === r.bldgId);
+    const blankFile = files.find((f) => (f.blank || []).length && (f.bills || []).some((b) => siblings.some((a) => _acctFuzzyMatch(b.account, a.account)) && overlap(b.start, b.end, r.from, r.to)));
+    // A file that holds only a SAVED bill of the same account and dates holds the other meter of the account.
+    const otherFile = files.find((f) => (f.bills || []).some((b) => _acctFuzzyMatch(b.account, r.account) && overlap(b.start, b.end, r.from, r.to)));
+    s.fileText = blankFile
+      ? blankFile.name + ', page' + (blankFile.blank.length > 1 ? 's ' : ' ') + blankFile.blank.join(', ') + ' of ' + blankFile.pages + ' has no readable text'
+      : otherFile ? otherFile.name + ' has only the other meter of this account'
+      : folder.complete ? 'Not in the folder' : 'Not found yet';
+  });
+  const extra = [];
+  open.forEach((o) => {
+    const acct = baseline.find((a) => _acctFuzzyMatch(o.b.account, a.account));
+    if (!acct || used.has(keyOf(o.b))) return;
+    used.add(keyOf(o.b));
+    extra.push({ bldgName: acct.bldgName, utilities: [acct.commodity || o.b.commodity], account: acct.account, dates: fmtDate(o.b.start) + ' to ' + fmtDate(o.b.end), fileText: o.fileText, found: true });
+  });
+  unread.forEach((o) => {
+    const acct = baseline.find((a) => _acctFuzzyMatch(o.b.account, a.account));
+    if (o.b.account && !acct) return;
+    extra.push({ bldgName: acct ? acct.bldgName : 'Not known', utilities: [acct ? acct.commodity : 'Not known'], account: acct ? acct.account : 'Not known', dates: 'Could not be read', fileText: o.fileText, found: true });
+  });
+  return shown.concat(extra);
+}
+function billsToUploadHtml(projList, projId, rows, folder, folderBusy, reading) {
   const options = projList
     .map((p) => '<option value="' + _escHtml(String(p.id)) + '"' + (String(p.id) === String(projId) ? ' selected' : '') + '>' + _escHtml(p.name) + '</option>')
     .join('');
   const head =
     '<div class="ud-upl-head"><span class="ud-upl-title">Bills to upload (' + rows.length + ')</span>' +
-    '<select class="fs" aria-label="Project" onchange="renderBillsToUpload(this.value)">' + options + '</select></div>';
-  if (!rows.length) return head + '<div>No baseline bills are missing.</div>';
+    '<select class="fs" aria-label="Project" onchange="renderBillsToUpload(this.value)">' + options + '</select>' +
+    '<button type="button" class="btn btn-ghost" id="pdfUploadFolderBtn" onclick="billsFolderPick()"' + (folderBusy ? ' disabled' : '') + '>' +
+    _escHtml(folderBusy || 'Check bills folder') + '</button></div>';
+  // How far the folder was read, and the choice to read the older files.
+  const scope = folder && folder.scope;
+  const note = reading
+    ? '<div class="ud-upl-note">Reading ' + _escHtml(reading) + '</div>'
+    : scope
+    ? '<div class="ud-upl-note">' + (scope.read === 1 ? '1 file was read.' : scope.read + ' files were read.') +
+      (scope.since ? ' Files older than ' + _escHtml(fmtDate(scope.since)) + ' were not read. <button type="button" class="btn btn-ghost" onclick="billsFolderPick(true)"' + (folderBusy ? ' disabled' : '') + '>Check older files too</button>' : '') + '</div>'
+    : '';
+  if (!rows.length) return head + note + '<div>No baseline bills are missing.</div>';
   return (
     head +
-    '<div class="ud-upl-outer"><table class="ud-upl-tbl"><thead><tr><th>Building</th><th>Utility</th><th>Account</th><th>Service dates</th></tr></thead><tbody>' +
+    note +
+    '<div class="ud-upl-outer"><table class="ud-upl-tbl"><thead><tr><th>Building</th><th>Utility</th><th>Account</th><th>Service dates</th><th>File</th></tr></thead><tbody>' +
     rows
       .map(
         (r) =>
-          '<tr><td>' + _escHtml(r.bldgName) + '</td><td>' + _escHtml(r.utilities.join(', ')) + '</td><td>' + _escHtml(r.account || 'Not set') + '</td><td>' +
-          // The end date of a bill that has not come yet is not known: only its first day shows.
-          (r.kind === 'gap' ? fmtDate(r.from) + ' to ' + fmtDate(r.to) : 'From ' + fmtDate(r.from)) +
-          '</td></tr>',
+          '<tr><td>' + _escHtml(r.bldgName) + '</td><td>' + _escHtml(r.utilities.join(', ')) + '</td><td>' + _escHtml(r.account) + '</td><td>' +
+          _escHtml(r.dates) + '</td><td>' + _escHtml(r.fileText) + '</td></tr>',
       )
       .join('') +
     '</tbody></table></div>'
   );
 }
-function renderBillsToUpload(chosenId) {
+// The stored folder check of a project (the key is in app/sync-classification.js, so every signed-in user sees it).
+function billsToUploadFolderKey(projId) {
+  return 'en_bills_folder_' + projId;
+}
+// The check that the page shows: the one that runs now (so each result shows as soon as it is found), else the stored one.
+function billsToUploadFolderRecord(projId) {
+  return _uplCheckState && String(_uplCheckState.projId) === String(projId) ? _uplCheckState.rec : sget(billsToUploadFolderKey(projId), null);
+}
+// The check with each unsaved bill judged again now by the ONE duplicate check (_pdfBillsSavedState), so a bill that
+// was saved after the check is 'saved' and gives no row.
+async function billsToUploadFolderState(rec) {
+  if (!rec || !rec.files) return null;
+  const list = [];
+  Object.keys(rec.files).forEach((h) => (rec.files[h].bills || []).forEach((b) => {
+    if (b.result === 'read' || b.result === 'held') list.push(b);
+  }));
+  const saved = list.length ? await _pdfBillsSavedState(list.map((b) => ({ account: b.account, start: b.start, end: b.end, commodity: b.commodity, meter: '' }))) : [];
+  const flag = new Map(list.map((b, i) => [b, saved[i]]));
+  const copy = Object.assign({}, rec, { files: {} });
+  Object.keys(rec.files).forEach((h) => {
+    copy.files[h] = Object.assign({}, rec.files[h], { bills: (rec.files[h].bills || []).map((b) => (flag.get(b) ? Object.assign({}, b, { result: 'saved' }) : b)) });
+  });
+  return copy;
+}
+let _uplDrawToken = 0; // a newer draw makes an older one stop
+let _uplCheckState = null; // while a folder check runs: { projId, text, rec }
+let _uplLastFiles = null; // the files of the last folder that was chosen (for "Check older files too")
+async function renderBillsToUpload(chosenId) {
   const box = document.getElementById('pdfUploadList');
   if (!box) return;
   if (chosenId) _pdfUploadProjId = chosenId;
   const wanted = String(_pdfUploadProjId || window._activeProjId || '');
   const proj = projects.find((p) => String(p.id) === wanted) || projects[0];
-  box.innerHTML = proj ? billsToUploadHtml(projects, proj.id, billsToUploadRows(proj.id)) : '';
+  if (!proj) {
+    box.innerHTML = '';
+    return;
+  }
+  const token = ++_uplDrawToken;
+  const stored = billsToUploadFolderRecord(proj.id);
+  const folder = stored ? await billsToUploadFolderState(stored) : null;
+  if (token !== _uplDrawToken) return;
+  const rows = billsToUploadWithFolder(billsToUploadRows(proj.id), folder, billsToUploadAccounts(proj.id));
+  box.innerHTML = billsToUploadHtml(projects, proj.id, rows, folder, _uplCheckState && String(_uplCheckState.projId) === String(proj.id) ? _uplCheckState.text : '', _uplCheckState && _uplCheckState.reading);
+}
+// The button "Check bills folder" (and "Check older files too"): the user picks the folder (subfolders included; Firefox has no other way).
+let _uplPickOlder = false;
+function billsFolderPick(olderToo) {
+  if (_uplCheckState) return;
+  _uplPickOlder = !!olderToo;
+  if (olderToo && _uplLastFiles) {
+    billsFolderCheck(_uplLastFiles, true);
+    return;
+  }
+  let input = document.getElementById('pdfUploadFolderInput');
+  if (!input) {
+    input = document.createElement('input');
+    input.type = 'file';
+    input.id = 'pdfUploadFolderInput';
+    input.setAttribute('webkitdirectory', '');
+    input.multiple = true;
+    input.style.display = 'none';
+    input.addEventListener('change', () => {
+      const files = Array.from(input.files || []);
+      input.value = '';
+      billsFolderCheck(files, _uplPickOlder);
+    });
+    document.body.appendChild(input);
+  }
+  input.click();
+}
+// What one PDF of the folder holds: { name, modified, read, pages, blank, bills: [{ account, commodity, start, end, page, result }] }.
+// A file the site knows with all its bills saved is not read. Else the EXISTING reader reads it (text layer first, OCR only for a page
+// with no text layer) and the ONE duplicate check judges each bill. `pages` and `blank` (the pages with no readable text) come from the
+// reader's own page callback. The reader sets page state (the window._pdf* values): they are put back, so nothing on the page, in the
+// queue or in the saved data changes.
+async function billsFolderReadFile(file, hash, rows, accounts) {
+  const entry = { name: file.name, modified: file.lastModified || 0, bills: [] };
+  const prior = await _pdfPriorExtraction(hash);
+  // Skipped when all its bills are saved, unless it holds a bill of a missing one's building and dates (its pages must be looked at).
+  const near = (prior ? prior.rows : []).some((pr) => (rows || []).some((r) => (accounts || []).some((a) => a.bldgId === r.bldgId && _acctFuzzyMatch(pr.account, a.account)) && billsToUploadOverlap(toIsoDate(pr.start), toIsoDate(pr.end), r.from, r.to)));
+  if (prior && prior.rows.length && !near && prior.rows.every((r) => r.saved || r.result === 'not a bill')) return entry;
+  entry.read = true;
+  const keep = {};
+  Object.keys(window).filter((k) => k.indexOf('_pdf') === 0).forEach((k) => (keep[k] = window[k]));
+  const textOf = new Map();
+  try {
+    const out = await extractBillsFromPdfBytes(new Uint8Array(await file.arrayBuffer()), {
+      gates: true,
+      onPageText: (i, text, n) => {
+        entry.pages = n;
+        textOf.set(i + 1, String(text || '').trim().length);
+      },
+    });
+    entry.blank = [...textOf.keys()].filter((p) => textOf.get(p) < 20).sort((a, b) => a - b);
+    if (!entry.blank.length) delete entry.blank;
+    // A page with no account number is a rate document or an example, not a bill (the reader marks both 'failed'): no row.
+    const found = out.bills.filter((b) => b && _pdfExtractionResultOf(b).result !== 'not a bill' && !(_pdfExtractionResultOf(b).result === 'failed' && !b.AccountNumber));
+    const open = found.filter((b) => _pdfExtractionResultOf(b).result !== 'failed');
+    const saved = open.length
+      ? await _pdfBillsSavedState(open.map((b) => ({ account: b.AccountNumber, start: b.BillingPeriodStart, end: b.BillingPeriodEnd || b.DeliveryDate, commodity: b.Commodity, meter: b.MeterNumber })))
+      : [];
+    entry.bills = found.map((b) => {
+      const i = open.indexOf(b);
+      return {
+        account: b.AccountNumber || '',
+        commodity: b.Commodity || '',
+        start: toIsoDate(b.BillingPeriodStart || b.DeliveryDate) || '',
+        end: toIsoDate(b.BillingPeriodEnd || b.DeliveryDate) || '',
+        page: _pdfBillPage(b),
+        result: i >= 0 && saved[i] ? 'saved' : _pdfExtractionResultOf(b).result,
+      };
+    });
+  } catch (e) {
+    entry.bills = [{ account: '', commodity: '', start: '', end: '', page: null, result: 'failed' }];
+  } finally {
+    Object.keys(window).filter((k) => k.indexOf('_pdf') === 0 && !(k in keep)).forEach((k) => delete window[k]);
+    Object.keys(keep).forEach((k) => (window[k] = keep[k]));
+  }
+  return entry;
+}
+// The check of a folder for the project of the list. Not every file is read: only files saved on or after the first day of the oldest
+// missing bill, newest first, and only until each missing bill has a file (olderToo reads the older files as well). A file with a
+// content hash that the stored check already holds is not read again. Each result shows at once. The button shows "Checking 3 of 12";
+// the page stays usable.
+async function billsFolderCheck(files, olderToo) {
+  const proj = projects.find((p) => String(p.id) === String(_pdfUploadProjId || window._activeProjId || '')) || projects[0];
+  const pdfs = files.filter((f) => /\.pdf$/i.test(f.name));
+  if (!proj || !pdfs.length || _uplCheckState) return;
+  _uplLastFiles = files;
+  const accounts = billsToUploadAccounts(proj.id);
+  const rows = billsToUploadRows(proj.id);
+  const since = olderToo || !rows.length ? '' : rows.map((r) => r.from).sort()[0];
+  const sinceMs = since ? new Date(since + 'T00:00:00').getTime() : 0;
+  const cands = pdfs.filter((f) => !sinceMs || f.lastModified >= sinceMs).sort((a, b) => b.lastModified - a.lastModified);
+  const key = billsToUploadFolderKey(proj.id);
+  const old = sget(key, null);
+  const names = new Set(pdfs.map((f) => f.name));
+  const rec = { checkedAt: new Date().toISOString(), complete: false, scope: { read: 0, since: since }, files: {} };
+  Object.keys((old && old.files) || {}).forEach((h) => {
+    if (names.has(old.files[h].name)) rec.files[h] = old.files[h]; // a file that left the folder leaves the check
+  });
+  _uplCheckState = { projId: proj.id, text: 'Checking 0 of ' + cands.length, rec: rec };
+  const countRead = () => Object.keys(rec.files).filter((h) => rec.files[h].read).length;
+  try {
+    for (let i = 0; i < cands.length; i++) {
+      const folder = await billsToUploadFolderState(rec);
+      if (billsToUploadWithFolder(rows, folder, accounts).filter((r) => r.r).every((r) => r.found)) break; // each missing bill has a file
+      _uplCheckState.text = 'Checking ' + (i + 1) + ' of ' + cands.length;
+      const btn = document.getElementById('pdfUploadFolderBtn');
+      if (btn) {
+        btn.textContent = _uplCheckState.text;
+        btn.disabled = true;
+      }
+      const hash = (await _pdfFileKey(cands[i])) || cands[i].name + '|' + cands[i].size;
+      if (!rec.files[hash]) {
+        _uplCheckState.reading = cands[i].name; // shown before the read starts
+        await renderBillsToUpload();
+        rec.files[hash] = await billsFolderReadFile(cands[i], hash, rows, accounts);
+        _uplCheckState.reading = '';
+      }
+      rec.scope.read = countRead();
+      await renderBillsToUpload();
+    }
+    rec.complete = true;
+  } finally {
+    rec.scope.read = countRead();
+    try {
+      await sset(key, rec);
+    } finally {
+      _uplCheckState = null;
+      renderBillsToUpload();
+    }
+  }
 }
 // Bills change (edit, import, delete) -> saveUtilityData -> the badges in the left list are drawn again.
 let _udBadgeRefreshTimer = null;

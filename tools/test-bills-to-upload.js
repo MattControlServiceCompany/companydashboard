@@ -87,4 +87,40 @@ buildings = [
   { id: 'b2', name: 'B', meters: [mk('e2', 'Electric', monthly('2026-01', 12, [3]))] },
 ];
 eq('order', ctx.projectBillsToUpload('p', TODAY).map((x) => x.bldgId + ' ' + x.from), ['b1 2026-09-01', 'b1 2026-03-01', 'b2 2026-04-01']);
+// ---- folder check merge: billsToUploadWithFolder (app/utility-data.js) ----
+sb.fmtDate = (d) => d;
+{
+  const ba = fs.readFileSync(path.join(REPO, 'app/bill-analysis.js'), 'utf8');
+  const i = ba.indexOf('function _acctFuzzyMatch(');
+  new vm.Script(ba.slice(i, ba.indexOf('\n}', i) + 2)).runInContext(ctx);
+  ['billsToUploadDates', 'billsToUploadOverlap', 'billsToUploadWithFolder'].forEach((n) => {
+    const j = ud.indexOf('function ' + n + '(');
+    new vm.Script(ud.slice(j, ud.indexOf('\n}', j) + 2)).runInContext(ctx);
+  });
+}
+const gapRow = (acct, from, to) => ({ bldgId: 'b1', bldgName: 'School', utilities: ['Electric'], account: acct, kind: 'gap', from, to });
+const accts = [{ account: 'A-100', bldgId: 'b1', bldgName: 'School', commodity: 'Electric', baseline: true }, { account: 'A-200', bldgId: 'b1', bldgName: 'School', commodity: 'Electric', baseline: false }];
+const fb = (account, start, end, result, page) => ({ account, commodity: 'Electric', start, end, page: page === undefined ? 1 : page, result });
+const fold = (files, more) => Object.assign({ checkedAt: '2026-12-30T10:00:00Z', complete: true, files }, more || {});
+const show = (rows, folder) => ctx.billsToUploadWithFolder(rows, folder, accts).map((x) => [x.bldgName, x.account, x.dates, x.fileText]);
+const R1 = [gapRow('A-100', '2026-06-01', '2026-07-01')];
+eq('folder not checked', show(R1, null), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'Folder not checked']]);
+eq('file found fills the File cell', show(R1, fold({ h1: { name: 'one.pdf', bills: [fb('A-100', '2026-06-01', '2026-07-01', 'read', 3)] } })), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'one.pdf, page 3']]);
+eq('not in the folder', show(R1, fold({ h1: { name: 'one.pdf', bills: [fb('A-100', '2026-02-01', '2026-03-01', 'saved', 2)] } })), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'Not in the folder']]);
+eq('bill saved later: row of the folder gone', show([], fold({ h1: { name: 'one.pdf', bills: [fb('A-100', '2026-06-01', '2026-07-01', 'saved', 3)] } })), []);
+eq('unsaved bill of a baseline account is a row of its own', show([], fold({ h1: { name: 'two.pdf', bills: [fb('A-100', '2026-08-01', '2026-09-01', 'held', 5)] } })), [['School', 'A-100', '2026-08-01 to 2026-09-01', 'two.pdf, page 5']]);
+eq('unsaved bill outside the baseline: no row', show([], fold({ h1: { name: 'x.pdf', bills: [fb('ZZ-9', '2026-08-01', '2026-09-01', 'read', 1)] } })), []);
+eq('unreadable file: a row with the name', show([], fold({ h1: { name: 'bad.pdf', bills: [fb('', '', '', 'failed', null)] } })), [['Not known', 'Not known', 'Could not be read', 'bad.pdf']]);
+eq('unreadable page of a bill outside the baseline: no row', show([], fold({ h1: { name: 'bad.pdf', bills: [fb('ZZ-9', '', '', 'failed', 4)] } })), []);
+eq('same bill in two files: one row', show([], fold({ h1: { name: 'a.pdf', bills: [fb('A-100', '2026-08-01', '2026-09-01', 'read', 1)] }, h2: { name: 'b.pdf', bills: [fb('A-100', '2026-08-01', '2026-09-01', 'read', 2)] } })).length, 1);
+eq('a row of the list and the same bill in the folder: one row', show(R1, fold({ h1: { name: 'a.pdf', bills: [fb('A-100', '2026-06-01', '2026-07-01', 'read', 1)] } })).length, 1);
+eq('account outside the baseline: no row of its own', ctx.billsToUploadWithFolder([], fold({ h1: { name: 'a.pdf', bills: [fb('A-200', '2026-08-01', '2026-09-01', 'read', 1)] } }), accts).length, 0);
+eq('baseline excluded account is not offered', ctx.billsToUploadWithFolder([], fold({ h1: { name: 'a.pdf', bills: [fb('A-100', '2026-08-01', '2026-09-01', 'read', 1)] } }), []).length, 0);
+eq('not complete: not found yet', show(R1, fold({}, { complete: false })), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'Not found yet']]);
+eq('blank page of a file with the same bill: says so', show(R1, fold({ h1: { name: 'scan.pdf', pages: 4, blank: [3], bills: [fb('A-100', '2026-06-01', '2026-07-01', 'saved', 2)] } })), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'scan.pdf, page 3 of 4 has no readable text']]);
+eq('blank page of a file with a sibling account of the building: says so', show(R1, fold({ h1: { name: 'scan.pdf', pages: 4, blank: [3], bills: [fb('A-200', '2026-06-01', '2026-07-01', 'saved', 2)] } })), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'scan.pdf, page 3 of 4 has no readable text']]);
+eq('two meters on one account: the file has only the other meter', show(R1, fold({ h1: { name: 'scan.pdf', bills: [fb('A-100', '2026-06-01', '2026-07-01', 'saved', 3)] } })), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'scan.pdf has only the other meter of this account']]);
+eq('a saved bill of another account: Not in the folder', show(R1, fold({ h1: { name: 'scan.pdf', bills: [fb('ZZ-9', '2026-06-01', '2026-07-01', 'saved', 3)] } })), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'Not in the folder']]);
+eq('blank page of a file with another account: not used', show(R1, fold({ h1: { name: 'scan.pdf', pages: 4, blank: [3], bills: [fb('ZZ-9', '2026-06-01', '2026-07-01', 'saved', 2)] } })), [['School', 'A-100', '2026-06-01 to 2026-07-01', 'Not in the folder']]);
+eq('found flag', ctx.billsToUploadWithFolder(R1, fold({ h1: { name: 'one.pdf', bills: [fb('A-100', '2026-06-01', '2026-07-01', 'read', 3)] } }), accts).map((x) => x.found), [true]);
 process.exit(fail ? 1 : 0);
