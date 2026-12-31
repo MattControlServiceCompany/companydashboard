@@ -63,13 +63,14 @@ function handleKv(route) {
   }
   if (kvMode === 'slow-manifest' && req.method() === 'GET' && url.searchParams.get('manifest')) {
     const list = [...rows].map(([key, r]) => ({ key, version: r.version, hash: 'h' + r.version, deleted: r.deleted }));
-    setTimeout(() => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list) }).catch(() => {}), 2000);
+    setTimeout(() => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-ch-is-owner': '1' }, body: JSON.stringify(list) }).catch(() => {}), 2000);
     return;
   }
   const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   if (req.method() === 'GET') {
     if (url.searchParams.get('manifest')) {
-      return json(200, [...rows].map(([key, r]) => ({ key, version: r.version, hash: 'h' + r.version, deleted: r.deleted })));
+      // Like netlify/functions/kv-sync.js: the manifest answer says the signed-in user is an owner (Clear All Data is owner-only).
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-ch-is-owner': '1' }, body: JSON.stringify([...rows].map(([key, r]) => ({ key, version: r.version, hash: 'h' + r.version, deleted: r.deleted }))) });
     }
     const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean);
     return json(200, keys.filter((k) => rows.has(k)).map((k) => ({ key: k, value: rows.get(k).value, version: rows.get(k).version, deleted: rows.get(k).deleted })));

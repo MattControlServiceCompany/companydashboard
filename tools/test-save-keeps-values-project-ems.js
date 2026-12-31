@@ -60,6 +60,7 @@ function makeInput(kind, options) {
     nextElementSibling: null,
     setAttribute: (k, x) => (attrs[k] = x),
     hasAttribute: (k) => k in attrs,
+    removeAttribute: (k) => delete attrs[k],
     remove() {
       if (el._owner) el._owner.removeOpt(el);
       if (el._noteOf) el._noteOf.nextElementSibling = null;

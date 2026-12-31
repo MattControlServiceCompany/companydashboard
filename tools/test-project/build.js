@@ -116,7 +116,7 @@ function utilityLayer(out, opts) {
 // One selected Energy Savings measure: its dollars are the quarterly TARGETS of the reports (app/report-engine.js: targets come from measures only).
 function measuresLayer(proj) {
   proj.savingsData = { blRates: {}, measures: [{ id: 'mTpMsr1', selected: true, msrNum: '1', bldgId: 'bTpOne', desc: 'Test measure 1', notes: '', sqft: 50000, rateSource: 'manual',
-    costLines: [{ id: 'cl1', kind: 'thirdParty', label: 'Test controls upgrade', vendor: 'Test Vendor', amount: 12000, hours: null }],
+    costLines: [{ id: 'cl1', kind: 'thirdParty', label: 'Test controls upgrade', vendor: 'Test Vendor', amount: 12000, hours: null, quoteNumber: 'TQ-1', quoteDate: '2026-01-15', validUntil: '2099-12-31', lifeYears: 15 }],
     kwh: Array(12).fill(1000), kw: Array(12).fill(0), gas: Array(12).fill(100), propane: Array(12).fill(0),
     rates: { kwSummer: 0, kwWinter: 0, kwhSummer: 0.1, kwhWinter: 0.08, thermRate: 0.8, gallonRate: 0 }, totalDollar: 0 }] };
 }
