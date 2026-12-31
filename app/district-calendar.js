@@ -531,6 +531,7 @@ async function distCalRemove(projId, idx) {
 }
 
 async function distCalDeleteAll(projId) {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Delete all calendar events')) return; // UR-D1: owners only
   const p = projects.find((x) => x.id === projId);
   if (!p) return;
   const count = (p.districtCalendar || []).length;

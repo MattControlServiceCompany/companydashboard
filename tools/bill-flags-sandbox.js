@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const REPO = path.join(__dirname, '..');
+const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
 
 // Source text of one top-level function.

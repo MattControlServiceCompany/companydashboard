@@ -118,6 +118,19 @@ notices (section 3, row "Remote-change notices"). An idle tab, visible or hidden
 - To add a user: (1) make the sign-in in Supabase (Authentication > Users); (2) add the email, in lower case, to the table
   `public.ch_authorized_users` (the ADD / REMOVE A USER lines at the end of netlify/db/2026-12-01-realtime-private-channel.sql).
   To remove a user, delete the row. No deploy is needed: a new user has access at once, a removed user loses it within one minute.
+- Owners (UR-D1, Matt 2026-12-30): the same table has the column `is_owner boolean not null default false`
+  (netlify/db/2026-12-31-ch-authorized-users-is-owner.sql; run it once in the Supabase SQL editor, agents never run it). Only an owner can delete a
+  project, clear a whole page ("Clear All Data", "Delete All", "Clear Bills", and the other clear-all buttons of project data), replace all data
+  from a backup file, change contract fields, remove a presented mark, or delete a meter that has a contract baseline. Every other action stays open
+  to each user. The SQL, with a placeholder email:
+  - set an owner: `update public.ch_authorized_users set is_owner = true where email = '<owner-email>';`
+  - remove an owner: `update public.ch_authorized_users set is_owner = false where email = '<owner-email>';`
+  - add the column AND set the first owner, in one run: `alter table public.ch_authorized_users add column if not exists is_owner boolean not null default false;` then
+    `update public.ch_authorized_users set is_owner = true where email = '<your sign-in email>';`. Run both together: a table with the column and no owner refuses everyone.
+  netlify/lib/auth.js reads the row with `select=*` and `verifyAuth` returns `isOwner`; a table without the column (the owner list is not set up) = every user is an
+  owner, so nothing is refused and all works as before. The rule starts when the SQL is run. Sign-in is not affected. The manifest answer of kv-sync (`?manifest=1`) carries the header `x-ch-is-owner` (`1` or `0`); app/db.js gives it to
+  `CH_AUTH.setOwner`. The page never reads ownership from local data. A change of the flag reaches the page within one minute plus one
+  manifest request. While the answer is not there yet, or offline, the user is not an owner, and the disabled button says why (on a site with no owner list the first answer says owner).
   Check: the new user opens the Sync status panel; it must say "Live updates: on".
 - Demo login is off on the sync host. The button is hidden and `loginDemo()` returns at once. (index.html:1188-1190, 1241-1243)
 - Startup: app/db.js waits for the first token refresh, `CH_AUTH.ready()`, for at most 8 s (`_authReady`, db.js:2051-2059)

@@ -20929,6 +20929,7 @@ async function deleteSavedBill(id) {
 // Fix: accept the optional projId and route the re-render to the correct target instead
 // of un-shadowing the dead core.js copy (which lacked this function's PDF/IndexedDB cleanup).
 async function deleteAllSavedBills(projId) {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Delete all saved bills')) return; // UR-D1: owners only
   const bills = sget('en_pdf_bills', []) || [];
   const unassigned = bills.filter((b) => !b.projId);
   if (!unassigned.length) {

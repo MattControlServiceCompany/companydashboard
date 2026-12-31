@@ -80,8 +80,8 @@ const kBtuOf = (kwh, therms, gallons) => kwh * 3.412 + therms * 100 + gallons * 
 
 // ---- Utility Audit (DL 2026-09-06 and 2026-12-22): per building, the sum of the 12 NEWEST bill rows of EACH meter: kWh and $ (electric), therms and $ (gas),
 // gallons and $ (propane), $ only for water; total $ = all commodities; EUI = kBtu of electric, gas and propane / square feet; campus EUI = sum of kBtu / sum of
-// square feet. A propane delivery is one bill (the 12 newest deliveries = the 12 rows). The gas $ of the site is the gas charge only, without the customer charge: owner decision
-// UA-D1 (2026-12-23, the pending decisions file) is open; until the answer the known answer follows the rule that the site has. ----
+// square feet. A propane delivery is one bill (the 12 newest deliveries = the 12 rows). The gas $ of the site is the gas charge + the customer charge (UA-D1, Matt 2026-12-30:
+// "Include it"; getBillChargesCost with the cost basis of the project). ----
 function utilityAudit(backup) {
   const { util } = parts(backup);
   const buildings = util.buildings.map((building) => {
@@ -90,7 +90,7 @@ function utilityAudit(backup) {
       const newest = meter.bills.slice().sort((a, b) => a.start.localeCompare(b.start)).slice(-12);
       row.bills[meter.id] = newest.map((bill) => bill.start.slice(0, 7));
       newest.forEach((bill) => {
-        const cost = num(meter.commodity === 'Gas' ? bill.gasCharge : bill.totalCost);
+        const cost = num(meter.commodity === 'Gas' ? num(bill.gasCharge) + num(bill.customerCharge) : bill.totalCost);
         row.total += cost;
         if (meter.commodity === 'Electric') { row.electric.kwh += num(bill.kwh); row.electric.cost += cost; }
         else if (meter.commodity === 'Gas') { row.gas.therms += num(bill.therms); row.gas.cost += cost; }

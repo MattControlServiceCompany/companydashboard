@@ -47,18 +47,26 @@ class AuthError extends Error {
 // A page load sends many requests: an email that is in the table is not read again for one minute.
 // A removed user loses access within that minute. A refusal is never kept, so a new user gets access at once.
 const ALLOWED_FOR_MS = 60 * 1000;
-const _allowedUntil = new Map();
+const _allowedUntil = new Map(); // email -> { until, isOwner }
 
-async function isAuthorizedUser(email) {
-  if (_allowedUntil.get(email) > Date.now()) return true;
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/ch_authorized_users?email=eq.${encodeURIComponent(email)}&select=email`, {
+// Returns { isOwner } for a listed user, or null for an email that is not in the table.
+// The row is read with select=* (UR-D1): a table that has no column is_owner yet (the owner list is not set up) still lets everyone sign in, and everyone is an owner then: nothing is refused until the SQL is run.
+async function readAuthorizedUser(email) {
+  const hit = _allowedUntil.get(email);
+  if (hit && hit.until > Date.now()) return { isOwner: hit.isOwner };
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/ch_authorized_users?email=eq.${encodeURIComponent(email)}&select=*`, {
     headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}` },
   });
   if (!res.ok) throw new Error('user list read failed: ' + res.status);
-  const allowed = (await res.json()).some((row) => row.email === email);
-  if (allowed) _allowedUntil.set(email, Date.now() + ALLOWED_FOR_MS);
-  else _allowedUntil.delete(email);
-  return allowed;
+  const row = (await res.json()).find((r) => r.email === email);
+  if (!row) {
+    _allowedUntil.delete(email);
+    return null;
+  }
+  // A row with no is_owner property = the owner list is not set up: every user is an owner (all works as before). With the column, only is_owner === true is an owner.
+  const isOwner = !('is_owner' in row) || row.is_owner === true;
+  _allowedUntil.set(email, { until: Date.now() + ALLOWED_FOR_MS, isOwner });
+  return { isOwner };
 }
 
 // --- Auth (§4 of the migration plan; Supabase Auth replaces Entra) ---------
@@ -89,11 +97,12 @@ async function verifyAuth(event) {
   const email = (payload.email || '').toLowerCase();
   if (!email) throw new AuthError(401, 'Token has no email claim');
 
-  if (!(await isAuthorizedUser(email))) {
+  const user = await readAuthorizedUser(email);
+  if (!user) {
     throw new AuthError(403, 'Not authorized');
   }
 
-  return { email };
+  return { email, isOwner: user.isOwner };
 }
 
 function getHeader(event, name) {

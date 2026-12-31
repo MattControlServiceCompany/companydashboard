@@ -404,7 +404,7 @@ async function run(context) {
       campusFigures.slice(0, 2).forEach((f) => { if (!text.includes(f)) problems.push(kind + ': campus figure ' + f + ' missing'); });
       hygiene('utility audit ' + kind, text).forEach((x) => problems.push(kind + ' hygiene: ' + x));
     });
-    return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : '2 buildings + campus: spend per commodity, total ($' + answers.withCommas(audit.campus.total) + '), EUI (' + answers.withCommas(audit.campus.eui, 1) + ' campus) equal the 12-newest-rows rule on the page, the preview, the Word file and the PDF; the gas cost is the gas charge without the customer charge (owner decision UA-D1 is open)' };
+    return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : '2 buildings + campus: spend per commodity, total ($' + answers.withCommas(audit.campus.total) + '), EUI (' + answers.withCommas(audit.campus.eui, 1) + ' campus) equal the 12-newest-rows rule on the page, the preview, the Word file and the PDF; the gas cost is the gas charge + the customer charge (decision UA-D1)' };
   });
 
   // ======================= documents.project-contract: Documents > Contracts fills the template with the typed values =======================

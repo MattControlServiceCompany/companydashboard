@@ -549,9 +549,17 @@ function msrLaborRate() {
 }
 
 // Cost, incentive, net cost, matrix savings and simple payback of one measure: { thirdParty, labor, parts, gross, incentive, laborHours, lineCount, net, annual, years }.
+// Net cost and payback of the site (CQ-D1, Claude 2026-12-31: one payback): the client pays the CLIENT price of a contractor quote (quote + overhead + profit,
+// quoteClientPrice through projContractorWork), so net cost and payback use it. `gross` stays our cost (the sum of the lines: what the lines table totals); `clientGross` = our
+// cost with the quote lines of a measure replaced by its client price (equal to `gross` when the measure has no contractor quote). net, years and yearsBeforeIncentive come from
+// simplePayback over clientGross. Only the site screens read these two summaries (Financials, Selected Measures card, the Cost Estimate cost roll-up and footer line): no client output does.
+function _msrClientGross(t, row) {
+  return row ? t.gross - row.quoteSum + row.client : t.gross;
+}
 function msrCostSummary(projId, m) {
   const t = measureCostTotals(m, msrLaborRate());
-  return Object.assign({}, t, simplePayback(t.gross, t.incentive, msrAnnualSavings(projId, m)));
+  const clientGross = _msrClientGross(t, projContractorWork(projId).rows.find((r) => r.measureId === m.id));
+  return Object.assign({}, t, simplePayback(clientGross, t.incentive, msrAnnualSavings(projId, m)), { gross: t.gross, clientGross });
 }
 
 // The same for a list of measures of one project (a roll-up). The payback divides by the matrix savings of the measures that HAVE a cost
@@ -559,12 +567,17 @@ function msrCostSummary(projId, m) {
 // every measure in the list; costedCount = the measures with a cost.
 function projCostSummary(projId, measures) {
   const rate = msrLaborRate();
-  const per = measures.map((m) => ({ m, t: measureCostTotals(m, rate) }));
+  const work = projContractorWork(projId).rows;
+  const per = measures.map((m) => {
+    const t = measureCostTotals(m, rate);
+    return { m, t, clientGross: _msrClientGross(t, work.find((r) => r.measureId === m.id)) };
+  });
   const t = sumCostTotals(per.map((x) => x.t));
+  const clientGross = per.reduce((sum, x) => sum + x.clientGross, 0);
   const costed = per.filter((x) => x.t.gross > 0);
   const annual = projMatrixSavings(projId, costed.map((x) => x.m)).total;
   const annualAll = projMatrixSavings(projId, per.map((x) => x.m)).total;
-  return Object.assign({}, t, simplePayback(t.gross, t.incentive, annual), { annualAll, costedCount: costed.length });
+  return Object.assign({}, t, simplePayback(clientGross, t.incentive, annual), { gross: t.gross, clientGross, annualAll, costedCount: costed.length });
 }
 
 // projQuoteItems(projId) - every contractor quote line (kind thirdParty) of the hand-entered measures of the project, with what is missing on it.
@@ -579,6 +592,67 @@ function projQuoteItems(projId, todayIso) {
     });
   });
   return items;
+}
+
+// projContractorWork(projId, todayIso) - the Contractor Work block of the Service Proposal (CQ-D1, Matt 2026-12-30). One row for each measure that holds a
+// contractor quote with a price; two quotes of the same measure (the same work) give the one with the HIGHEST client price. The client price is
+// quoteClientPrice (quote + overhead, then profit) with the overhead and profit of the Cost Estimate (auditEstEffectivePct over the settings of the project).
+// Payback = simplePayback(client price, incentive of the measure, matrix savings of the measure): the one payback. Never added to an option total.
+// Returns { pct: { overhead, profit }, rows: [{ measureId, measureName, bldgId, bldgName, vendor, quoteNumber, quote, overhead, profit, client, incentive, annual, years,
+// yearsBeforeIncentive }], problems: [{ measureId, measureName, bldgName, lineId, problems }] }. Vendor and quote number are for the site only.
+function projContractorWork(projId, todayIso) {
+  const pct = auditEstEffectivePct((_pricingWorkbookSettings(projId) || {}).pct);
+  const items = projQuoteItems(projId, todayIso);
+  const bldgName = (id) => {
+    const b = typeof getUDBldg === 'function' ? getUDBldg(projId, id) : null;
+    return b ? b.name || '' : '';
+  };
+  const out = { pct: { overhead: pct.overhead, profit: pct.profit }, rows: [], problems: [] };
+  const best = {};
+  const quoteSum = {}; // all quote lines of a measure: the part of our cost that the client price replaces
+  items.forEach((it) => {
+    if (it.problems.length) out.problems.push({ measureId: it.measureId, measureName: it.measureName, bldgName: bldgName(it.bldgId), lineId: it.line.id, problems: it.problems });
+    if (it.line.source === 'solarCalculator') return; // an estimate of the Solar calculator, not a quote: no markup
+    const price = quoteClientPrice(costLineAmount(it.line, 0), pct.overhead, pct.profit);
+    if (!(price.client > 0)) return;
+    quoteSum[it.measureId] = (quoteSum[it.measureId] || 0) + price.quote;
+    if (!best[it.measureId] || price.client > best[it.measureId].price.client) best[it.measureId] = { it, price };
+  });
+  getProjMeasures(projId).handEntered.forEach((m) => {
+    const b = best[m.id];
+    if (!b) return;
+    const cost = measureCostTotals(m, 0);
+    const pb = simplePayback(b.price.client, cost.incentive, msrAnnualSavings(projId, m));
+    out.rows.push({
+      measureId: m.id,
+      measureName: b.it.measureName,
+      bldgId: m.bldgId,
+      bldgName: bldgName(m.bldgId),
+      vendor: b.it.line.vendor || '',
+      quoteNumber: b.it.line.quoteNumber || '',
+      quote: b.price.quote,
+      quoteSum: quoteSum[m.id],
+      overhead: b.price.overhead,
+      profit: b.price.profit,
+      client: b.price.client,
+      cost: { incentive: cost.incentive },
+      annual: pb.annual,
+      years: pb.years,
+      yearsBeforeIncentive: pb.yearsBeforeIncentive,
+    });
+  });
+  return out;
+}
+
+// The formula of the client price of one quote line with its real values (shown in the site only; the client file prints the price alone).
+function _msrClientPriceText(projId, l) {
+  const price = costLineAmount(l, 0);
+  if (!(price > 0) || l.source === 'solarCalculator') return '';
+  const pct = auditEstEffectivePct((_pricingWorkbookSettings(projId) || {}).pct);
+  const c = quoteClientPrice(price, pct.overhead, pct.profit);
+  const pc = (v) => Math.round(v * 10000) / 100 + '%';
+  const fm = (n) => '$' + Math.round(n).toLocaleString();
+  return `Client price: quote ${fm(c.quote)} + overhead ${fm(c.overhead)} (${pc(pct.overhead)} of the quote) + profit ${fm(c.profit)} (${pc(pct.profit)} of ${fm(c.quote + c.overhead)}) = ${fm(c.client)}`;
 }
 
 function _clMoney(n) {
@@ -615,7 +689,7 @@ function _msrFinancialsInner(projId, m) {
   // The quote inputs of each contractor line and what is missing, in rows under the cost lines (a separate body: the cost line rows stay as they were).
   const quoteRows = (m.costLines || [])
     .filter((l) => l.kind === 'thirdParty')
-    .map((l) => _msrQuoteRowHtml(l, call))
+    .map((l) => _msrQuoteRowHtml(l, call, projId))
     .join('');
   const addBtns = COST_LINE_KINDS.map(
     (k) =>
@@ -625,11 +699,14 @@ function _msrFinancialsInner(projId, m) {
     `<div class="sv-cl-stat"${tip ? ` title="${_escHtml(tip)}"` : ''}><span>${lbl}</span><span class="sv-intensity" style="color:var(--${color})">${val}</span></div>`;
   // Two paybacks when there is an incentive (Matt 2026-12-07), one when there is none. Each hover shows its formula with the real values.
   const yrs = (v) => (v == null ? '—' : v.toFixed(1) + ' years');
+  // A measure with a contractor quote: the client pays the client price, so net cost and payback start from it (msrCostSummary); the words say so.
+  const hasClient = Math.round(s.clientGross) !== Math.round(s.gross);
+  const baseWord = hasClient ? 'Client cost' : 'Total cost';
   const yearsStats =
     s.incentive > 0
-      ? stat('Payback before incentives', yrs(s.yearsBeforeIncentive), 'accent', 'Total cost / yearly savings = ' + _clMoney(s.gross) + ' / ' + _clMoney(s.annual)) +
-        stat('Payback after incentives', yrs(s.years), 'accent', 'Net cost (total cost - incentive) / yearly savings = ' + _clMoney(s.net) + ' / ' + _clMoney(s.annual))
-      : stat('Payback', yrs(s.years), 'accent', 'Total cost / yearly savings = ' + _clMoney(s.gross) + ' / ' + _clMoney(s.annual));
+      ? stat('Payback before incentives', yrs(s.yearsBeforeIncentive), 'accent', baseWord + ' / yearly savings = ' + _clMoney(s.clientGross) + ' / ' + _clMoney(s.annual)) +
+        stat('Payback after incentives', yrs(s.years), 'accent', 'Net cost (' + baseWord.toLowerCase() + ' - incentive) / yearly savings = ' + _clMoney(s.net) + ' / ' + _clMoney(s.annual))
+      : stat('Payback', yrs(s.years), 'accent', baseWord + ' / yearly savings = ' + _clMoney(s.clientGross) + ' / ' + _clMoney(s.annual));
   return `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Financials: cost lines</div>
     <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden"><div class="sv-cl-scroll">
       <table class="sv-cl-tbl">
@@ -642,6 +719,7 @@ function _msrFinancialsInner(projId, m) {
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${addBtns}</div>
     <div class="sv-cl-stats">
       ${stat('Total cost', _clMoney(s.gross), 'text')}
+      ${hasClient ? stat('Client cost (quotes with overhead and profit)', _clMoney(s.clientGross), 'text', 'Our cost of the lines with each contractor quote replaced by its client price') : ''}
       ${stat('Incentive / rebate', _clMoney(s.incentive), 'text')}
       ${stat('Net cost', _clMoney(s.net), 'text')}
       ${stat('Matrix savings per year', _clMoney(s.annual), 'green')}
@@ -650,7 +728,7 @@ function _msrFinancialsInner(projId, m) {
 }
 
 // The quote inputs of a contractor line and its problems (warning color). Edits go through msrCostLineSet (the row carries data-quote-line).
-function _msrQuoteRowHtml(l, call) {
+function _msrQuoteRowHtml(l, call, projId) {
   const field = (label, input) => `<label style="display:flex;flex-direction:column;gap:2px;font-size:10px;font-weight:700;color:var(--text2)">${label}${input}</label>`;
   const problems = quoteLineProblems(l, localISODate());
   const problemHtml = problems.length
@@ -665,7 +743,7 @@ function _msrQuoteRowHtml(l, call) {
         ${field('Valid until', `<input class="fi" type="date" style="width:140px;min-width:140px" value="${_escHtml(l.validUntil || '')}" onchange="${call('validUntil')}">`)}
         ${field('Expected life (years)', `<input class="fi" type="number" min="0" step="1" style="width:100px;min-width:100px" value="${_escHtml(l.lifeYears == null ? '' : l.lifeYears)}" onchange="${call('lifeYears')}">`)}
         ${field('Scope of work', `<input class="fi" type="text" style="width:300px;min-width:200px" value="${_escHtml(l.scope || '')}" onchange="${call('scope')}">`)}
-      </div>${problemHtml}</td></tr>`;
+      </div>${problemHtml}${_msrClientPriceText(projId, l) ? `<div class="sv-quote-client-price" style="font-size:11px;margin-top:6px;color:var(--text)">${_escHtml(_msrClientPriceText(projId, l))}</div>` : ''}</td></tr>`;
 }
 
 // Net cost and simple payback of the selected measures: two items of the Selected Measures card.
@@ -673,16 +751,17 @@ function _svCostItemsHtml(projId, selMsrs) {
   const cost = projCostSummary(projId, selMsrs);
   // Two paybacks with an incentive (Matt 2026-12-07), one without. Each hover shows its formula with the real values.
   const fm = (n) => '$' + Math.round(n).toLocaleString();
+  const baseWord = Math.round(cost.clientGross) !== Math.round(cost.gross) ? 'Client cost' : 'Total cost';
   const yearsItems =
     cost.years == null
       ? []
       : cost.incentive > 0
         ? [
-            { label: 'Payback before incentives', value: cost.yearsBeforeIncentive, tip: 'Total cost / yearly savings = ' + fm(cost.gross) + ' / ' + fm(cost.annual) },
-            { label: 'Payback after incentives', value: cost.years, tip: 'Net cost (total cost - incentive) / yearly savings = ' + fm(cost.net) + ' / ' + fm(cost.annual) },
+            { label: 'Payback before incentives', value: cost.yearsBeforeIncentive, tip: baseWord + ' / yearly savings = ' + fm(cost.clientGross) + ' / ' + fm(cost.annual) },
+            { label: 'Payback after incentives', value: cost.years, tip: 'Net cost (' + baseWord.toLowerCase() + ' - incentive) / yearly savings = ' + fm(cost.net) + ' / ' + fm(cost.annual) },
           ]
-        : [{ label: 'Payback', value: cost.years, tip: 'Total cost / yearly savings = ' + fm(cost.gross) + ' / ' + fm(cost.annual) }];
-  return `${cost.gross > 0 ? `<div class="bl-item"><div class="bl-lbl">Net Cost</div><div class="bl-val" style="color:var(--text)">$${Math.round(cost.net).toLocaleString()}<span class="bl-unit">${cost.incentive > 0 ? ' (Total cost $' + Math.round(cost.gross).toLocaleString() + ' - incentive $' + Math.round(cost.incentive).toLocaleString() + ')' : ''}</span></div></div>` : ''}
+        : [{ label: 'Payback', value: cost.years, tip: baseWord + ' / yearly savings = ' + fm(cost.clientGross) + ' / ' + fm(cost.annual) }];
+  return `${cost.gross > 0 ? `<div class="bl-item"><div class="bl-lbl">Net Cost</div><div class="bl-val" style="color:var(--text)">$${Math.round(cost.net).toLocaleString()}<span class="bl-unit">${cost.incentive > 0 ? ' (' + baseWord + ' $' + Math.round(cost.clientGross).toLocaleString() + ' - incentive $' + Math.round(cost.incentive).toLocaleString() + ')' : ''}</span></div></div>` : ''}
             ${cost.years != null ? yearsItems.map((p) => `<div class="bl-item"><div class="bl-lbl">${p.label}</div><div class="bl-val" style="color:var(--accent)" title="${_escHtml(p.tip)}">${p.value.toFixed(1)}<span class="bl-unit"> years (${cost.costedCount} measure${cost.costedCount !== 1 ? 's' : ''} with cost lines)</span></div></div>`).join('') : ''}`;
 }
 
@@ -1811,6 +1890,7 @@ function flushNotesSave() {
   sset('en_projects', projects);
 }
 async function deleteProj(id) {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Delete a project')) return; // UR-D1: owners only
   if (!(await confirmAsync('Delete this project?'))) return;
   // Before removing the project, unassign any saved bills that reference it.
   // This prevents orphaned source records (projId set to a non-existent project)
@@ -2289,6 +2369,23 @@ function _mpChangedFields(fields, custId) {
   return out;
 }
 
+// UR-D1: the contract fields of an existing project are changed by an owner only (a new project: each user types them).
+const MP_CONTRACT_FIELDS = ['contract', 'contractType', 'escalation', 'cscCompensation', 'start', 'end'];
+function _mpApplyContractOwnerLock(editing) {
+  MP_CONTRACT_FIELDS.forEach((k) => {
+    const el = document.getElementById('mp-' + k);
+    if (!el) return;
+    if (editing) el.setAttribute('data-owner-only', '1');
+    else {
+      el.removeAttribute('data-owner-only');
+      if (/^Only an owner/.test(el.title || '')) {
+        el.disabled = false;
+        el.removeAttribute('title');
+      }
+    }
+  });
+  if (window.CH_AUTH) CH_AUTH.applyOwnerUi();
+}
 function openProjModal() {
   _mpInitial = null;
   document.getElementById('projModalTitle').textContent = '+ New Energy Project';
@@ -2334,6 +2431,7 @@ function openProjModal() {
     newInput.value = '';
   }
   renderMpBuildingsChecklist();
+  _mpApplyContractOwnerLock(false);
   document.getElementById('projModal').classList.add('open');
 }
 function editProj(id) {
@@ -2422,6 +2520,7 @@ function editProj(id) {
   }
   renderModalContacts();
   _mpRecordInitial(id);
+  _mpApplyContractOwnerLock(true);
   document.getElementById('projModal').classList.add('open');
 }
 const baselineDescs = {
@@ -2534,6 +2633,8 @@ function saveProject() {
   // Editing an existing project writes only the fields the user changed (the rest keep their stored value and type).
   const _mpEditTracked = !!(editId && _mpInitial && String(_mpInitial.editId) === String(editId));
   const changedFields = _mpEditTracked ? _mpChangedFields(fields, _custId) : fields;
+  // UR-D1: a change of a contract field of an existing project is for owners only. Nothing is saved when the user is not an owner.
+  if (editId && MP_CONTRACT_FIELDS.some((k) => k in changedFields) && window.CH_AUTH && !CH_AUTH.requireOwner('Change a contract field')) return;
   if (editId) {
     const idx = projects.findIndex((p) => p.id == editId);
     if (idx > -1) projects[idx] = { ...projects[idx], ...changedFields };

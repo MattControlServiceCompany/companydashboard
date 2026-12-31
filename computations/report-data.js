@@ -102,7 +102,9 @@ function collectUtilityAuditData(projId, buildingIds) {
         if (!earliestYm || r.ym < earliestYm) earliestYm = r.ym;
         if (!latestYm || r.ym > latestYm) latestYm = r.ym;
         if (!c) return; // commodity not tracked in this report (e.g. unknown/custom type)
-        c.cost += r.cost || 0;
+        // UA-D1 (Matt 2026-12-30, "Include it"): the actual cost of a bill is getBillChargesCost with the cost basis of the project
+        // (gas = gas charge + customer charge), the rule of the baseline and savings pages. chargesCost holds it, prorated per month.
+        c.cost += (m.commodity === 'Gas' ? r.chargesCost : r.cost) || 0;
         // Usage is only trustworthy for Electric/Gas/Propane (see file header note).
         if (m.commodity === 'Electric') c.kwh += r.usage || 0;
         else if (m.commodity === 'Gas') c.therms += r.usage || 0;

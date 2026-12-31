@@ -154,7 +154,7 @@
       rel="stylesheet"
     />
     <link href="lib/quill.snow.css?v=1c7948cd" rel="stylesheet" />
-    <script src="app/ch-auth.js?v=75d69312"></script>
+    <script src="app/ch-auth.js?v=067853a0"></script>
     <script src="sidebar-mode.js?v=8b2b18f7"></script>
 
     <style id="site-ui-styles">
@@ -12163,6 +12163,7 @@
                       <button class="btn btn-ghost btn-sm" onclick="emsExportCSV()">⬇ Export CSV</button>
                       <button
                         class="btn btn-ghost btn-sm"
+                        data-owner-only="1"
                         onclick="emsDeleteAllLeads()"
                         style="border-color: rgba(240, 80, 80, 0.4); color: #f05050"
                         onmouseover="this.style.background = 'rgba(240,80,80,.1)'"
@@ -14393,6 +14394,7 @@
                 showToast('Lead deleted');
               };
               window.emsDeleteAllLeads = async function () {
+                if (window.CH_AUTH && !CH_AUTH.requireOwner('Delete all leads')) return; // UR-D1: owners only
                 if (!emsLeads.length) {
                   showToast('No leads to delete');
                   return;
@@ -15481,7 +15483,7 @@
           </div>
           <div class="modal-body" id="auditLogBody" style="overflow-y: auto; max-height: 65vh"></div>
           <div class="modal-ftr">
-            <button class="btn btn-ghost" onclick="clearAuditLog()" style="color: var(--red)">Clear History</button
+            <button class="btn btn-ghost" data-owner-only="1" onclick="clearAuditLog()" style="color: var(--red)">Clear History</button
             ><button class="btn btn-ghost" onclick="closeAuditLogModal()">Close</button>
           </div>
         </div>
@@ -16073,6 +16075,7 @@
             <button
               class="btn btn-ghost btn-sm"
               style="color: var(--red); border-color: var(--red); margin-left: auto; margin-right: 8px"
+              data-owner-only="1"
               onclick="deleteAllSavedBills()"
             >
               🗑 Delete All
@@ -16800,11 +16803,11 @@
     <script src="computations/fan-savings.js?v=07fe7283"></script>
     <script src="computations/measure-savings.js?v=10b0b485"></script>
     <script src="computations/equipment-features.js?v=528663d0"></script>
-    <script src="computations/cost-lines.js?v=9e935f08"></script>
+    <script src="computations/cost-lines.js?v=dc5e1a92"></script>
     <script src="computations/project-savings.js?v=46655a3c"></script>
     <script src="computations/rates.js?v=1f3be517"></script>
     <script src="computations/regression.js?v=6d53d69d"></script>
-    <script src="computations/normalization.js?v=d1092a5d"></script>
+    <script src="computations/normalization.js?v=47669d64"></script>
     <script src="computations/weather-refresh.js?v=d5c94aeb"></script>
     <script src="computations/eui.js?v=8ed1d81b"></script>
     <script src="computations/hvac-enduse.js?v=e25c2393"></script>
@@ -16822,20 +16825,20 @@
     <script src="computations/anomaly-detection.js?v=2fd0112b"></script>
     <script src="lib/perf-table.js?v=b5b8d1c7"></script>
     <script src="lib/shared-charts.js?v=ef8c9ae7"></script>
-    <script src="computations/report-data.js?v=01a2fabd"></script>
+    <script src="computations/report-data.js?v=c4c42f39"></script>
     <script src="computations/data-quality.js?v=f323e088"></script>
     <script src="extraction/pdf-engine.js?v=761630e7"></script>
     <script src="app/sync-classification.js?v=72436457"></script>
     <script src="app/change-history.js?v=e2c294ee"></script>
-    <script src="app/db.js?v=92e964a8"></script>
+    <script src="app/db.js?v=1056e10d"></script>
     <script src="app/sync-ui.js?v=c2fe50eb"></script>
     <script src="app/ems-leads-csv.js?v=7f4d5a43"></script>
     <script src="app/ems-leads-store.js?v=4a3b2064"></script>
-    <script src="app/core.js?v=2a3bba04"></script>
-    <script src="app/energy-savings.js?v=b9fbfb94"></script>
-    <script src="app/bill-analysis.js?v=c6adeff0"></script>
+    <script src="app/core.js?v=f8485ee7"></script>
+    <script src="app/energy-savings.js?v=8ce4e502"></script>
+    <script src="app/bill-analysis.js?v=67a6b931"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
-    <script src="app/district-calendar.js?v=9fb25c0a"></script>
+    <script src="app/district-calendar.js?v=abc85b75"></script>
     <script src="app/calendar-diff.js?v=2430e95c"></script>
     <script src="app/project-calendar.js?v=fcae1849"></script>
     <script src="app/bas-diff.js?v=33e0eb77"></script>
@@ -16851,13 +16854,13 @@
     <script src="computations/calendar-sync.js?v=2d1602c3"></script>
     <script src="app/sched-actions.js?v=11b3db4b"></script>
     <script src="app/scope-tree.js?v=5c5f3725"></script>
-    <script src="app/utility-data.js?v=e49b463f"></script>
+    <script src="app/utility-data.js?v=52ce7251"></script>
     <script src="app/baseline-calc-view.js?v=30620917"></script>
     <script src="app/savings-methods.js?v=33f54c84"></script>
     <script src="computations/integrity-check.js?v=909f8337"></script>
     <script src="app/integrity-check-view.js?v=2f16fe3d"></script>
     <script src="app/pipeline-diagram.js?v=1bf026ea"></script>
-    <script src="app/csv-import.js?v=d61e92bb"></script>
+    <script src="app/csv-import.js?v=9b002f30"></script>
     <script src="app/bill-pdf-attach.js?v=0f1f86bd"></script>
     <script src="app/meter-autocreate.js?v=b907fd30"></script>
     <script src="app/bill-corrections-review.js?v=cf9c545d"></script>
@@ -16877,13 +16880,13 @@
     <script src="app/picture-folder.js?v=4124f951"></script>
     <script src="app/version-push.js?v=934eb20e"></script>
     <script src="app/site-events.js?v=56b9d96b"></script>
-    <script src="app/report-engine.js?v=ae16dc7e"></script>
-    <script src="app/report-savings-steps.js?v=86c03a1a"></script>
+    <script src="app/report-engine.js?v=8b94cf6e"></script>
+    <script src="app/report-savings-steps.js?v=2bfff35c"></script>
     <script src="app/report-printed.js?v=204a93f5"></script>
     <script src="app/report-engine-woodland.js?v=22a6e497"></script>
     <script src="app/report-preview.js?v=7d57bf77"></script>
     <script src="app/report-pdf.js?v=15e99f61"></script>
-    <script src="app/presented-savings.js?v=04d9a392"></script>
+    <script src="app/presented-savings.js?v=6580d0d7"></script>
     <script src="app/data/bas-weather-bins.js?v=44a36437"></script>
     <script src="app/calc-autofill.js?v=d48e4a3f"></script>
     <script src="app/calculators.js?v=4e864435"></script>
@@ -16891,7 +16894,7 @@
     <script src="app/data/water-heater-workbook-bins.js?v=5bdcefe3"></script>
     <script src="app/ecm-calculators.js?v=a6c9e705"></script>
     <script src="app/data/point-types-agreed.js?v=18bff824"></script>
-    <script src="app/equipment-matrix.js?v=beccdbe4"></script>
+    <script src="app/equipment-matrix.js?v=19565ad8"></script>
     <script src="app/equipment-checklist.js?v=fe063410"></script>
     <script src="app/matrix-refresh.js?v=4ccc7b28"></script>
     <script src="app/bas-backup.js?v=c9b1c6d4"></script>
@@ -16904,7 +16907,7 @@
          master-doc-derived skeleton its own Word export splices into. -->
     <script src="app/soo-docx-skeleton.js?v=8bdaaf04"></script>
     <script src="app/soo-generator.js?v=c165b4d3"></script>
-    <script src="app/graphics-setpoints.js?v=a341507a"></script>
+    <script src="app/graphics-setpoints.js?v=db112a3a"></script>
     <script src="app/budget.js?v=4c71cae1"></script>
     <script src="app/hours.js?v=4159b77b"></script>
     <script src="app/scorecard.js?v=369aa74f"></script>
@@ -16919,14 +16922,14 @@
     <script src="app/bas-alarms.js?v=316ba28a"></script>
     <script src="app/audit-sequences.js?v=8cf31b52"></script>
     <script src="app/facility-audit.js?v=64b3700d"></script>
-    <script src="app/pricing-estimator.js?v=e019053f"></script>
+    <script src="app/pricing-estimator.js?v=d574e711"></script>
     <script src="app/estimate-workbook.js?v=c929ff0d"></script>
     <script src="app/estimate-workbook-export.js?v=76a6307a"></script>
     <script src="app/audit-estimate.js?v=bffdd71f"></script>
     <script src="app/agreement-engine.js?v=160f0777"></script>
 
     <script src="app/restore-merge.js?v=f9ebc489"></script>
-    <script src="app/site-functions.js?v=2b264eb5"></script>
+    <script src="app/site-functions.js?v=0abf2e06"></script>
     <script src="app/user-works.js?v=0aca72c6"></script>
     <script>
       /* -- DRAG-TO-RESIZE PANELS -- */

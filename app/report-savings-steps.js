@@ -578,6 +578,33 @@ function _rptSavLibraryToken(options, baseline, d) {
   return token;
 }
 
+// ── Contractor Work (CQ-D1, Matt 2026-12-30: "Add CSC markup", "why would we ever want to show the client a price without markup???") ──
+// The block of the contractor quotes of the project, apart from the options: one row for each measure that holds a quote (projContractorWork, app/energy-savings.js: the client
+// price = quote + 10% overhead, then 30% profit on both, the percentages of the Cost Estimate; the highest price when two quotes cover the same work). It is NOT in any option total.
+// The client file has the price, the savings and the payback only: no contractor name, no quote number, no calculation (those stay in the site). null when the project has no quote.
+function rptContractorWorkToken(d) {
+  if (typeof projContractorWork !== 'function') return null;
+  var work = projContractorWork(d.project.id);
+  if (!work.rows.length) return null;
+  var totalClient = 0, totalAnnual = 0, totalIncentive = 0;
+  var rows = work.rows.map(function (r) {
+    totalClient += r.client;
+    totalAnnual += r.annual;
+    totalIncentive += r.cost.incentive;
+    return _rptA36Row([r.bldgName, r.measureName, _fmtUSD(r.client), r.annual > 0 ? _fmtUSD(r.annual) : _RPT_A36_DASH, r.years === null ? _RPT_A36_DASH : r.years.toFixed(1)], { right: [2, 3, 4] });
+  });
+  if (work.rows.length > 1) {
+    var pb = simplePayback(totalClient, totalIncentive, totalAnnual); // the one payback
+    rows.push(_rptA36Row(['Total', '', _fmtUSD(totalClient), totalAnnual > 0 ? _fmtUSD(totalAnnual) : _RPT_A36_DASH, pb.years === null ? _RPT_A36_DASH : pb.years.toFixed(1)], { right: [2, 3, 4], bold: true }));
+  }
+  var head = function (label, first) {
+    return _rptA36WorkHead('Contractor Work', label, '1') + (first ? '<div style="font-size:' + RPT_BODY_PX + 'px;color:var(--rpt-page-text);margin:0 0 6px">Priced apart from the three options. These prices are not in the option totals.</div>' : '');
+  };
+  var token = _rptA36WorkTableToken(head, [22, 38, 14, 14, 12], ['Building', 'Work', 'Price ($)', _RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS], rows, null);
+  token.keep = true;
+  return token;
+}
+
 // The tables of the savings section, apart, for the page order of the Service Proposal: { measure, monthly: [one for each option], library } (a part is null/empty when the project has
 // no savings estimate). Savings by Measure and Savings by Library sit with the scope tables; the monthly tables close the proposal.
 function rptProposalSavingsTokens(d) {

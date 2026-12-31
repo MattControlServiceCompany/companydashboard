@@ -1205,6 +1205,8 @@ async function deleteMeter(mid, pid, bid) {
     showToast('Could not find meter — try reselecting it', 'error');
     return;
   }
+  // UR-D1: a meter that has a contract baseline is deleted by an owner only (a meter with none stays open to each user).
+  if (m.baseline && m.baseline.contractFrozen && window.CH_AUTH && !CH_AUTH.requireOwner('Delete a meter that has a contract baseline')) return;
   const billCount = (m.bills || []).length;
   const removed =
     billCount + ' billing period' + (billCount !== 1 ? 's' : '') + (m.baseline && m.baseline.contractFrozen ? ' and the frozen contract baseline of this meter' : '');
@@ -1224,6 +1226,7 @@ async function deleteMeter(mid, pid, bid) {
 }
 
 async function deleteAllBills(mid, pid, bid) {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Clear all bills of a meter')) return; // UR-D1: owners only
   if (pid) udSelProjId = pid;
   if (bid) udSelBldgId = bid;
   const b = getUDBldg(udSelProjId, udSelBldgId);

@@ -2450,6 +2450,8 @@ const DB = (() => {
         .then((res) => {
           clearTimeout(timer);
           if (!res.ok) return reject(_httpError('manifest fetch failed: ' + res.status, res.status));
+          // The manifest answer says whether the signed-in user is an owner (UR-D1, header x-ch-is-owner): the one source of owner status.
+          if (window.CH_AUTH && typeof window.CH_AUTH.setOwner === 'function' && res.headers && res.headers.get('x-ch-is-owner') != null) window.CH_AUTH.setOwner(res.headers.get('x-ch-is-owner') === '1');
           res.json().then(resolve).catch(reject);
         })
         .catch((e) => {
