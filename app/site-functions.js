@@ -2532,6 +2532,7 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.31.535', date: '2026-12-31', title: 'Bill reader: more misread digits are held, fewer good bills are held', items: [ { type: 'fix', text: 'Bill reader: the demand, reactive demand and usage cells of the meter row are read a second time. When the two reads do not agree, the bill is held and both values show.' }, { type: 'fix', text: 'Bill reader: a read date that does not agree with the printed number of days, or a rate schedule that is not a code of the utility, holds the bill.' }, { type: 'fix', text: 'Bill reader: water bills with a long or short period are not held when the printed number of days proves the dates.' }, { type: 'fix', text: 'Bill reader: a large gas usage that the printed charge proves is kept. Before, the field was left blank.' }, ] },
   { v: 'v2026.12.31.534', date: '2026-12-31', title: 'Equipment Matrix and Calendar open faster', items: [ { type: 'fix', text: 'Equipment Matrix: the Audit, Counts, Sequence and Summary views open faster. The numbers are the same.' }, { type: 'fix', text: 'Calendar: the to-do card opens faster, and a change of another person shows at once in the counts and the list.' }, { type: 'fix', text: 'Equipment Check: the loading line of the trend folder shows once.' }, ] },
   { v: 'v2026.12.31.533', date: '2026-12-31', title: 'Equipment Check: the graph of each problem, one page for all equipment',
     items: [

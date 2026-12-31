@@ -122,6 +122,10 @@ const EXPECTED_FIELDS = {
 // unconfirmed suffix falls back to the flat spec (still warns), which is
 // the safe default.
 const NO_DEMAND_SCHEDULES = new Set(['2SGSE']);
+// 2026-12-31: the printed rate schedule codes of this utility are a digit, a three-letter service class (small, medium or large
+// general service, all electric or not) and one to three letters (2MGSE, 2LGAE, 2LGSF, 2LGAEP, 2MGAEW). A code that has another shape is a
+// misread letter ("2ZMGSE" for the printed 2MGSE) and is held with the field named; the value is never changed.
+const UTILITY_E_RATE_SCHEDULE_SHAPE = /^\d(?:SGS|MGS|LGS|SGA|MGA|LGA)[A-Z]{1,3}$/;
 
 // ONE rule for "which critical fields does this bill lack". The flat EXPECTED_FIELDS list names one
 // total field per provider, but a bill carries its total as Total Amount Due or as Total Current
@@ -5470,7 +5474,9 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
       const gasChg = parseBillNumberOrZero(b.GasCharge);
       const custChg = parseBillNumber(b.CustomerCharge);
       const fa = parseBillNumberOrZero(b.FuelAdjustment);
-      if (therms > 10000) {
+      // 2026-12-31: a usage above the ceiling stays when the page proves it (printed usage x the gas rate of the period = the printed GAS
+      // line, to the cent; _gasUsageRateProved from the reader). A blank with no hold hid a printed value (City old layout, 11,173 therms).
+      if (therms > 10000 && !b._gasUsageRateProved) {
         b['_likely_garbled_NaturalGasTherms'] = {
           original: b.NaturalGasTherms,
           reason: 'Therms > 10,000 ceiling for monthly bill',
@@ -5781,6 +5787,62 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
         const _chargeProved = _kwhNow > 0 && _gatherKwhWitnesses(b).filter((w) => w.strong && /Charge$|sum$/.test(w.source) && Math.abs(w.value - _kwhNow) / _kwhNow < 0.001).length >= 2;
         if (!_isMultiMeterBill(b) && _kwhNow > 0 && !_chargeProved && !b.StartRead && !b.EndRead && !b.ReadDifference && !b._userCorrected_kWhConsumed)
           _pushGateReason(b, 'No meter row (end read, start read, difference, multiplier) was read on this page, so kWh Used (' + parseBillNumber(b.kWhConsumed).toFixed(4) + ') is proved by neither a meter row nor two self-verified charge lines. The usage table may be on another page. Check the PDF.', ['kWhConsumed']);
+        // 2026-12-31 (B1): RKVA Used, a KW Used that no charge line proves and a kWh Used that no printed row proves have no identity. The meter
+        // table cell was cropped and read three more times (BILL_LAYOUT.meterRowCells, the box re-read recipes); BILL_LAYOUT.voteMeterCell takes
+        // the vote. A crop value that has two or more reads and at least as many votes as the reader's value holds the bill and names the field,
+        // both values shown. No value is replaced: the crop recipes read the same pixels (measured on a real page: all three misread a right cell).
+        if (typeof window !== 'undefined' && window._pdfMeterCellReads) {
+          const _p0 = b._pageStart != null ? b._pageStart : b._pageIndex != null ? b._pageIndex : null;
+          const _p1 = b._pageEnd != null ? b._pageEnd : _p0;
+          const _cands = [];
+          if (_p0 != null) for (let pg = Number(_p0); pg <= Number(_p1); pg++) for (const row of (window._pdfMeterCellReads[pg] || { rows: [] }).rows) _cands.push(row);
+          // The row of the bill is found ONCE (2026-12-31): for each row of its pages, count the cells (kWh, KW, RKVA) that have a crop read within
+          // 5 percent (or 1) of the value the reader holds for that field. The row with strictly the highest count above 0 is the row of the bill;
+          // a tie gives no vote (never a guess which row is the bill's). Each field of that row is then voted on, also when that field itself is
+          // farther than 5 percent away (a KW Used read 209.1360 for the printed 299.1360 finds its row by its kWh and RKVA).
+          const _meterFields = [['RKVA', 'ActualRKVA', 'RKVA Used'], ['KW', 'ActualKW', 'KW Used'], ['kWh', 'kWhConsumed', 'kWh Used']];
+          const _cellFits = (r, field, key) => {
+            const curStr = b[key];
+            const cur = parseBillNumber(curStr);
+            if (!(cur >= 0) || curStr == null || curStr === '' || !r.cells[field]) return false;
+            return r.cells[field].reads.some((t) => {
+              const s = String(t || '').replace(/[\s,]/g, '');
+              return /^\d{1,6}\.\d{4}$/.test(s) && Math.abs(parseFloat(s) - cur) < Math.max(1, cur * 0.05);
+            });
+          };
+          const _rowScores = _cands.map((r) => _meterFields.filter(([field, key]) => _cellFits(r, field, key)).length);
+          const _bestScore = Math.max(0, ..._rowScores);
+          const _billRow = _bestScore > 0 && _rowScores.filter((n) => n === _bestScore).length === 1 ? _cands[_rowScores.indexOf(_bestScore)] : null;
+          const _near = (field) => (_billRow && _billRow.cells[field]) || null;
+          const _chargeKw = [b.BilledKW, b.TDCkW, b.FacilitiesKW].some((v) => parseBillNumber(v) > 0 && Math.abs(parseBillNumber(v) - parseBillNumber(b.ActualKW)) < 0.00005);
+          for (const [field, key, label] of _meterFields) {
+            // kWh Used has an identity when the printed rows prove it (end - start = difference, difference x multiplier = kWh Used): no vote then.
+            // The same identity after a digit correction (the correction was made to satisfy it): end - start = difference and difference x
+            // multiplier = kWh Used at print precision. A crop that disagrees with such a row is the misread one (measured: 4 right bills).
+            // A bill of several meter rows has one cell per meter row, not one for the bill: no vote on its kWh or kW.
+            const _numB = (f) => parseBillNumberOrZero(b[f]);
+            const _rowIdentity = _numB('EndRead') > 0 && _numB('StartRead') > 0 && _numB('ReadDifference') > 0 && _numB('MeterMultiplier') > 0 &&
+              Math.abs(_numB('EndRead') - _numB('StartRead') - _numB('ReadDifference')) <= 0.00051 &&
+              Math.abs(_numB('ReadDifference') * _numB('MeterMultiplier') - parseBillNumber(b.kWhConsumed)) <= 0.00051 * Math.max(_numB('MeterMultiplier'), 1);
+            if (b['_userCorrected_' + key] || (field === 'KW' && _chargeKw) || (field !== 'RKVA' && _isMultiMeterBill(b)) || (field === 'kWh' && (_rowIdentity || _meterRowsProveKwh(b, parseBillNumber(b.kWhConsumed))))) continue;
+            const cell = _near(field);
+            if (!cell || b[key] == null || b[key] === '') continue;
+            const v = BILL_LAYOUT.voteMeterCell(b[key], cell.reads);
+            if (v.status !== 'ok') {
+              _pushGateReason(b, label + ' was read ' + b[key] + ' from the page, but the cell cropped and read again gives ' + (v.valid.join(', ') || 'no value') + '. One of them is a misread digit. Check the PDF.', [key]);
+            }
+          }
+        }
+        // 2026-12-31 (B3): a read date that disagrees with the printed Days column. The reader keeps the billing-period count when the
+        // Days column equals it and the read dates give another count (_evgNumberOfDays); the read date that is wrong stayed with no hold.
+        {
+          const _nd = b._numberOfDaysCheck;
+          if (_nd && _nd.printedDaysAgree && /^billing period \(the read dates give/.test(String(_nd.source || '')) && !b._userCorrected_MeterReadEnd && !b._userCorrected_MeterReadStart)
+            _pushGateReason(b, 'The meter row prints ' + _nd.printedDays + ' days (the billing period is ' + _nd.periodDays + ' days), but its read dates ' + (b.MeterReadStart || '?') + ' to ' + (b.MeterReadEnd || '?') + ' are ' + _nd.readDays + ' days. A read date was misread. Check the PDF.', ['MeterReadStart', 'MeterReadEnd']);
+          const _rs = String(b.RateSchedule || '').trim().toUpperCase();
+          if (_rs && !b._userCorrected_RateSchedule && !UTILITY_E_RATE_SCHEDULE_SHAPE.test(_rs))
+            _pushGateReason(b, 'Rate schedule ' + b.RateSchedule + ' is not a rate schedule code of this utility (a digit, a service class such as MGS or LGS, and one to three letters). A letter was misread. Check the PDF.', ['RateSchedule']);
+        }
         // C7 (2026-12-30): KW Used has no identity of its own. It is proved by a charge line that prints the same kW (billed, TDC or
         // facilities kW). A page whose charge lines were not read leaves the meter-row cell alone, and one misread digit (80.0000 for
         // 90.0000) then passes as clean. Such a bill is held and names the field.
@@ -9691,6 +9753,7 @@ function clearPDFOCR() {
   // F3 (clearPDFOCR path): release multi-pass OCR buffers when the user clicks Clear
   window._pdfOcrPasses = null;
   window._pdfPositionReads = null;
+  window._pdfMeterCellReads = null;
   window._pdfPassScores = null;
   window._pdfOcrEmptyPages = null;
   window._pdfOcrBudgetExceeded = null;
@@ -15901,6 +15964,42 @@ async function extractPDFText(ab, statusCb, opts) {
             };
             let _posRes;
             try {
+              // 2026-12-31: a second, independent read of the meter table cells that have no identity (RKVA Used, KW Used): each cell is
+              // cropped from the page render and read three times (the box re-read recipes). The reader's own vote is in _postExtractionVerify.
+              try {
+                const _mcPass = allPassTexts[pgNum]
+                  .filter((p) => p && p.words && p.words.length && p.w > 0 && p.h > 0)
+                  .sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+                const _mcRows = _mcPass ? BILL_LAYOUT.meterRowCells(_mcPass.words) : [];
+                if (_mcRows.length) {
+                  const _mcCfgs = BILL_LAYOUT.REREAD_CONFIGS.filter((c) => !c.ink);
+                  const _mcOut = [];
+                  for (const row of _mcRows) {
+                    const cells = {};
+                    for (const field of ['RKVA', 'KW', 'kWh']) {
+                      const cell = row.cells[field];
+                      if (!cell) continue;
+                      const padY = Math.round(0.3 * (cell.box.y1 - cell.box.y0));
+                      const padX = Math.round(0.15 * (cell.box.x1 - cell.box.x0));
+                      const box = { x0: Math.max(0, cell.box.x0 - padX), y0: Math.max(0, cell.box.y0 - padY), x1: cell.box.x1 + padX, y1: cell.box.y1 + padY };
+                      const reads = [];
+                      for (const cfg of _mcCfgs) {
+                        try {
+                          reads.push(await _rereadBox(box, cfg, _mcPass));
+                        } catch (cellErr) {
+                          reads.push('');
+                        }
+                      }
+                      cells[field] = { main: cell.text, reads };
+                    }
+                    _mcOut.push({ y: Math.round(row.y), cells });
+                  }
+                  if (!window._pdfMeterCellReads) window._pdfMeterCellReads = {};
+                  window._pdfMeterCellReads[pgNum] = { pass: _mcPass.label, rows: _mcOut };
+                }
+              } catch (mcErr) {
+                console.warn('[PDF] meter cell re-read failed on page', pgNum, mcErr && mcErr.message);
+              }
               _posRes = await BILL_LAYOUT.readPage(allPassTexts[pgNum], _rereadBox, {
                 reject: typeof _lbg_pageHistoryReject === 'function' ? _lbg_pageHistoryReject : null,
                 alternates: typeof _lbg_pageAlternates === 'function' ? _lbg_pageAlternates : null,

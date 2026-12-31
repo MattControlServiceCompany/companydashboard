@@ -24,6 +24,7 @@ function run(bills, grouped) {
   const els = { savedBillsList: { innerHTML: '' }, 'ptab-savedbills-body-1': { innerHTML: '' } };
   const ctx = vm.createContext({
     console,
+    window: {},
     document: { getElementById: (id) => els[id] || null },
     projects: [{ id: 1, name: 'P' }],
     sget: (key, fallback) => (key === 'en_pdf_bills' ? bills : fallback),
