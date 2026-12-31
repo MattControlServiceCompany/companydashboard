@@ -7486,7 +7486,16 @@ function _lbg_readDateRow(raw) {
   if (unprovable) out[0] = out[1] = out[2] = null;
   const unread = ['Service From', 'Service To', 'Bill Date'].filter((n, i) => !out[i]);
   if (unread.length) notes.push(unread.join(', ') + ' could not be read from the date row');
-  return { start: out[0], end: out[1], bill: out[2], note: notes.length ? notes.join('; ') : null };
+  // The "# of Days" cell sits between Service To and Bill Date. Its printed count is a second fact of the row: a whole
+  // number alone between the 2nd and 3rd date token (column marks "|" "[" are not tokens). Read only from a row of 5 dates.
+  let days = null;
+  if (dateLike.length >= 5 && !unprovable) {
+    const between = toks
+      .slice(toks.indexOf(dateLike[1]) + 1, toks.indexOf(dateLike[2]))
+      .filter((t) => !/^[|\[\]!]+$/.test(t));
+    if (between.length === 1 && /^\d{1,4}$/.test(between[0])) days = parseInt(between[0], 10);
+  }
+  return { start: out[0], end: out[1], bill: out[2], days, note: notes.length ? notes.join('; ') : null };
 }
 // Label shapes for the two page totals. The Current Bill label is matched fuzzily because ink
 // marks and scan noise turn "Bill" into "Bin", "Bil" or "Bi1"; the label must end at a word edge so
@@ -9032,6 +9041,8 @@ function _lbg_resolveGasLine(
       gasTotal: printedGasLine,
       confident: true,
       reconciledReason: null,
+      // 2026-12-31: the printed usage x the gas rate of the period equals the printed GAS line (the page proves the usage).
+      rateProved: true,
     };
   }
   const recon = _lbg_reconcileGasFromCurrentBill(currentBillTotal, otherCommoditySum, usage, signedFuelAdj, billDate);
@@ -9487,6 +9498,7 @@ function _lbg_buildGasBill(
   }
   if (gasLine.held) return heldBill(gasLine.reason, gas.charge);
   base.NaturalGasTherms = billValueOrNull(gasLine.usage);
+  if (gasLine.rateProved) base._gasUsageRateProved = true;
   if (tlUsageNote && gasLine.usage === gasUsage) base._auto_corrected_NaturalGasTherms = tlUsageNote;
   let gasTotal = gasLine.gasTotal;
   const gasVariable = gasLine.gasVariable;
@@ -13522,8 +13534,18 @@ const UTILITY_RULES = [
           const st0 = _parseDt(b.BillingPeriodStart).getTime();
           // C2 (2026-12-30): a period of 36 to 45 days is no reason when its dates were printed (no unread
           // column) and its start is the end of this account's earlier bill. Only a period with no such proof is held.
-          const datesProved = !b._dateRowNote && ends.some((x) => x.t === st0);
-          if (days < 25 || days > 45 || (days > 35 && !datesProved))
+          // 2026-12-31: the printed "# of Days" cell is a second printed fact. When it equals the count of the two printed dates
+          // (no unread column), the period is proved at any length (a long irrigation period prints 853 days over 9/15/2023 to 1/15/2026).
+          // A printed count that differs from the dates is held with both named (one of the two was misread).
+          const _pd = b._printedDays == null ? null : Number(b._printedDays);
+          const daysProved = !b._dateRowNote && _pd !== null && _pd === days;
+          const datesProved = daysProved || (!b._dateRowNote && ends.some((x) => x.t === st0));
+          if (_pd !== null && _pd !== days)
+            reasons.push(
+              'The date row prints ' + _pd + ' days, but its dates ' + b.BillingPeriodStart + ' to ' + b.BillingPeriodEnd + ' are ' + days +
+                ' days. A date or the day count was misread. Verify against the bill.',
+            );
+          else if (!daysProved && (days < 25 || days > 45 || (days > 35 && !datesProved)))
             reasons.push(
               'Billing period ' + b.BillingPeriodStart + ' to ' + b.BillingPeriodEnd + ' is ' + days +
                 ' days. A monthly bill is 25 to 35 days unless its start date is the end date of the earlier bill on this account (not the case here). The date row may be misread. Verify against the bill.',
@@ -13865,6 +13887,7 @@ const UTILITY_RULES = [
           StartRead: gas.prevRead || null,
           EndRead: gas.currRead || null,
           NaturalGasTherms: billValueOrNull(gasLine.usage),
+          _gasUsageRateProved: gasLine.rateProved || undefined,
           CustomerCharge: r.baseCharge,
           FuelAdjustment: signedFuelAdj,
         };
@@ -14182,6 +14205,7 @@ const UTILITY_RULES = [
       let BillingPeriodEnd = null;
       let BillDate = null;
       let _dateRowNote = null;
+      let _printedDays = null;
       for (const raw of page.split(/\r?\n/)) {
         const row = _lbg_readDateRow(raw);
         if (row) {
@@ -14189,6 +14213,7 @@ const UTILITY_RULES = [
           BillingPeriodEnd = row.end;
           BillDate = row.bill;
           _dateRowNote = row.note;
+          _printedDays = row.days;
           break;
         }
       }
@@ -15005,6 +15030,7 @@ const UTILITY_RULES = [
         BillingPeriodStart,
         BillingPeriodEnd,
         _dateRowNote,
+        _printedDays,
         NumberOfDays: null,
         RateSchedule: null,
         MeterNumber: null,

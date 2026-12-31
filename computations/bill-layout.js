@@ -1152,6 +1152,24 @@
   // known kind above it and one below it (or the Subtotal), takes the ONE kind that lies strictly between
   // those two in the print order ("Chg 36.1680 kW at $11.54 per kW" between Facilities Chg and Energy Chg
   // On Pk is Demand Chg). Two or more kinds between them, or none: the row keeps its raw label.
+  // True when a word of the label is a word of one of the kinds' texts (three letters or more, the label match of normLabel/labelDistance).
+  function hasKindWord(label, tpl) {
+    var words = String(label || '')
+      .split(/\s+/)
+      .filter(function (w) {
+        return normLabel(w).length >= 3;
+      });
+    return (tpl.kinds || []).some(function (k) {
+      return k.text.split(/\s+/).some(function (kw) {
+        return (
+          normLabel(kw).length >= 3 &&
+          words.some(function (w) {
+            return labelDistance(w, kw) >= 0;
+          })
+        );
+      });
+    });
+  }
   function kindsByOrder(read, tpl) {
     var order = tpl.kinds.filter(function (k) {
       return !k.below;
@@ -1165,7 +1183,9 @@
       if (r.slot || r.below || !r.value.raw) return;
       // C2 (2026-12-30): a row with no letter in its label and no valid amount is a stray mark ("[55" beside the bill offset), not
       // a printed line: the order rule never makes a Parallel Generation Credit slot out of it.
-      if (!r.value.ok && !/[A-Za-z]/.test(r.labelText)) return;
+      // 2026-12-31: a dot leader read as letters (".ooveveeeevis") with a stray mark as amount is no printed line either: with no valid
+      // amount, the label must hold a word of a kind of this layout (hasKindWord), else the order rule gives no slot.
+      if (!r.value.ok && !hasKindWord(r.labelText, tpl)) return;
       var above = -1,
         below = order.length;
       for (var a = i - 1; a >= 0; a--)
@@ -1823,7 +1843,30 @@
     });
     return chain;
   }
+  // 2026-12-31: a row with no kind, no valid amount and no word of any kind of the layout (a dot leader or a stray mark read as letters)
+  // (a value-less row is the ABSENT rule's, not this one) is not a printed line when the other rows of its group add up to the printed total to the cent without it. It is removed and named in
+  // read.strays (never part of the lines handed to the reader). With the other rows not proving the total, nothing is removed.
+  function dropStrayRows(read, tpl, group) {
+    if (!read.listMode) return;
+    var stray = read.rows.filter(function (r) {
+      return !r.slot && !r.value.ok && !!r.value.raw && !r.absent && rowInGroup(r, group) && !hasKindWord(r.labelText, tpl);
+    });
+    if (!stray.length) return;
+    var kept = read.rows.filter(function (r) {
+      return stray.indexOf(r) === -1;
+    });
+    var s = pageSum({ rows: kept, totals: read.totals, listMode: true }, tpl, null, group);
+    if (!sumHolds(s)) return;
+    read.rows = kept;
+    read.strays = (read.strays || []).concat(
+      stray.map(function (r) {
+        return r.labelRaw + ' / ' + (r.value.raw || '');
+      }),
+    );
+    read.lines = buildLines(read);
+  }
   function rereadGroup(read, tpl, ocrBox, group) {
+    dropStrayRows(read, tpl, group);
     var stage1 = rereadPlan(read, tpl, false, group);
     if (!stage1.length) return Promise.resolve(read);
     var readings = {}; // box key -> [{cfg, text}]
@@ -2276,6 +2319,117 @@
         .join('; '),
     };
   }
+  // ── Meter table cells of a Utility E page (2026-12-31) ──
+  // RKVA Used (and a KW Used no charge line prints) has no arithmetic identity: no read difference, no multiplier and no charge line
+  // proves it, so a digit misread by the full-page pass ("140.2660" for the printed 140.2560) passes as clean. The header line of the
+  // table ends in "kWh Used  KW Used  RKVA Used". Each "Used" word with its name word on its left is one column; the printed values are
+  // the words under it, nearest column first. Returns rows [{ y, cells: { RKVA | KW | kWh: { text, box } } }] in print order, each cell
+  // box in the pixels of the pass. A page with no such header has no rows. Pure: the caller reads the boxes again (a second, independent read).
+  function meterRowCells(words) {
+    var ws = words || [];
+    var cols = [];
+    ws.forEach(function (u) {
+      var un = normLabel(u.t);
+      if (un.length < 3 || editDistance(un, 'USED') > 1) return;
+      var hh = u.y1 - u.y0;
+      var left = ws
+        .filter(function (w) {
+          return w !== u && w.x1 <= u.x0 + 2 && yOverlap(w, u) >= 0.5 && u.x0 - w.x1 < 3 * hh;
+        })
+        .sort(function (a, b) {
+          return b.x1 - a.x1;
+        })[0];
+      if (!left) return;
+      var nm = normLabel(left.t),
+        field = null;
+      if (nm === 'KW') field = 'KW';
+      else if (nm.length === 3 && editDistance(nm, 'KWH') <= 1) field = 'kWh';
+      else if (nm.length >= 3 && editDistance(nm, 'RKVA') <= 1) field = 'RKVA';
+      if (!field) return;
+      cols.push({ field: field, x0: left.x0, x1: u.x1, cxm: (left.x0 + u.x1) / 2, w: u.x1 - left.x0, y0: Math.min(left.y0, u.y0), y1: Math.max(left.y1, u.y1), hh: hh });
+    });
+    // one header group per header line (a page can print the table twice: a continued row at the top and the row of the next bill)
+    var groups = [];
+    cols.forEach(function (c) {
+      var g = groups.filter(function (x) {
+        return Math.abs(x.y1 - c.y1) <= 0.6 * c.hh;
+      })[0];
+      if (g) g.cols.push(c);
+      else groups.push({ y1: c.y1, hh: c.hh, cols: [c] });
+    });
+    groups.sort(function (a, b) {
+      return a.y1 - b.y1;
+    });
+    var rows = [];
+    groups.forEach(function (g, gi) {
+      var yTop = g.y1;
+      var yBot = Math.min(g.y1 + 6 * g.hh, gi + 1 < groups.length ? groups[gi + 1].y1 - 3 * g.hh : Infinity);
+      // every word under the header line: a row whose printed digits OCR garbled ("261S0") is still a row; its cells are read again from the page image
+      var under = ws.filter(function (w) {
+        return w.y0 >= yTop - 2 && cy(w) <= yBot;
+      });
+      var bands = [];
+      under
+        .slice()
+        .sort(function (a, b) {
+          return cy(a) - cy(b);
+        })
+        .forEach(function (w) {
+          var b = bands.filter(function (x) {
+            return yOverlap(x.box, w) >= 0.5;
+          })[0];
+          if (b) b.ws.push(w);
+          else bands.push({ box: w, ws: [w] });
+        });
+      bands.forEach(function (b) {
+        // a table row holds at least four words with a digit (dates, days, reads); an address line under the table does not
+        if (
+          b.ws.filter(function (w) {
+            return /\d/.test(w.t);
+          }).length < 4
+        )
+          return;
+        var cells = {};
+        g.cols.forEach(function (c) {
+          var near = b.ws
+            .filter(function (w) {
+              return Math.abs(cx(w) - c.cxm) <= 0.8 * Math.max(c.w, 40);
+            })
+            .sort(function (a, z) {
+              return Math.abs(cx(a) - c.cxm) - Math.abs(cx(z) - c.cxm);
+            })[0];
+          if (near) cells[c.field] = { text: near.t, box: { x0: near.x0, y0: near.y0, x1: near.x1, y1: near.y1 } };
+        });
+        if (Object.keys(cells).length) rows.push({ y: cy(b.box), cells: cells });
+      });
+    });
+    return rows;
+  }
+  // The vote on one meter table cell. current = the value the reader holds, reads = the texts of the independent crop reads of the cell.
+  // A reading counts only in the printed format of the cell (digits, a point, 4 decimals). The reader's value is one vote. A rival value
+  // that two or more crop reads give, and that has at least as many votes as the reader's value, is a conflict. When every valid crop
+  // read gives it (measured: three crop recipes of one cell read the same pixels, so they are not three independent witnesses; one cell they all
+  // misread, 348.5760 as 348.5750, was right on the page read), the cell is held (status 'hold') and the value is never replaced. No rival: 'ok'.
+  function voteMeterCell(current, reads) {
+    var norm = function (t) {
+      var s = String(t == null ? '' : t).replace(/[\s,]/g, '');
+      return /^\d{1,6}\.\d{4}$/.test(s) ? s : null;
+    };
+    var cur = norm(current);
+    var valid = (reads || []).map(norm).filter(Boolean);
+    var counts = {};
+    if (cur) counts[cur] = 1;
+    valid.forEach(function (v) {
+      counts[v] = (counts[v] || 0) + 1;
+    });
+    var curN = cur ? counts[cur] : 0;
+    var rival = null;
+    Object.keys(counts).forEach(function (k) {
+      if (k !== cur && counts[k] >= 2 && counts[k] >= curN && (!rival || counts[k] > counts[rival])) rival = k;
+    });
+    if (!cur || !rival) return { status: 'ok', current: cur, counts: counts, valid: valid };
+    return { status: 'hold', current: cur, value: rival, counts: counts, valid: valid };
+  }
   // The crop of one value cell from the page render for the box re-read (app/bill-analysis.js). box is in
   // the winning pass's pixels (pass.w x pass.h); oriented is the page render turned as that pass was
   // ({width, height}: a 90/270 turn swaps them, a 180 turn does not). Returns the crop as fractions of
@@ -2397,6 +2551,8 @@
     kindOfBand: kindOfBand,
     kindsByOrder: kindsByOrder,
     rereadCrop: rereadCrop,
+    meterRowCells: meterRowCells,
+    voteMeterCell: voteMeterCell,
     readBestPass: readBestPass,
     readPage: readPage,
     linesBlock: linesBlock,

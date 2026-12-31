@@ -336,6 +336,163 @@ const hasPeriodHold = (b) => (b._gateReasons || []).some((r) => /Billing period|
   const w5 = cb.find((x) => x.Commodity === 'Water');
   check('C5a two WATER lines: StartRead and EndRead are not the first meter\'s reads', w5 && !w5.StartRead && !w5.EndRead, JSON.stringify(w5 && [w5.StartRead, w5.EndRead]));
   check('C5b each meter keeps its own reads, usage and charge are the sum', w5 && w5._meterReads && w5._meterReads.length === 2 && w5.WaterCharge === 1005, JSON.stringify(w5 && [w5._meterReads, w5.WaterCharge]));
+
+  // ===== Round 2 (2026-12-31): the last known defects. SYNTHETIC pages only. =====
+  const BLr = require(path.join(root, 'computations', 'bill-layout.js'));
+  sb.BILL_LAYOUT = BLr;
+  console.log('-- A1. the printed "# of Days" cell proves the period');
+  const mkNew = (o) =>
+    [
+      '%%PAGE_' + o.pg + '%%',
+      'City Utility Bill',
+      '100 TEST ST ' + o.acct,
+      'TEST TOWN, KS 00000 Total Amount Due',
+      'Amount Due After 9/10/2030 $1.00',
+      'Please return this portion with your payment.',
+      'Customer Account Information - Retain for your records',
+      'TEST SCHOOL 100 TEST ST ' + o.acct,
+      o.row,
+      '100- Water Utility Bill Previous Balance: $45.00',
+      'Payments: ($45.00)',
+      'Adjustments: $0.00',
+      'Penalty: $0.00',
+      'Previous Current',
+      'Reading Reading Usage',
+      '1000 1100 100 WATER 45.67',
+      'Current Bill $45.67',
+      'Total Amount Due $45.67',
+      '',
+    ].join('\n');
+  const newBills = (rows) => [].concat(city.extractAll.call(city, rows.map((r, i) => mkNew({ pg: i + 1, acct: '00-000001-0' + i, row: r })).join('\n')));
+  const dr = sb._lbg_readDateRow('12/15/2030 | 1/20/2031 36 | 1/21/2031 [ 2/11/2031 2/10/2031');
+  check('A1a the date row reader gives the printed day count 36', dr && dr.days === 36 && dr.start === '12/15/2030' && dr.end === '1/20/2031', JSON.stringify(dr));
+  check('A1b no day token: days null', sb._lbg_readDateRow('12/15/2030 1/20/2031 1/21/2031 2/11/2031 2/10/2031').days === null);
+  let nb = newBills(['12/15/2030 1/20/2031 36 1/21/2031 2/11/2031 2/10/2031']);
+  check('A1c 36 days printed and the dates give 36: no period hold', nb.length > 0 && nb.every((x) => !(x._gateReasons || []).some((r) => /days/.test(r))), JSON.stringify(nb.map((x) => x._gateReasons)));
+  nb = newBills(['9/15/2023 1/15/2026 853 1/21/2026 2/11/2026 2/10/2026']);
+  check('A1d 853 days printed and the dates give 853: no period hold', nb.length > 0 && nb.every((x) => !(x._gateReasons || []).some((r) => /days/.test(r))), JSON.stringify(nb.map((x) => x._gateReasons)));
+  nb = newBills(['12/15/2030 1/20/2031 37 1/21/2031 2/11/2031 2/10/2031']);
+  check('A1e 37 days printed but the dates give 36: held, both numbers named', nb.length > 0 && nb.every((x) => (x._gateReasons || []).some((r) => /prints 37 days/.test(r) && /are 36 days/.test(r))), JSON.stringify(nb.map((x) => x._gateReasons)));
+  nb = newBills(['12/15/2030 1/20/2031 1/21/2031 2/11/2031 2/10/2031']);
+  check('A1f no day count printed (36 days, no earlier bill): still held', nb.length > 0 && nb.every((x) => hasPeriodHold(x)), JSON.stringify(nb.map((x) => x._gateReasons)));
+
+  console.log('-- A2. a dot leader read as letters with a stray mark is no Parallel Generation Credit line');
+  {
+    const E2 = BLr.UTILITY_E_BD;
+    const efix2 = JSON.parse(fs.readFileSync(path.join(root, 'tools', 'synthetic-pages', 'bill-ground-truth-synthetic.json'), 'utf8'));
+    const p2 = efix2.pages.find((x) => x.id === 'E1-clean');
+    const mk2 = () => {
+      const rd = BLr.readPageByTemplate(p2.words, { w: p2.w, h: p2.h }, E2);
+      const rows = rd.rows.filter((x) => !x.below);
+      const last = rows[rows.length - 1];
+      const stray = Object.assign({}, last, { slot: null, kind: null, labelText: '.ooveveeeevis', labelRaw: '.ooveveeeevis', value: { raw: '[55', text: null, ok: false }, byOrder: false });
+      rd.rows.splice(rd.rows.indexOf(last) + 1, 0, stray);
+      BLr.kindsByOrder(rd, E2);
+      return { rd, stray };
+    };
+    let m2 = mk2();
+    check('A2a a leader read as letters (".ooveveeeevis") with "[55" gets no slot by order', m2.stray.slot === null && !m2.stray.byOrder, JSON.stringify([m2.stray.slot]));
+    await BLr.rereadBoxes(m2.rd, E2, async () => '');
+    check('A2b the other rows add up to the printed Subtotal: the stray row is dropped and named, nothing is held', m2.rd.rows.indexOf(m2.stray) === -1 && (m2.rd.strays || []).length === 1 && (m2.rd.held || []).length === 0 && !m2.rd.lines.some((l) => /ooveve/.test(l)), JSON.stringify([m2.rd.strays, m2.rd.held]));
+    m2 = mk2();
+    const firstRow = m2.rd.rows.find((x) => x.slot && !x.below && x.value.ok);
+    firstRow.value = Object.assign({}, firstRow.value, { text: '$9,999.99', raw: '$9,999.99' });
+    await BLr.rereadBoxes(m2.rd, E2, async () => '');
+    check('A2c the other rows do not add up: the stray row is not dropped (the page stays held)', m2.rd.rows.indexOf(m2.stray) !== -1 && (m2.rd.held || []).length > 0, JSON.stringify([m2.rd.strays, m2.rd.held]));
+  }
+
+  console.log('-- B4. a printed usage above the old ceiling stays when the page proves it');
+  const gr = vm.runInContext("_lbg_gasRate('1/15/30')", sb);
+  const gasUsage = 12000;
+  const gasCharge = (Math.round((gr.baseCharge + gasUsage * gr.rate) * 100) / 100).toFixed(2);
+  const oldGas = (usage, charge) =>
+    ['Cig of                                         ACCOUNT SUMMARY',
+      'Service Address 100 SAMPLE DRIVE                    Account # 900001               Bill Date: 2/01/30',
+      '12/15/29              1/15/30',
+      'GAS                                                                                                  940987          930356 ' + usage + '                 ' + charge,
+      'Amount due on or before 2/10/30:                                                                $' + charge,
+      'Amount due after 2/10/30:                                        $' + charge,
+      'Online bill pay is now available at sampletown.example',
+      'City of Sampletown   100 Sample St   DETACH AND RETURN THIS PORTION'].join('\n');
+  const gasPipeline = async (text) => {
+    let bills = [].concat(city.extractAll.call(city, '%%PAGE_1%%\n' + text));
+    const v = await sb.__verify(bills, city.name, text);
+    return v.bills.find((x) => x.Commodity === 'Gas') || {};
+  };
+  let gb = await gasPipeline(oldGas(String(gasUsage), gasCharge));
+  check('B4a 12,000 therms printed, usage x rate = the printed GAS line: therms kept', String(gb.NaturalGasTherms) === '12000', JSON.stringify([gb.NaturalGasTherms, gb._likely_garbled_NaturalGasTherms, gb._gateReasons]));
+  gb = await gasPipeline(oldGas('12000', (parseFloat(gasCharge) + 4000).toFixed(2)));
+  check('B4b usage 12,000 that the GAS line does not prove: not kept as read (held or blank, never saved clean with the value)', !(String(gb.NaturalGasTherms) === '12000' && !(gb._gateTripped || gb._manualReview)), JSON.stringify([gb.NaturalGasTherms, gb._gateReasons]));
+
+  console.log('-- B3. a read date that disagrees with the printed Days column; a rate schedule that is not a code of the utility');
+  const hasRsn = (b, re) => (b._gateReasons || []).some((r) => re.test(r));
+  let eb = await pipeline(page({}).replace('03/05   04/03   29', '03/05   04/02   29'));
+  check('B3a Days column prints 29 = the billing period, the read dates give 28: held, field named', hasRsn(eb, /meter row prints 29 days/) && (eb._gateReasonFields || []).some((f) => f && f.indexOf('MeterReadEnd') >= 0), JSON.stringify([eb._gateReasons, eb._numberOfDaysCheck]));
+  eb = await pipeline(page({}));
+  check('B3b the read dates agree with the Days column: no such hold', !hasRsn(eb, /meter row prints/), JSON.stringify(eb._gateReasons));
+  eb = await pipeline(page({}).replace('- 2MGSE', '- 2ZMGSE'));
+  check('B3c rate schedule 2ZMGSE: held with the field named', hasRsn(eb, /Rate schedule 2ZMGSE/) && (eb._gateReasonFields || []).some((f) => f && f.indexOf('RateSchedule') >= 0), JSON.stringify([eb.RateSchedule, eb._gateReasons]));
+  check('B3d the printed codes 2MGSE, 2LGAE, 2LGSF, 2LGAEP, 2MGAEW are not held', ['2MGSE', '2LGAE', '2LGSF', '2LGAEP', '2MGAEW', '2SGSE'].every((c) => vm.runInContext('UTILITY_E_RATE_SCHEDULE_SHAPE', sb).test(c)) && !vm.runInContext('UTILITY_E_RATE_SCHEDULE_SHAPE', sb).test('2ZMGSE'));
+
+  console.log('-- B1. a meter table cell with no identity is read a second time');
+  const W = (t, x0, y0, x1, y1) => ({ t, c: 90, x0, y0, x1, y1 });
+  const words = [
+    W('kWh', 700, 100, 740, 118), W('Used', 745, 100, 790, 118), W('KW', 820, 100, 845, 118), W('Used', 850, 100, 895, 118), W('RKVA', 925, 100, 975, 118), W('Used', 980, 100, 1025, 118),
+    W('03/05', 40, 130, 90, 148), W('04/03', 120, 130, 170, 148), W('29', 200, 130, 220, 148), W('10,000.0000', 690, 130, 800, 148), W('90.0000', 810, 130, 890, 148), W('12.3460', 930, 130, 1010, 148),
+    W('100', 40, 190, 90, 208),
+  ];
+  const mrc = BLr.meterRowCells(words);
+  check('B1a the header line gives one row with the kWh, KW and RKVA cells', mrc.length === 1 && mrc[0].cells.RKVA && mrc[0].cells.RKVA.text === '12.3460' && mrc[0].cells.KW.text === '90.0000' && mrc[0].cells.kWh.text === '10,000.0000', JSON.stringify(mrc));
+  check('B1b no header, no row', BLr.meterRowCells(words.slice(6)).length === 0);
+  check('B1c the reader value agrees with the crop reads: ok', BLr.voteMeterCell('12.3460', ['12.3460', '12.3460', '12.3460']).status === 'ok');
+  check('B1d every crop read gives another value: hold (never replaced)', BLr.voteMeterCell('12.3460', ['12.3450', '12.3450', '12.3450']).status === 'hold');
+  check('B1e crop reads split 2 against 1 for the reader value: ok', BLr.voteMeterCell('12.3460', ['12.3460', '12.3450', '12.3460']).status === 'ok');
+  check('B1f crop reads 2 for another value and 1 for the reader value: hold', BLr.voteMeterCell('12.3460', ['12.3450', '12.3450', '12.3460']).status === 'hold');
+  check('B1g crop reads that are not in the 4-decimal format give no vote', BLr.voteMeterCell('12.3460', ['12.34', 'x', '']).status === 'ok');
+  const withReads = async (reads, o) => {
+    sb.window._pdfMeterCellReads = { 1: { pass: 'p', rows: [{ y: 1, cells: { RKVA: { main: 'x', reads } } }] } };
+    const rule = ruleFor(page(o || {}));
+    let bills = [].concat(rule.extractAll.call(rule, '%%PAGE_1%%\n' + page(o || {})));
+    bills.forEach((b) => (b._pageStart = 1));
+    const v = await sb.__verify(bills, rule.name, page(o || {}));
+    sb.window._pdfMeterCellReads = null;
+    return v.bills[0];
+  };
+  let vb = await withReads(['10.0000', '10.0000', '10.0000'], { rowEnd: '10.0000' });
+  check('B1h RKVA 10.0000 read and cropped 3 times 10.0000: unchanged, no hold', vb.ActualRKVA === '10.0000' && !hasRsn(vb, /RKVA Used was read/), JSON.stringify([vb.ActualRKVA, vb._gateReasons]));
+  vb = await withReads(['10.0100', '10.0100', '10.0100'], { rowEnd: '10.0000' });
+  check('B1i RKVA read 10.0000, every crop read 10.0100: held, both values named, the value is not replaced', vb.ActualRKVA === '10.0000' && !vb._auto_corrected_ActualRKVA && hasRsn(vb, /RKVA Used was read 10.0000.*10.0100/), JSON.stringify([vb.ActualRKVA, vb._gateReasons]));
+  vb = await withReads(['10.0100', '10.0100', '10.0000'], { rowEnd: '10.0000' });
+  check('B1j a split vote holds the bill and names RKVA Used', hasRsn(vb, /RKVA Used was read 10.0000/) && (vb._gateReasonFields || []).some((f) => f && f.indexOf('ActualRKVA') >= 0) && vb.ActualRKVA === '10.0000', JSON.stringify([vb.ActualRKVA, vb._gateReasons]));
+  // B1l/B1m (2026-12-31): the row of the bill is found once, by the count of its cells within 5 percent of the reader's values.
+  const runRows = async (rows, o) => {
+    sb.window._pdfMeterCellReads = { 1: { pass: 'p', rows } };
+    const text = page(o);
+    const rule = ruleFor(text);
+    const bills = [].concat(rule.extractAll.call(rule, '%%PAGE_1%%\n' + text));
+    bills.forEach((bb) => (bb._pageStart = 1));
+    const v = await sb.__verify(bills, rule.name, text);
+    sb.window._pdfMeterCellReads = null;
+    return v.bills[0];
+  };
+  const cell3 = (t) => ({ main: 'x', reads: [t, t, t] });
+  {
+    const o = { rowEnd: '10.0000' };
+    const vb2 = await runRows([{ y: 1, cells: { RKVA: cell3('11.0000'), KW: cell3('90.0000'), kWh: cell3('10,000.0000') } }], o);
+    check('B1l the row is found by its kWh and KW cells, the RKVA crops are 10 percent away: RKVA held, both values named', hasRsn(vb2, /RKVA Used was read 10.0000.*11.0000/), JSON.stringify([vb2.ActualKW, vb2._gateReasons]));
+    const vb3 = await runRows([{ y: 1, cells: { RKVA: cell3('11.0000'), KW: cell3('90.0000'), kWh: cell3('10,000.0000') } }, { y: 2, cells: { RKVA: cell3('11.0000'), KW: cell3('90.0000'), kWh: cell3('10,000.0000') } }], o);
+    check('B1m two rows with the same count: no vote, no hold', !hasRsn(vb3, /KW Used was read|RKVA Used was read|kWh Used was read/), JSON.stringify(vb3._gateReasons));
+  }
+  // B1k: a kWh Used that the printed row proves (end - start = difference, difference x multiplier = kWh Used) is never held by a crop vote (measured on 4 right bills: the crops misread 9 as 8).
+  sb.window._pdfMeterCellReads = { 1: { pass: 'p', rows: [{ y: 1, cells: { kWh: { main: 'x', reads: ['9,900.0000', '9,900.0000', '9,900.0000'] } } }] } };
+  {
+    const rule = ruleFor(page({ rowEnd: '10.0000' }));
+    const bills = [].concat(rule.extractAll.call(rule, '%%PAGE_1%%\n' + page({ rowEnd: '10.0000' })));
+    bills.forEach((b) => (b._pageStart = 1));
+    const v = await sb.__verify(bills, rule.name, page({ rowEnd: '10.0000' }));
+    check('B1k kWh Used proved by its printed row, crops disagree: no kWh hold', !hasRsn(v.bills[0], /kWh Used was read/), JSON.stringify([v.bills[0].kWhConsumed, v.bills[0]._gateReasons]));
+  }
+  sb.window._pdfMeterCellReads = null;
   console.log(failures ? failures + ' FAILED' : 'ALL PASSED');
   process.exit(failures ? 1 : 0);
 })();
