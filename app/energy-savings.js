@@ -2853,7 +2853,7 @@ function _evgTouRawLines(tc, kw, nextChgLine, getAmt) {
       qty = head ? parseFloat(head + '.' + last.match(/(\d{4})/)[1]) : null;
       if (tm) qtyRaw = tm[1] + last;
     }
-    const rm = block.match(/\$?\s*(\d*\.\d{4,5})\s*(?:[A-Za-z]\s+)?p\s*[eo]\s*r\b/i); // OCR reads 'per' as 'por', and may put one stray letter before it
+    const rm = block.match(/\$?\s*(\d*\.\d{4,5})\s*(?:[A-Za-z]\s+)?p\s*[aeo]\s*r\b/i); // OCR reads "per" as "por" or "par", and may put one stray letter before it
     const rate = rm ? parseFloat(rm[1]) : null;
     raws.push({
       kind,
@@ -7204,8 +7204,10 @@ function _lbg_mergeMetered(acc, p) {
   return {
     usage: (acc.usage || 0) + (p.usage || 0),
     charge: acc.charge != null ? Math.round((acc.charge + (p.charge || 0)) * 100) / 100 : p.charge,
-    prevRead: acc.prevRead != null ? acc.prevRead : p.prevRead,
-    currRead: acc.currRead != null ? acc.currRead : p.currRead,
+    // C5 (2026-12-30): two meters have two pairs of reads. The reads of one meter are never shown as the reads of the
+    // sum: StartRead and EndRead stay empty and each meter keeps its own reads in `meters` (bill._meterReads).
+    prevRead: null,
+    currRead: null,
     lines: _lbg_lineAmounts(acc).concat(_lbg_lineAmounts(p)),
     meters: _lbg_meterReadsOf(acc).concat(_lbg_meterReadsOf(p)),
     // A line whose reads do not prove its usage keeps its hold when a second line of the same commodity is added to it.
@@ -10160,6 +10162,19 @@ const UTILITY_RULES = [
         }
         validSections = sections.filter((s) => _EVG_SERVICE_FROM.test(s));
       }
+      // C4 (2026-12-30): a front summary page ("Current Charges (details on back)") holds no usage, no meter row and no charge lines.
+      // It is not a bill: it is listed as an unread page (the same _unmatchedPages list the other readers use), never made into a bill.
+      const _summaryOnlyPages = [];
+      validSections = validSections.filter((s) => {
+        if (!/details\s+on\s+back/i.test(s) || /Billing\s+Details\s*[-\u2013]/i.test(s) || /Multiplier/i.test(s)) return true;
+        _summaryOnlyPages.push({ pageNums: [...s.matchAll(/%%PAGE_(\d+)%%/g)].map((m) => parseInt(m[1])), preview: 'Summary page: the details are on the back, which this file does not hold. ' + s.trim().slice(0, 120) });
+        return false;
+      });
+      if (_summaryOnlyPages.length && !validSections.length) {
+        const none = [];
+        none._unmatchedPages = _summaryOnlyPages;
+        return none;
+      }
       if (!validSections.length) return _evgApplyAutofix([_extractEvergy(t, acct, addrM?.[1]?.trim() || null)]);
       // Extract CustomerName and RateSchedule from full text — per-section extraction
       // often misses these because the header block (Customer Name, Account, Address, Rate)
@@ -10523,7 +10538,9 @@ const UTILITY_RULES = [
           }
         }
       }
-      return _evgApplyAutofix(results);
+      const _evgOut = _evgApplyAutofix(results);
+      if (_summaryOnlyPages.length) _evgOut._unmatchedPages = _summaryOnlyPages;
+      return _evgOut;
     },
     extract: (t) => {
       const acct = _evgPickAccount(_evgAccountsIn(t));
@@ -13310,21 +13327,9 @@ const UTILITY_RULES = [
       });
       const bills = _perPage.flat();
       if (_unmatchedPages.length) bills._unmatchedPages = _unmatchedPages;
-      // Backfill missing billing periods from neighbor bills sharing the
-      // same BillDate — all bills printed on the same day cover the same
-      // service period, so it's safe to copy across accounts.
-      const byBillDate = {};
+      // C6 (2026-12-30): a billing period is never copied from a neighbour bill (same Bill Date, same account or the
+      // next bill). A bill whose date row did not read keeps no dates and is held below with the printed row shown.
       for (const b of bills) {
-        if (b.BillDate && b.BillingPeriodStart && b.BillingPeriodEnd) {
-          byBillDate[b.BillDate] = { start: b.BillingPeriodStart, end: b.BillingPeriodEnd };
-        }
-      }
-      for (const b of bills) {
-        if ((!b.BillingPeriodStart || !b.BillingPeriodEnd) && b.BillDate && byBillDate[b.BillDate]) {
-          b.BillingPeriodStart = b.BillingPeriodStart || byBillDate[b.BillDate].start;
-          b.BillingPeriodEnd = b.BillingPeriodEnd || byBillDate[b.BillDate].end;
-          b._periodFromNeighbor = true;
-        }
         if (!b.NumberOfDays && b.BillingPeriodStart && b.BillingPeriodEnd) {
           const _diff = calcDays(b.BillingPeriodStart, b.BillingPeriodEnd, false); // read-to-read
           if (_diff > 0 && _diff < 120) b.NumberOfDays = String(_diff);
@@ -13377,95 +13382,27 @@ const UTILITY_RULES = [
           const [winStart, winEnd] = winner[0].split('|');
           for (const b of cl.bills) {
             if (b.BillingPeriodStart !== winStart || b.BillingPeriodEnd !== winEnd) {
-              b._periodAligned = {
-                originalStart: b.BillingPeriodStart,
-                originalEnd: b.BillingPeriodEnd,
-                alignedTo: winStart + ' – ' + winEnd,
-              };
-              b.BillingPeriodStart = winStart;
-              b.BillingPeriodEnd = winEnd;
+              // C6: the printed dates stay. A bill that prints another period than the rest of its cycle is held.
+              b._periodDisagrees = { start: b.BillingPeriodStart, end: b.BillingPeriodEnd, others: winStart + ' to ' + winEnd };
+              b._gateTripped = true;
+              b._gateReasons = (b._gateReasons || []).concat([
+                'This bill prints the period ' + b.BillingPeriodStart + ' to ' + b.BillingPeriodEnd + ', the other bills of this account in the same cycle print ' + winStart + ' to ' + winEnd + '. Check the date row on the PDF.',
+              ]);
+              if (!b._manualReview) {
+                b._manualReview = true;
+                b._manualReviewLabel = 'Billing period dates look wrong - held for manual confirmation';
+              }
             }
           }
         }
       }
 
-      // ── SEQUENTIAL DATE INFERENCE (second backfill pass) ──
-      // After the BillDate-based backfill and period alignment, some bills
-      // may still have null dates (e.g. when BillDate is also null on the
-      // page). Infer dates from surrounding bills in the same account by
-      // looking at the date sequence. Client A bills are monthly (~15th
-      // to ~15th), so consecutive bills share period boundaries.
       const _parseDt = (s) => {
         if (!s) return null;
         const p = String(s).split('/');
         if (p.length !== 3) return null;
         return new Date(+(p[2].length === 2 ? '20' + p[2] : p[2]), +p[0] - 1, +p[1]);
       };
-      const _fmtDt = (d) => d.getMonth() + 1 + '/' + d.getDate() + '/' + d.getFullYear();
-      for (let i = 0; i < bills.length; i++) {
-        if (bills[i].BillingPeriodStart && bills[i].BillingPeriodEnd) continue;
-        // Find the nearest prior bill (same account) with dates
-        const acct = bills[i].AccountNumber || '';
-        let prevEnd = null;
-        for (let j = i - 1; j >= 0; j--) {
-          if ((bills[j].AccountNumber || '') === acct && bills[j].BillingPeriodEnd) {
-            prevEnd = _parseDt(bills[j].BillingPeriodEnd);
-            break;
-          }
-        }
-        // Find the nearest next bill (same account) with dates
-        let nextStart = null;
-        for (let j = i + 1; j < bills.length; j++) {
-          if ((bills[j].AccountNumber || '') === acct && bills[j].BillingPeriodStart) {
-            nextStart = _parseDt(bills[j].BillingPeriodStart);
-            break;
-          }
-        }
-        // Count how many consecutive null-date bills share this gap (same account)
-        let gapCount = 1;
-        for (let j = i + 1; j < bills.length; j++) {
-          if ((bills[j].AccountNumber || '') !== acct) continue;
-          if (bills[j].BillingPeriodStart && bills[j].BillingPeriodEnd) break;
-          gapCount++;
-        }
-        // If we have at least one anchor, infer the period
-        if (prevEnd) {
-          // Use prevEnd as this bill's start; estimate end as start + ~30 days
-          // or use nextStart if available and gap is 1
-          const inferStart = prevEnd;
-          let inferEnd = null;
-          if (nextStart && gapCount === 1) {
-            inferEnd = nextStart;
-          } else {
-            // Add ~30 days
-            inferEnd = new Date(prevEnd.getTime());
-            inferEnd.setMonth(inferEnd.getMonth() + 1);
-          }
-          bills[i].BillingPeriodStart = _fmtDt(inferStart);
-          bills[i].BillingPeriodEnd = _fmtDt(inferEnd);
-          bills[i]._periodInferred = {
-            reason: 'Sequential date inference from neighbor bills',
-            prevEnd: _fmtDt(prevEnd),
-            nextStart: nextStart ? _fmtDt(nextStart) : null,
-          };
-          // Calculate NumberOfDays
-          const dayDiff = calcDays(inferStart, bills[i].BillingPeriodEnd, false);
-          if (dayDiff > 0 && dayDiff < 120) bills[i].NumberOfDays = String(dayDiff);
-        } else if (nextStart) {
-          // No prior bill, but have a next bill — estimate backwards
-          let inferEnd = nextStart;
-          let inferStart = new Date(nextStart.getTime());
-          inferStart.setMonth(inferStart.getMonth() - 1);
-          bills[i].BillingPeriodStart = _fmtDt(inferStart);
-          bills[i].BillingPeriodEnd = _fmtDt(inferEnd);
-          bills[i]._periodInferred = {
-            reason: 'Sequential date inference (backward) from next bill',
-            nextStart: _fmtDt(nextStart),
-          };
-          const dayDiff = calcDays(inferStart, inferEnd, false);
-          if (dayDiff > 0 && dayDiff < 120) bills[i].NumberOfDays = String(dayDiff);
-        }
-      }
 
       // ── PERIOD CROSS-CHECK (backlog d178c906) ──
       // A monthly City bill covers 25 to 35 days, and each period starts on the day the last one
@@ -13481,10 +13418,14 @@ const UTILITY_RULES = [
         for (const b of list) {
           const reasons = [];
           const days = calcDays(b.BillingPeriodStart, b.BillingPeriodEnd, false);
-          if (days < 25 || days > 35)
+          const st0 = _parseDt(b.BillingPeriodStart).getTime();
+          // C2 (2026-12-30): a period of 36 to 45 days is no reason when its dates were printed (no unread
+          // column) and its start is the end of this account's earlier bill. Only a period with no such proof is held.
+          const datesProved = !b._dateRowNote && ends.some((x) => x.t === st0);
+          if (days < 25 || days > 45 || (days > 35 && !datesProved))
             reasons.push(
               'Billing period ' + b.BillingPeriodStart + ' to ' + b.BillingPeriodEnd + ' is ' + days +
-                ' days. A monthly bill should be 25 to 35 days. The date row may be misread. Verify against the bill.',
+                ' days. A monthly bill is 25 to 35 days unless its start date is the end date of the earlier bill on this account (not the case here). The date row may be misread. Verify against the bill.',
             );
           const st = _parseDt(b.BillingPeriodStart).getTime();
           const prev = ends.filter((x) => x.t < st && calcDays(x.e, b.BillingPeriodStart, false) < 45).sort((x, y) => y.t - x.t)[0];
@@ -13508,10 +13449,12 @@ const UTILITY_RULES = [
       // A bill with no start or end (a column was left unread) has no period to check, but it is
       // still held: the unread column is the reason.
       for (const b of bills) {
-        if (b.BillingPeriodStart && b.BillingPeriodEnd && b.BillDate) continue;
-        if (!b._dateRowNote || !/could not be read/.test(b._dateRowNote) || (b._gateReasons || []).some((r) => r.indexOf(b._dateRowNote) === 0)) continue;
+        const unreadNote = b._dateRowNote && /could not be read/.test(b._dateRowNote);
+        if (b.BillingPeriodStart && b.BillingPeriodEnd && (b.BillDate || !unreadNote)) continue;
+        const note = b._dateRowNote && /could not be read/.test(b._dateRowNote) ? b._dateRowNote : 'The billing period dates did not read from the date row of this page';
+        if ((b._gateReasons || []).some((r) => r.indexOf(note) === 0)) continue;
         b._gateTripped = true;
-        b._gateReasons = (b._gateReasons || []).concat([b._dateRowNote + '. Verify against the bill.']);
+        b._gateReasons = (b._gateReasons || []).concat([note + '. The dates are not copied from another bill. Verify against the bill.']);
         if (!b._manualReview) {
           b._manualReview = true;
           b._manualReviewLabel = 'Billing period dates look wrong - held for manual confirmation';
@@ -13580,7 +13523,10 @@ const UTILITY_RULES = [
       // "11/15/25"). Both pattern variants are needed — the first fixes
       // year-break splits, the second fixes the "year=1digit + extra"
       // variant.
+      // C8 (2026-12-30): the crop-cell block is the new layout's own template cells. On an old-layout page those cells sit on other
+      // rows (the fee cell reads "WATER" and the fee), so the block is never part of an old-layout page: the water protection fee is read once.
       const cleaned = page
+        .replace(/%%LBG_CROP_FALLBACK%%\n[\s\S]*?\n%%LBG_CROP_FALLBACK_END%%\n?/, '')
         .replace(/(\d{1,2}\/\d)\s+(\d\/\d{2,4})/g, (_, a, b) => a + b)
         .replace(/(\d{1,2}\/\d{1,2}\/\d)\s+(\d{1,3})(?=\D)/g, '$1$2');
 

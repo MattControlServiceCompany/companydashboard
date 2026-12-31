@@ -236,7 +236,7 @@ const extract = async (over, utility, withPrior) => {
   rctx.__bill = Object.assign(
     {
       UtilityName: 'Evergy',
-      AccountNumber: '111',
+      AccountNumber: '1110000000', // invented; 10 digits, the length the reader accepts
       MeterNumber: 'M1',
       BillingPeriodStart: '2024-01-01',
       BillingPeriodEnd: '2024-02-01',

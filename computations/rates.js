@@ -991,6 +991,15 @@ function _touLineKwh(raw) {
     }
   }
   if (qty && /^\d{1,3}(,\d{3})*\.\d{4}$/.test(qr.trim())) return { kwh: qty, rate: rate, how: 'read-unverified' };
+  // The 4 decimals are the part OCR reads best; the digits before them may carry a stray or lost digit. When the
+  // charge window (half a cent either side) is narrower than 1 kWh, the whole number that fits the charge is unique:
+  // it is the printed quantity (item 2ec9cb32 C3: "1,2334.5678" printed 1,234.5678, no subtraction needed).
+  if (dec && 0.01 / rate < 1) {
+    var decVal = parseFloat('0.' + last.match(/(\d{4})/)[1]);
+    var n2 = Math.round(charge / rate - decVal);
+    if (n2 >= 0 && _touVerifies(n2 + decVal, rate, charge) && !_touVerifies(n2 + 1 + decVal, rate, charge) && !_touVerifies(n2 - 1 + decVal, rate, charge))
+      return { kwh: Math.round((n2 + decVal) * 10000) / 10000, rate: rate, how: 'repaired-qty' };
+  }
   var qc = Math.round((charge / rate) * 10000) / 10000;
   return _touVerifies(qc, rate, charge) ? { kwh: qc, rate: rate, how: 'from-charge' } : null;
 }
@@ -1218,6 +1227,9 @@ function touHoldOf(bill, basisTotal) {
     (basisTotal > 0 && Math.abs(sum - basisTotal) <= (bill._touTol || 0.0051));
   if (!adds) return TOU_HOLD_TEXT;
   var rec = (bill._touLines && bill._touLines.recovered) || [];
+  // A quantity read from its 4 decimals and its charge (the printed digits were garbled) is held for a look, never saved clean.
+  if (rec.some(function (x) { return /:repaired-qty$/.test(x); }))
+    return 'A line quantity was read from its 4 decimals and its printed charge because the printed digits were unreadable. Check the PDF.';
   return rec.some(function (x) {
     return /:identity-unverified$/.test(x);
   })

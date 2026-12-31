@@ -121,7 +121,7 @@ const EXPECTED_FIELDS = {
 // (2SGSEP/2SGSEW/2SGSEWP/2SUSE) until their meaning is confirmed — an
 // unconfirmed suffix falls back to the flat spec (still warns), which is
 // the safe default.
-const EVERGY_NO_DEMAND_SCHEDULES = new Set(['2SGSE']);
+const NO_DEMAND_SCHEDULES = new Set(['2SGSE']);
 
 // ONE rule for "which critical fields does this bill lack". The flat EXPECTED_FIELDS list names one
 // total field per provider, but a bill carries its total as Total Amount Due or as Total Current
@@ -160,6 +160,27 @@ function _readsSelfCorroborated(b) {
   )
     return false;
   return Math.abs(e - s - d) <= 0.001 && Math.abs(d * m - k) <= 0.01;
+}
+// ONE proof that the printed meter table gives the kWh Used (2026-12-30, item 2ec9cb32). A row proves itself when
+// end - start = difference and difference x multiplier = kWh Used at print precision (4 decimals). A bill of several
+// meter rows proves itself when every row does and the rows add to the total. A value proved this way is never
+// replaced by a charge-line witness: the witnesses print dollars rounded to the cent and carry less precision.
+function _meterRowsProveKwh(b, kwh) {
+  if (!b || !(kwh > 0)) return false;
+  if (Array.isArray(b._digitCorrections) && b._digitCorrections.length) return false;
+  const rowProves = (e, s, d, m, k) =>
+    e > 0 && s > 0 && d > 0 && m > 0 && k > 0 && Math.abs(e - s - d) <= 0.00051 && Math.abs(d * m - k) <= 0.00051 * Math.max(m, 1);
+  if (_isMultiMeterBill(b)) {
+    let sum = 0;
+    for (let i = 1; i <= b._meterInfo.rows; i++) {
+      const n = (f) => parseBillNumberOrZero(b['Meter' + i + '_' + f]);
+      if (!rowProves(n('EndRead'), n('StartRead'), n('ReadDiff'), n('Multiplier'), n('kWh'))) return false;
+      sum += n('kWh');
+    }
+    return Math.abs(sum - kwh) <= 0.00051 * b._meterInfo.rows;
+  }
+  const n = (f) => parseBillNumberOrZero(b[f]);
+  return rowProves(n('EndRead'), n('StartRead'), n('ReadDifference'), n('MeterMultiplier'), n('kWhConsumed')) && Math.abs(n('kWhConsumed') - kwh) <= 0.00051;
 }
 function _canWitnessRead(witness, target) {
   if (!_readsSelfCorroborated(witness)) return false;
@@ -239,7 +260,7 @@ function validateBillData(extracted, utilityName) {
       } else if (
         f === 'BilledKWCharge' &&
         utilityName === 'Evergy' &&
-        EVERGY_NO_DEMAND_SCHEDULES.has(
+        NO_DEMAND_SCHEDULES.has(
           String(extracted.RateSchedule || '')
             .trim()
             .toUpperCase(),
@@ -2595,20 +2616,13 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
               }
             }
           } else {
-            // No entry has real majority support (winCount < 3), so "winner" here is
-            // just whichever value the stable sort happened to pick first among ties
-            // — it is NOT trustworthy. Flag every bill that HAS a value for this
-            // field (not merely the ones that differ from the arbitrary "winner"),
-            // since a bill matching the coin-flip winner is not actually confirmed.
+            // No entry has real majority support (winCount < 3). C2 (2026-12-30): different spellings of a name or an
+            // address across a batch contradict no printed fact of any one bill (each bill alone is clean), so this is
+            // information on the bill, not a hold. The bill keeps the value it printed.
             const competing = sorted.map(([v, c]) => '"' + v + '"x' + c).join(', ');
-            const reason =
-              field +
-              ' disagrees across bills at this address with no clear majority (' +
-              competing +
-              ') — verify against source PDF.';
             for (const b of group) {
               if (b[field] !== null && b[field] !== undefined && b[field] !== '') {
-                _pushGateReason(b, reason, [field]);
+                (b._batchDisagreements = b._batchDisagreements || []).push({ field, values: competing });
               }
             }
           }
@@ -3551,6 +3565,22 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
           ) {
             kwhDecision.apply = true;
             kwhDecision.corrected = kwhDecision.buckets[0].representative;
+          }
+          // C3 (2026-12-30): a kWh Used that the printed meter rows prove is never replaced or held by a charge-line witness.
+          if (_meterRowsProveKwh(b, curKwh0)) {
+            // When the self-verified charge lines print another quantity, that is a printed fact of the bill: it stays visible
+            // as an information line (not hidden, not a hold, not applied).
+            const _w = kwhDecision.buckets[0];
+            const _clq = _w && _w.strongCount > 0 && _w.representative > 0 ? _w.representative : (kwhDecision.apply ? kwhDecision.corrected : null);
+            if (_clq > 0 && Math.abs(_clq - curKwh0) > 0.01) {
+              const _txt = 'The meter rows prove ' + curKwh0.toFixed(4) + ' kWh; the charge lines print ' + _clq.toFixed(4) + ' kWh. The rows are kept.';
+              if (b._meterInfo) {
+                b._meterInfo.kwhMeterSumDiffers = { billed: _clq.toFixed(4), meterSum: curKwh0.toFixed(4) };
+                b._meterInfo.note = (b._meterInfo.note ? b._meterInfo.note + '. ' : '') + _txt;
+              } else b._kwhChargeLinesDiffer = { rows: curKwh0.toFixed(4), chargeLines: _clq.toFixed(4), note: _txt };
+            }
+            kwhDecision.apply = false;
+            kwhDecision.hold = false;
           }
           // A missing kWh the witnesses did not fill stays open: the read-chain Step 2 computes it from the printed
           // difference x multiplier (a printed value is never replaced; a missing one is computed).
@@ -5728,6 +5758,58 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
           parseBillNumber(b.FacilitiesCharge) + parseBillNumber(b.BilledKWCharge) + parseBillNumber(b.TDCCharge);
         const totalKw = parseBillNumber(b.BilledKW) || parseBillNumber(b.ActualKW) || parseBillNumber(b.FacilitiesKW);
         b.TotalKWRate = totalKw > 0 && kwChargeSum > 0 ? kwChargeSum / totalKw : null;
+      }
+    }
+
+    // C1 (2026-12-30, item 2ec9cb32): the meter row proves itself or the bill is held. After every repair above, the printed row of an
+    // electric bill must satisfy end - start = difference and difference x multiplier = kWh Used at print precision (the one rule
+    // computePrintedReadMismatch). A row that does not is held with the printed numbers named; no read is changed. A bill of several
+    // meter rows is checked row by row.
+    {
+      for (const b of bills) {
+        // A bill recovered from a file whose primary rule is another provider (b._recoveredFromFallbackRule) is checked as its own provider.
+        if ((b._recoveredFromFallbackRule || utilityName) !== 'Evergy') continue;
+        const rows = [];
+        if (_isMultiMeterBill(b)) {
+          for (let i = 1; i <= b._meterInfo.rows; i++)
+            rows.push({ label: 'Meter ' + i + ': ', start: b['Meter' + i + '_StartRead'], end: b['Meter' + i + '_EndRead'], diff: b['Meter' + i + '_ReadDiff'], mult: b['Meter' + i + '_Multiplier'], usage: b['Meter' + i + '_kWh'], limit: null });
+        } else rows.push({ label: '', start: b.StartRead, end: b.EndRead, diff: b.ReadDifference, mult: b.MeterMultiplier, usage: b.kWhConsumed, limit: b._meterRollover ? b._meterRollover.boundary : null });
+        // C4 (2026-12-30): a bill with kWh but no meter row on its page (the usage table printed on another page): the kWh comes from the charge
+        // lines alone, with no row to prove it. It is held and says so; no read is made up.
+        // A kWh that two or more self-verified charge lines (quantity x rate = printed charge) print to within 0.1% is proved by them.
+        const _kwhNow = parseBillNumber(b.kWhConsumed);
+        const _chargeProved = _kwhNow > 0 && _gatherKwhWitnesses(b).filter((w) => w.strong && /Charge$|sum$/.test(w.source) && Math.abs(w.value - _kwhNow) / _kwhNow < 0.001).length >= 2;
+        if (!_isMultiMeterBill(b) && _kwhNow > 0 && !_chargeProved && !b.StartRead && !b.EndRead && !b.ReadDifference && !b._userCorrected_kWhConsumed)
+          _pushGateReason(b, 'No meter row (end read, start read, difference, multiplier) was read on this page, so kWh Used (' + parseBillNumber(b.kWhConsumed).toFixed(4) + ') is proved by neither a meter row nor two self-verified charge lines. The usage table may be on another page. Check the PDF.', ['kWhConsumed']);
+        // C7 (2026-12-30): KW Used has no identity of its own. It is proved by a charge line that prints the same kW (billed, TDC or
+        // facilities kW). A page whose charge lines were not read leaves the meter-row cell alone, and one misread digit (80.0000 for
+        // 90.0000) then passes as clean. Such a bill is held and names the field.
+        if (parseBillNumber(b.ActualKW) > 0 && !b._userCorrected_ActualKW && !NO_DEMAND_SCHEDULES.has(String(b.RateSchedule || '').toUpperCase()) && ![b.BilledKW, b.TDCkW, b.FacilitiesKW].some((v) => parseBillNumber(v) > 0))
+          _pushGateReason(b, 'KW Used (' + parseBillNumber(b.ActualKW).toFixed(4) + ') is read from the meter row alone: no charge line of this page prints a kW to prove it. Check the PDF.', ['ActualKW']);
+        // RKVA Used has no identity and no charge line that prints it, so a misread digit in it is not caught here (it needs a second read of the cell).
+        // The account number of this utility has 10 digits on every bill of this template; another length is a misread.
+        if (b.AccountNumber && String(b.AccountNumber).replace(/\D/g, '').length !== 10)
+          _pushGateReason(b, 'Account number ' + b.AccountNumber + ' has ' + String(b.AccountNumber).replace(/\D/g, '').length + ' digits; the account number of this utility prints 10. A digit was lost or added. Check the PDF.', ['AccountNumber']);
+        for (const r of rows) {
+          // An end read below the start read with a positive printed difference and no rollover seen is a contradiction the identity
+          // check skips (it is only for a rollover). A read repair that ends here changed a digit with no proof: the bill is held.
+          if (!r.limit && parseBillNumber(r.end) !== null && parseBillNumber(r.start) !== null && parseBillNumber(r.end) < parseBillNumber(r.start) && parseBillNumber(r.diff) > 0)
+            _pushGateReason(b, (r.label || '') + 'End read ' + r.end + ' is below start read ' + r.start + ' while the bill prints a read difference of ' + r.diff + ', and no meter rollover was read. A start read or end read may be misread.', ['StartRead', 'EndRead']);
+          for (const m of computePrintedReadMismatch(r)) {
+            // The printed Read Difference column can differ from end - start while two or more self-verified charge lines print the
+            // quantity (end - start) x multiplier: the reads are then proved by the charge lines and the odd column is the printed fact
+            // that differs. It is shown as information, not held (the bill prints it so; no read is changed).
+            if (m.field === 'readDifference' && !r.label) {
+              const _span = (parseBillNumber(r.end) - parseBillNumber(r.start)) * parseBillNumber(r.mult);
+              const _n = _span > 0 ? _gatherKwhWitnesses(b).filter((w) => w.strong && /Charge$|sum$/.test(w.source) && Math.abs(w.value - _span) <= 0.00051).length : 0;
+              if (_n >= 2) {
+                b._readDifferenceColumnDiffers = { printedDifference: String(r.diff), endMinusStart: (parseBillNumber(r.end) - parseBillNumber(r.start)).toFixed(4), note: m.message + ' The charge lines print the kWh of end minus start, so the reads are kept.' };
+                continue;
+              }
+            }
+            _pushGateReason(b, r.label + m.message, m.field === 'usage' ? ['kWhConsumed', 'ReadDifference', 'MeterMultiplier'] : ['StartRead', 'EndRead', 'ReadDifference']);
+          }
+        }
       }
     }
 
@@ -20472,6 +20554,16 @@ function renderPDFFields(parsed, warnings) {
     );
     _pushIssue(w.level === 'error' ? 'review' : 'warn', _issueKeys(hasField ? w.field : '', w.message), item);
   });
+  // Printed facts of this bill that differ from each other and do not hold it: shown, never hidden.
+  const _factNote = (field, note) => {
+    if (note) _pushIssue('warn', ['fact:' + field], _popData(_pdfShort(note, 150), note.length > 150 ? _escHtml(note) : '', _goBtn(field)));
+  };
+  if (parsed._meterInfo && parsed._meterInfo.kwhMeterSumDiffers) _factNote('kWhConsumed', parsed._meterInfo.note);
+  if (parsed._kwhChargeLinesDiffer) _factNote('kWhConsumed', parsed._kwhChargeLinesDiffer.note);
+  if (parsed._readDifferenceColumnDiffers) _factNote('ReadDifference', parsed._readDifferenceColumnDiffers.note);
+  (parsed._batchDisagreements || []).forEach((d) =>
+    _factNote(d.field, (LABELS[d.field] || d.field) + ' is not the same on all bills of this file: ' + d.values + '. This bill keeps the value it prints.'),
+  );
   const gapInfo = parsed._billing_gap;
   if (gapInfo) {
     _pushIssue(

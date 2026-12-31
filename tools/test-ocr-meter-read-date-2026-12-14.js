@@ -147,14 +147,13 @@ const ROW2_OCR = '11/05  1208  34  13,100.2500  3,000.0000  10,100.2500  1.0000 
 
   console.log('Case 3: billed kWh total differs from the meter-row sum');
   // Row 2 prints a kWh column one digit off its Difference x Multiplier (row sum 20,600.7500); the bill prints
-  // 20,600.2500 on its EER and PTS lines. The billed total is kept; the meter-row sum is recorded as a fact.
+  // 20,600.2500 on its EER and PTS lines. 2026-12-30 (item 2ec9cb32, C3): every row proves itself (end - start = difference,
+  // difference x multiplier = kWh Used) and the rows add to the total, so the meter-row sum is kept; the charge lines never replace it.
   const extra =
     'EER Chg 11-05-2030-12-09-2030 for\n20,600.2500 kWh at $0.00100 per kWh ..........            $20.60\n' +
     'PTS Chg 11-05-2030-12-09-2030 for\n20,600.2500 kWh at $0.00100 per kWh ..........            $20.60\n';
   b = await run([ROW1, ROW2_GOOD.replace('10,100.2500  2.0000', '10,190.2500  2.0000')], extra);
-  const fact = b._meterInfo && b._meterInfo.kwhMeterSumDiffers;
-  check('kWh fact lists billed and meter sum', !!fact && Math.abs(fact.billed - 20600.25) < 0.001 && Math.abs(fact.meterSum - 20600.75) < 0.001, JSON.stringify(b._meterInfo));
-  check('billed kWh is kept', Math.abs(parseFloat(b.kWhConsumed) - 20600.25) < 0.001, 'kWh=' + b.kWhConsumed);
+  check('the meter-row sum is kept and no witness repair is recorded', Math.abs(parseFloat(b.kWhConsumed) - 20600.75) < 0.001 && !b._auto_corrected_kWhConsumed && b._meterInfo.kwhMeterSumDiffers && Math.abs(b._meterInfo.kwhMeterSumDiffers.billed - 20600.25) < 0.001, 'kWh=' + b.kWhConsumed + ' ' + JSON.stringify(b._auto_corrected_kWhConsumed));
   check('no kwhRepaired fact', !(b._meterInfo && 'kwhRepaired' in b._meterInfo));
   check('the difference is not a hold', !(b._gateReasons || []).some((x) => /kwh/i.test(x)), JSON.stringify(b._gateReasons));
 
