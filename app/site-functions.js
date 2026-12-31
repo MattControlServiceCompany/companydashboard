@@ -1544,6 +1544,8 @@ function _restoreWaitDbReady() {
 }
 
 async function _restoreStart(backup, opts) {
+  // UR-D1: replacing data from a backup file is for owners only (every entry: the file picker, a dropped file, the programmatic call).
+  if (window.CH_AUTH && !window.CH_AUTH.requireOwner('Restore from a backup file')) return { sent: 0, failed: 0, localDone: 0, changed: 0, refused: true };
   var programmatic = !!(opts && opts.confirm === true);
   var ctx;
   try {
@@ -1946,6 +1948,8 @@ function _restoreDialog(ctx) {
 // safetyCopy: true|false (required), reload: false to skip the reload }.
 // Resolves to { sent, failed, localDone, changed }.
 function siteRestore(data, opts) {
+  // A refusal answers with the same shape as a restore that did nothing, so a caller that reads the result (res.changed, res.failed) never meets undefined.
+  if (window.CH_AUTH && !window.CH_AUTH.requireOwner('Restore from a backup file')) return { sent: 0, failed: 0, localDone: 0, changed: 0, refused: true };
   if (data && typeof data === 'object' && !Array.isArray(data)) {
     return _restoreStart(data, opts || {});
   }
@@ -1962,7 +1966,7 @@ function siteRestore(data, opts) {
    Single builder: every page's sidebar calls siteDataMenuToggle(this). Items call the existing handlers. */
 var SITE_DATA_MENU_ITEMS = [
   { label: 'Backup', title: 'Backup all data', fn: function () { return window.__siteUI.backupData(); } },
-  { label: 'Restore', title: 'Restore from backup', fn: function () { return window.__siteUI.restoreData(); } },
+  { label: 'Restore', title: 'Restore from backup', ownerOnly: true, fn: function () { return window.__siteUI.restoreData(); } },
   { label: 'Export PDFs', title: 'Separate, optional export of your bill PDFs, downloaded in batches (Backup does not include PDFs)', fn: function () { return window.__siteUI.exportPdfs(); } },
   { label: 'Import PDFs', title: 'Restore bill PDFs from files created by Export PDFs', fn: function () { return window.__siteUI.importPdfs(); } },
   { label: 'Compact PDF Storage', title: 'Collapse duplicate stored bill PDFs down to one copy each - frees local storage space', fn: function () { return compactPdfStorageUI(); } },
@@ -2045,6 +2049,11 @@ function siteMenuToggle(btn, items) {
     if (it.danger) b.className = 'site-menu-danger';
     b.textContent = it.label;
     b.title = it.title || '';
+    // UR-D1: an owner-only item shows, disabled, with the plain reason.
+    if (it.ownerOnly && window.CH_AUTH && !window.CH_AUTH.isOwner()) {
+      b.disabled = true;
+      b.title = 'Only an owner can do this';
+    }
     b.addEventListener('click', function () {
       siteMenuClose(false);
       it.fn();

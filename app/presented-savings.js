@@ -66,6 +66,13 @@ function _rptRefreshPresentedUI() {
   if (btn) {
     btn.style.display = ctx ? '' : 'none';
     btn.textContent = marked ? 'Remove presented mark' : 'Mark as presented to client';
+    // UR-D1: only an owner can remove a presented mark (marking stays open to each user).
+    if (marked) btn.setAttribute('data-owner-only', '1');
+    else {
+      btn.removeAttribute('data-owner-only');
+      if (/^Only an owner/.test(btn.title || '')) { btn.disabled = false; btn.removeAttribute('title'); }
+    }
+    if (window.CH_AUTH) window.CH_AUTH.applyOwnerUi();
   }
   var pbtn = document.getElementById('rptPresentedPdfBtn');
   if (pbtn) {
@@ -202,6 +209,7 @@ function rptTogglePresented() {
   if (!ctx) return;
   var presented = getPresentedRecordFor(ctx.projId, ctx.yms);
   if (presented) {
+    if (window.CH_AUTH && !window.CH_AUTH.requireOwner('Remove the presented mark')) return; // UR-D1: owners only
     var label = _ppPeriodLabel(presented.periodStart, presented.periodEnd); // the short name ("Q1 2026"), the same as in the list of the Documents tab
     // The client has these figures: the user types the period, so one wrong click never takes the lock off.
     var typed = prompt(

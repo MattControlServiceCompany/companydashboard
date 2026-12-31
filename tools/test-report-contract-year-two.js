@@ -70,7 +70,7 @@ async function run(srv) {
       check(r.total === r.rows.reduce((s, y) => s + y.savings, 0), name + ': the total is the sum of the rows');
       check(/Year 1 ?\(savings billed\)/.test(r.projectionPage) && r.projectionPage.includes(r.rows[0].usd), name + ': the page says "savings billed" for year 1 and prints ' + r.rows[0].usd);
       check(r.projectionPage.includes(r.billedAll), name + ': the chart point holds year 1 and the first quarter of year 2 (' + r.billedAll + ')');
-      check(Math.abs(r.quarterTargets[0] - r.ownerQuarterTarget) < 0.01, name + ': the quarterly target is the sum of its month targets (open owner decision CT-D1: escalation)');
+      check(Math.abs(r.quarterTargets[0] - r.ownerQuarterTarget * 1.035) < 0.01, name + ': the quarterly target is the sum of its month targets x 1.035 (decision CT-D1: contract year 2 is escalated 3.5%)');
       check(r.baselineMonths.every((ym) => ym.startsWith('2025-')) && r.baselineMonths.length === 12, name + ': the baseline of the test data is 2025');
       const wrongYear = /baseline[^.]{0,40}\b2026\b|\b2026 (?:baseline|use in the same month|weather|rates|bills)|degree days (?:of|\() ?2026/i;
       check(!wrongYear.test(r.text), name + ': 2026 is never called the baseline year ' + around(r.text, wrongYear));

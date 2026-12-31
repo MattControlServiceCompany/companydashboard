@@ -66,6 +66,9 @@
   var _signedOut = true; // true whenever nobody has a valid session
   var _refreshTimer = null;
   var _refreshInFlight = null; // Promise | null — de-dupes overlapping refresh calls
+  // Owner status (UR-D1, Matt 2026-12-30: "Owners only"). The ONLY source is the server answer (the manifest answer of kv-sync, header
+  // x-ch-is-owner, given to setOwner by app/db.js). Never read from local data. { userId, owner } of the signed-in user, or null = not known yet.
+  var _ownerAnswer = null;
 
   // THE single backend-mode reader (db.js, sync-ui.js, core.js, site-functions.js
   // all call CH_AUTH.backendMode()). Returns 'off' | 'on'.
@@ -167,6 +170,92 @@
     _cachedEmail = null;
   }
 
+  // ── Owner status (UR-D1) ────────────────────────────────────────────────────
+  // A host with no server (file, test servers, any host where sync is off) holds local data of one person only: no other user can be hurt,
+  // so that person is an owner. On a sync host a user is an owner only after the server said so for the signed-in user: until the answer is
+  // there, or offline, not an owner. While the user table has no is_owner column, the server answers "owner" for each user (netlify/lib/auth.js).
+  var OWNER_ONLY_TEXT = 'Only an owner can do this';
+  var OWNER_UNKNOWN_TEXT = 'Only an owner can do this. The server has not told this page yet whether you are an owner (the page is still loading, or you are offline).';
+  function isOwner() {
+    if (!_isNetlifyHost()) return true;
+    return !_signedOut && !!_ownerAnswer && _ownerAnswer.userId === _cachedUserId && _ownerAnswer.owner === true;
+  }
+  function ownerReason() {
+    if (isOwner()) return '';
+    return !_signedOut && _ownerAnswer && _ownerAnswer.userId === _cachedUserId ? OWNER_ONLY_TEXT : OWNER_UNKNOWN_TEXT;
+  }
+  // requireOwner(actionText): true when the user may go on. Else it tells the user, names the action and returns false. EVERY owner-only
+  // function starts with this line; a disabled button is only the first sign.
+  function requireOwner(actionText) {
+    if (isOwner()) return true;
+    var msg = (actionText ? actionText + ': ' : '') + ownerReason();
+    if (typeof window.showToast === 'function') window.showToast(msg, 'error');
+    else if (typeof window.alert === 'function') window.alert(msg);
+    return false;
+  }
+  // ownerOnlyAttrs(): attributes for a button in a template string: it is marked, and disabled with the reason while the user is not an owner.
+  function ownerOnlyAttrs() {
+    // No title here: the button keeps its own title; applyOwnerUi puts the reason on it for a user who is not an owner and gives the own title back for an owner.
+    return ' data-owner-only="1"' + (isOwner() ? '' : ' disabled data-owner-drawn="1"');
+  }
+  // Every marked control follows the owner status (a page that was drawn before the answer came, or a user who changed).
+  function applyOwnerUi() {
+    if (typeof document === 'undefined') return;
+    var owner = isOwner();
+    var list = document.querySelectorAll('[data-owner-only]');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (owner) {
+        if (el.getAttribute('data-owner-saved') === '1') {
+          el.disabled = el.getAttribute('data-owner-was-disabled') === '1';
+          if (el.getAttribute('data-owner-was-title')) el.title = el.getAttribute('data-owner-was-title');
+          else el.removeAttribute('title');
+          el.removeAttribute('data-owner-saved');
+          el.removeAttribute('data-owner-was-disabled');
+          el.removeAttribute('data-owner-was-title');
+        } else if (el.getAttribute('data-owner-drawn') === '1') {
+          el.disabled = false; // drawn disabled by ownerOnlyAttrs before the answer came; its own title was never touched
+          el.removeAttribute('data-owner-drawn');
+        }
+      } else {
+        if (el.getAttribute('data-owner-saved') !== '1' && !/^Only an owner/.test(el.title || '')) {
+          el.setAttribute('data-owner-saved', '1');
+          el.setAttribute('data-owner-was-disabled', el.disabled && el.getAttribute('data-owner-drawn') !== '1' ? '1' : '0');
+          el.removeAttribute('data-owner-drawn');
+          if (el.title) el.setAttribute('data-owner-was-title', el.title);
+        }
+        el.disabled = true;
+        el.title = ownerReason();
+      }
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', function () {
+      applyOwnerUi();
+      // A control drawn later (a page that renders on demand) follows the owner status too: one pass after a burst of changes.
+      if (typeof MutationObserver === 'undefined' || !document.body) return;
+      var pending = false;
+      new MutationObserver(function () {
+        if (pending || isOwner()) return; // an owner has nothing to disable
+        pending = true;
+        setTimeout(function () {
+          pending = false;
+          applyOwnerUi();
+        }, 50);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+  }
+  if (typeof window !== 'undefined') window.addEventListener('chAuthStateChanged', applyOwnerUi);
+  // setOwner(flag): the server answer for the signed-in user. app/db.js calls it with every manifest answer.
+  function setOwner(flag) {
+    var changed = !_ownerAnswer || _ownerAnswer.userId !== _cachedUserId || _ownerAnswer.owner !== !!flag;
+    _ownerAnswer = { userId: _cachedUserId, owner: !!flag };
+    if (changed) {
+      applyOwnerUi();
+      window.dispatchEvent(new CustomEvent('chOwnerChanged', { detail: { owner: !!flag } }));
+    }
+  }
+
   // ── Tab handoff (BroadcastChannel) ─────────────────────────────────────────
   var _bc = null;
   try {
@@ -251,6 +340,7 @@
   // the signed-out flag did not change (another tab switched accounts).
   function _applySession(session) {
     var prevId = _cachedUserId;
+    if (!session || (session.user_id || null) !== prevId) _ownerAnswer = null; // another user, or nobody: the old answer is void
     _cachedToken = session && session.access_token ? session.access_token : null;
     _cachedUserId = session && session.user_id ? session.user_id : null;
     _cachedEmail = session && session.email ? session.email : null;
@@ -735,6 +825,11 @@
     RECOVERY_MIN_PASSWORD: RECOVERY_MIN_PASSWORD,
     signOut: signOut,
     withAuthRetry: withAuthRetry,
+    isOwner: isOwner,
+    requireOwner: requireOwner,
+    ownerOnlyAttrs: ownerOnlyAttrs,
+    applyOwnerUi: applyOwnerUi,
+    setOwner: setOwner,
   };
 
   // The old localStorage session is deleted, never used (2026-10-07).

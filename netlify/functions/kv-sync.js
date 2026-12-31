@@ -126,11 +126,11 @@ exports.handler = async (event) => {
     // here propagates to the catch below, which maps .statusCode (401/403)
     // to the response. No branch below this line runs for an unauthenticated
     // caller.
-    const { email: verifiedEmail } = await verifyAuth(event);
+    const { email: verifiedEmail, isOwner } = await verifyAuth(event);
 
     if (event.httpMethod === 'GET') {
       const qs = event.queryStringParameters || {};
-      if (qs.manifest !== undefined) return await handleManifest();
+      if (qs.manifest !== undefined) return await handleManifest(isOwner);
       if (qs.keys !== undefined) return await handleBatchGet(qs.keys);
       if (qs.history !== undefined) return await handleHistoryGet(qs.history, qs.record);
       if (qs.copy !== undefined) return await handleCopyGet(qs.copy, qs.version);
@@ -491,7 +491,8 @@ async function enforceHistoryRetentionUnsafe(key, row) {
   });
 }
 
-async function handleManifest() {
+// The manifest answer also tells the page whether the signed-in user is an owner (UR-D1): header x-ch-is-owner, '1' or '0'. The page never reads it from local data.
+async function handleManifest(isOwner) {
   // The database answers at most its own row limit per request (1,000 by default) and says the full count in Content-Range. Every row
   // is read: a key that is left out of this list looks deleted to the page.
   const rows = [];
@@ -511,6 +512,7 @@ async function handleManifest() {
   return respond(
     200,
     rows.map((r) => ({ key: r.key, version: r.version, hash: r.hash, deleted: !!r.deleted })),
+    { 'x-ch-is-owner': isOwner ? '1' : '0' },
   );
 }
 
@@ -573,14 +575,14 @@ async function safeText(res) {
 // synchronous-Function response cap. The browser's fetch decodes it
 // transparently; status codes and JSON bodies are unchanged (CAS/409 too).
 const GZIP_RESPONSE_THRESHOLD = 1024 * 1024;
-function respond(statusCode, body) {
+function respond(statusCode, body, extraHeaders) {
   const text = JSON.stringify(body);
   if (text.length < GZIP_RESPONSE_THRESHOLD) {
-    return { statusCode, headers: { 'content-type': 'application/json' }, body: text };
+    return { statusCode, headers: Object.assign({ 'content-type': 'application/json' }, extraHeaders), body: text };
   }
   return {
     statusCode,
-    headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+    headers: Object.assign({ 'content-type': 'application/json', 'content-encoding': 'gzip' }, extraHeaders),
     body: zlib.gzipSync(text).toString('base64'),
     isBase64Encoded: true,
   };

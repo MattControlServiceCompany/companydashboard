@@ -919,6 +919,7 @@ function getNormRows(m, bills, incl, weatherByYm, projId) {
     isGas = m.commodity === 'Gas',
     isPropane = m.commodity === 'Propane',
     isSewer = m.commodity === 'Sewer';
+  const rowCostBasis = getProjectCostBasis(projId);
 
   // ── Propane: use HDD-weighted normalization instead of day-prorating ──
   // Propane deliveries have start===end (DeliveryDate), so the normal
@@ -936,6 +937,7 @@ function getNormRows(m, bills, incl, weatherByYm, projId) {
         days: calDays,
         usage: nr.gallons,
         cost: nr.cost,
+        chargesCost: nr.cost,
         hddSum: 0,
         cddSum: 0,
         tmpSum: 0,
@@ -972,6 +974,9 @@ function getNormRows(m, bills, incl, weatherByYm, projId) {
         : isGas
           ? getBillGasCost(row) // the ONE gas cost accessor (computations/rates.js): visible Gas Charge
           : parseBillNumberOrZero(row.cost) || parseBillNumberOrZero(row.totalCost) || 0;
+      // The actual cost of the bill on the cost basis of the project (getBillChargesCost: gas = gas charge + customer charge). The
+      // Utility Audit reads it as chargesCost (UA-D1, Matt 2026-12-30). cost above stays the gas charge for the Normalized tab.
+      const chargesCost = isGas ? getBillChargesCost(row, 'Gas', rowCostBasis) : cost;
       // Bill-level weather — only used as fallback if no ZIP weather cache
       // A missing value stays null (never read as 0 degrees); the guards below skip it.
       const _wxNum = (v) => (v == null || v === '' || !Number.isFinite(parseFloat(v)) ? null : parseFloat(v));
@@ -989,11 +994,13 @@ function getNormRows(m, bills, incl, weatherByYm, projId) {
         const frac = daysInMonth / spannedTotal;
         const pUsage = usage * frac;
         const pCost = cost * frac;
+        const pChargesCost = chargesCost * frac;
         const pDays = daysInMonth;
 
         if (byMonth[ym]) {
           byMonth[ym].usage += pUsage;
           byMonth[ym].cost += pCost;
+          byMonth[ym].chargesCost += pChargesCost;
           byMonth[ym].days += pDays;
           // Longest single contributing bill's own total span (start-to-end, not
           // prorated into this month) — used below to tell a genuinely short/stub
@@ -1030,6 +1037,7 @@ function getNormRows(m, bills, incl, weatherByYm, projId) {
             days: pDays,
             usage: pUsage,
             cost: pCost,
+            chargesCost: pChargesCost,
             hddSum: !weatherByYm && hdd ? hdd * frac : 0,
             cddSum: !weatherByYm && cdd ? cdd * frac : 0,
             tmpSum: !weatherByYm && avgTmp ? avgTmp * frac : 0,
@@ -1121,6 +1129,7 @@ function getNormRows(m, bills, incl, weatherByYm, projId) {
         usage: r.usage,
         usagePerDay,
         cost: r.cost,
+        chargesCost: r.chargesCost,
         hdd,
         cdd,
         avgTemp,

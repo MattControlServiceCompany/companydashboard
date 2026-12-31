@@ -5611,6 +5611,7 @@ function emToolbarMenuItems(menuKey, pid) {
       label: 'Clear All Data',
       title: 'Remove every equipment row, edit, custom column and point mapping for this project. Asks you to confirm first.',
       danger: true,
+      ownerOnly: true,
       separated: true,
       fn: function () { emClearAllData(pid); },
     });
@@ -5748,7 +5749,7 @@ function emRenderToolbar(data, pid) {
     '</span>' +
     '<button id="em-edit-mode-btn" class="btn btn-ghost btn-sm em-ctl" onclick="emToggleEditMode(this)">Edit</button>' +
     '<button class="btn btn-ghost btn-sm em-ctl" onclick="emHandleSaveEdits()">Save Edits</button>' +
-    '<button id="em-delete-all-btn" class="btn btn-ghost btn-sm em-ctl" style="display:none;background:#fee2e2;border-color:#fca5a5;color:#b91c1c">Delete All</button>' +
+    '<button id="em-delete-all-btn" class="btn btn-ghost btn-sm em-ctl"' + (window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : '') + ' style="display:none;background:#fee2e2;border-color:#fca5a5;color:#b91c1c">Delete All</button>' +
     '<span class="em-line1-right">' +
     menuButton('import', 'Import') +
     menuButton('manage', 'Manage') +
@@ -14263,6 +14264,7 @@ function emDeleteRow(rowId, label) {
 }
 
 function emDeleteAllRows(pid) {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Delete all equipment data')) return; // skip-ok: UR-D1 owners only; requireOwner shows the toast
   var data = emLoadMatrix(pid);
   var rowCount = data && data.rows ? data.rows.length : 0;
   if (rowCount === 0) {
@@ -14282,6 +14284,7 @@ function emDeleteAllRows(pid) {
 }
 
 function emClearAllData(pid) {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Clear all Equipment Matrix data')) return; // skip-ok: UR-D1 owners only; requireOwner shows the toast
   var data = emLoadMatrix(pid);
   var rowCount = data && data.rows ? data.rows.length : 0;
   if (

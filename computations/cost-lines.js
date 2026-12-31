@@ -75,6 +75,17 @@ function quoteLineProblems(line, todayIso) {
   return problems;
 }
 
+// The client price of a contractor quote (CQ-D1, Matt 2026-12-30: "Add CSC markup"): the quote + overhead, then profit on (quote + overhead). The percentages are NOT here:
+// the caller passes the overhead and profit of the Cost Estimate (auditEstEffectivePct, app/audit-estimate.js; 0.1 and 0.3 as fractions). Each amount is a whole
+// dollar, rounded like the workbook of the Cost Estimate (overhead = round(cost x overhead), profit = round((cost + overhead) x profit)).
+// Returns { quote, overhead, profit, client }; a quote that is not a price above 0 gives all zero.
+function quoteClientPrice(quote, overheadFraction, profitFraction) {
+  const q = _costNum(quote);
+  const overhead = Math.round(q * _costNum(overheadFraction));
+  const profit = Math.round((q + overhead) * _costNum(profitFraction));
+  return { quote: q, overhead: overhead, profit: profit, client: q + overhead + profit };
+}
+
 function defaultCostLinesFor(templateId) {
   return (COST_LINE_TEMPLATE_DEFAULTS[templateId] || []).map(function (d) {
     return newCostLine(d.kind, d);
@@ -132,6 +143,7 @@ if (typeof module !== 'undefined' && module.exports) {
     COST_LINE_KINDS,
     newCostLine,
     quoteLineProblems,
+    quoteClientPrice,
     defaultCostLinesFor,
     costLineAmount,
     measureCostTotals,

@@ -758,7 +758,9 @@ function _pricingMeasureCostRollupHTML(projId) {
   var yrsCell = function (v) {
     return v === null ? '—' : v.toFixed(1) + ' years';
   };
-  var heads = ['Measure', 'Building', 'Third-party price', 'Internal labor', 'Parts', 'Total cost', 'Incentive / rebate', 'Net cost', 'Matrix savings per year'].concat(withIncentive ? ['Payback before incentives', 'Payback after incentives'] : ['Payback'], ['Contractor quote']);
+  // CQ-D1 review: when a measure has a contractor quote, net cost and payback start from the client cost (quote + overhead + profit, msrCostSummary): one more column says so.
+  var withClient = Math.round(t.clientGross) !== Math.round(t.gross);
+  var heads = ['Measure', 'Building', 'Third-party price', 'Internal labor', 'Parts', 'Total cost'].concat(withClient ? ['Client cost'] : []).concat(['Incentive / rebate', 'Net cost', 'Matrix savings per year'].concat(withIncentive ? ['Payback before incentives', 'Payback after incentives'] : ['Payback'], ['Contractor quote']));
   // Contractor quote column: "Complete", or the number of open items with the sentences under it. Read from projQuoteItems; no money here.
   var quoteItems = projQuoteItems(projId);
   var quoteCell = function (m) {
@@ -784,6 +786,7 @@ function _pricingMeasureCostRollupHTML(projId) {
         '<td style="' + num + '">' + money(c.labor) + '</td>' +
         '<td style="' + num + '">' + money(c.parts) + '</td>' +
         '<td style="' + num + '">' + money(c.gross) + '</td>' +
+        (withClient ? '<td style="' + num + '">' + money(c.clientGross) + '</td>' : '') +
         '<td style="' + num + '">' + money(c.incentive) + '</td>' +
         '<td style="' + num + '">' + (c.gross > 0 ? _pricingFmt(c.net) : '—') + '</td>' +
         '<td style="' + num + '">' + money(c.annual) + '</td>' +
@@ -806,6 +809,7 @@ function _pricingMeasureCostRollupHTML(projId) {
     '<td style="' + tf + '">' + money(t.labor) + '</td>' +
     '<td style="' + tf + '">' + money(t.parts) + '</td>' +
     '<td style="' + tf + '">' + money(t.gross) + '</td>' +
+    (withClient ? '<td style="' + tf + '">' + money(t.clientGross) + '</td>' : '') +
     '<td style="' + tf + '">' + money(t.incentive) + '</td>' +
     '<td style="' + tf + '">' + (t.gross > 0 ? _pricingFmt(t.net) : '—') + '</td>' +
     '<td style="' + tf + '">' + money(t.annualAll) + '</td>' +

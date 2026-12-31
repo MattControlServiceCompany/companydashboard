@@ -749,15 +749,20 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       });
     }
   });
+  // annualTarget is the target of contract year 1: the contract projection (computeContractProjection) escalates it itself, so it stays unescalated here.
   const annualTarget = _rptProjSavByMo.reduce((s, v) => s + v, 0);
   const avgSavPct = annualBaseline > 0 ? annualTarget / annualBaseline : 0;
+  // CT-D1 (Matt 2026-12-30: "Raise 3.5%"): the target of a month of contract year 2 or 3 is the year 1 target escalated once a year, with the SAME
+  // escalation value the contract projection uses (getContractTerms). Contract year 1 has the factor 1, so no report of year 1 changes.
+  const _tgtEscFactor = (ym) => Math.pow(1 + (escalation || 0) / 100, contractYearOfMonth(ym) - 1);
+  const _tgtYear = reportLastYm.slice(0, 4);
   const quarterlyTargets = [0, 1, 2, 3].map((qi) => {
     let qSav = 0;
-    for (let mo = qi * 3; mo < qi * 3 + 3; mo++) qSav += _rptProjSavByMo[mo];
+    for (let mo = qi * 3; mo < qi * 3 + 3; mo++) qSav += _rptProjSavByMo[mo] * (_tgtYear ? _tgtEscFactor(_tgtYear + '-' + String(mo + 1).padStart(2, '0')) : 1);
     return qSav;
   });
-  // The target of the months of the report, from the same month targets (the twelve months of a year add to the annual target).
-  const periodTarget = reportYMs.reduce((sum, ym) => sum + _rptProjSavByMo[parseInt(ym.slice(5, 7), 10) - 1], 0);
+  // The target of the months of the report, from the same month targets (the twelve months of a year add to the target of that contract year).
+  const periodTarget = reportYMs.reduce((sum, ym) => sum + _rptProjSavByMo[parseInt(ym.slice(5, 7), 10) - 1] * _tgtEscFactor(ym), 0);
 
   // --- Chart images ---
   const chartImages = {};
@@ -5778,7 +5783,13 @@ function rptPageCover(n, d) {
         'Contract is ' +
         contractYrLabel +
         ' with a cumulative annual target of <strong>' +
-        _fmtUSD(d.contract.annualTarget, '$0') +
+        // CT-D1: the target of THIS contract year (the four quarterly targets, escalated from the same month targets). Contract year 1 and a presented report print the amount they always had.
+        _fmtUSD(
+          !d.printed && d.contract.currentYear > 1
+            ? (d.contract.quarterlyTargets || []).reduce(function (s, v) { return s + (v || 0); }, 0)
+            : d.contract.annualTarget,
+          '$0',
+        ) +
         '</strong>.',
     });
   }
@@ -10054,8 +10065,13 @@ function rptPageBuildingSummary(n, d, b, opts) {
   const hasGas = b.commodities && b.commodities.includes('Gas') && b.gas && b.gas.thermsBl > 0;
   const hasPropane = b.commodities && b.commodities.includes('Propane') && b.propane && b.propane.galBl > 0;
 
-  // -- Target % from per-building savings projection config ----------
-  const targetPct = b.targetPct || 10;
+  // -- Goal % (GP-D1, Matt 2026-12-30 / Claude): the share of the contract target that the report gives the building, the SAME number the status
+  // and the Projected Cost of the report use (_rptBuildingTarget over the baseline cost). A project with no target has no goal: no Goal % column.
+  // A presented report keeps the percent it printed (the percent of the Savings Projection pane of the building).
+  const _goalTarget = d.printed ? 0 : _rptBuildingTarget(d, b);
+  const _noGoal = !d.printed && !(_goalTarget > 0 && b.blCost > 0);
+  const targetPct = d.printed ? b.targetPct || 10 : _noGoal ? 0 : (_goalTarget / b.blCost) * 100;
+  const goalCell = _noGoal ? '' : '<td class="rpt-n" contenteditable="true">' + $p(targetPct) + '</td>';
   const savingsPct = b.savingsPct || 0;
 
   // -- Month label helpers -------------------------
@@ -10504,9 +10520,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
       throughCell +
       periodEndLabel +
       '</td>' +
-      '<td class="rpt-n" contenteditable="true">' +
-      $p(targetPct) +
-      '</td>' +
+      goalCell +
       '<td class="rpt-n" contenteditable="true" style="color:' +
       _pctColor(elSavPct, 1) +
       ';font-weight:600">' +
@@ -10528,9 +10542,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
       throughCell +
       periodEndLabel +
       '</td>' +
-      '<td class="rpt-n" contenteditable="true">' +
-      $p(targetPct) +
-      '</td>' +
+      goalCell +
       '<td class="rpt-n" contenteditable="true" style="color:' +
       _pctColor(elDemSavPct, 1) +
       ';font-weight:600">' +
@@ -10552,9 +10564,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
       throughCell +
       periodEndLabel +
       '</td>' +
-      '<td class="rpt-n" contenteditable="true">' +
-      $p(targetPct) +
-      '</td>' +
+      goalCell +
       '<td class="rpt-n" contenteditable="true" style="color:' +
       _pctColor(gasSavPct, 1) +
       ';font-weight:600">' +
@@ -10576,9 +10586,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
       throughCell +
       periodEndLabel +
       '</td>' +
-      '<td class="rpt-n" contenteditable="true">' +
-      $p(targetPct) +
-      '</td>' +
+      goalCell +
       '<td class="rpt-n" contenteditable="true" style="color:' +
       _pctColor(propSavPct, 1) +
       ';font-weight:600">' +
@@ -10593,7 +10601,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
   }
   if (!tableRows) {
     tableRows =
-      '<tr><td colspan="5" style="color:var(--rpt-page-text);font-style:italic">No commodity data for this building</td></tr>';
+      '<tr><td colspan="' + (_noGoal ? 4 : 5) + '" style="color:var(--rpt-page-text);font-style:italic">No commodity data for this building</td></tr>';
   }
 
   rightHTML +=
@@ -10601,7 +10609,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     '<thead><tr>' +
     '<th>Commodity Type</th>' +
     '<th class="rpt-n">Through</th>' +
-    '<th class="rpt-n">Goal %</th>' +
+    (_noGoal ? '' : '<th class="rpt-n">Goal %</th>') +
     '<th class="rpt-n">Achieved %</th>' +
     '<th class="rpt-n">Achieved $</th>' +
     '</tr></thead>' +
@@ -12283,6 +12291,8 @@ function _apbWeatherHddCddChartSVG(rows) {
 }
 
 function rptPageAppendixBaseline(n, d, appLetter, appMap) {
+  // RB-D1: an annual or custom report with no presented record (_rptUnpresentedPeriod) has no Actual, no Saved and no Total row here; a quarterly or presented report keeps its columns.
+  var _rbKeepActual = !_rptUnpresentedPeriod(d);
   appLetter = appLetter || 'B';
   appMap = appMap || {};
   var $n = function (v) {
@@ -12499,12 +12509,11 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
         '<th style="width:' + (_rptQFloorOn ? 250 : 180) + 'px">Calculation</th>' +
         '<th class="rpt-n">Predicted<br>Baseline ' +
         unitHdr +
-        '</th><th class="rpt-n">Actual<br>' +
-        unitHdr +
         '</th>' +
-        '<th class="rpt-n">' +
-        unitHdr +
-        '<br>Saved</th>' +
+        // RB-D1 (Matt 2026-12-30: one report shows one savings number): a report with no presented record shows only how the baseline was made, no Actual and no Saved. A presented report keeps its printed columns.
+        (_rbKeepActual
+          ? '<th class="rpt-n">Actual<br>' + unitHdr + '</th>' + '<th class="rpt-n">' + unitHdr + '<br>Saved</th>'
+          : '') +
         '</tr></thead>';
       // report-pass2 fix (2026-09-10): 'rpt-mp-dense' opts this real multi-page table into the
       // lower 12px _rptApplyMinFontFloor ceiling instead of the site-wide 13.34px floor — see
@@ -12592,8 +12601,7 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
             _wxCells +
             '<td style="color:var(--rpt-page-text)">—</td>' +
             '<td class="rpt-n">—</td>' +
-            '<td class="rpt-n">' + _noWxActual + '</td>' +
-            '<td class="rpt-n">—</td>' +
+            (_rbKeepActual ? '<td class="rpt-n">' + _noWxActual + '</td>' + '<td class="rpt-n">—</td>' : '') +
             '</tr>';
         } else if (entry.isBaseline) {
           // Baseline reference row — show predicted only, mark Actual/Saved as BL reference
@@ -12620,8 +12628,7 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
             '<td class="rpt-n" style="color:var(--rpt-page-text)">' +
             $n(predicted) +
             '</td>' +
-            '<td class="rpt-n" style="color:var(--rpt-page-text)">—</td>' +
-            '<td class="rpt-n" style="color:var(--rpt-page-text)">—</td>' +
+            (_rbKeepActual ? '<td class="rpt-n" style="color:var(--rpt-page-text)">—</td>' + '<td class="rpt-n" style="color:var(--rpt-page-text)">—</td>' : '') +
             '</tr>';
         } else {
           var actual = (entry.moData && entry.moData.cur) || 0;
@@ -12650,14 +12657,10 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
             '<td class="rpt-n" style="font-weight:600">' +
             $n(predicted) +
             '</td>' +
-            '<td class="rpt-n">' +
-            $n(actual) +
-            '</td>' +
-            '<td class="rpt-n" style="color:' +
-            savingsSignColor(saved, 0, 'var(--rpt-green-dark)', 'var(--rpt-red)', 'var(--rpt-page-text)') +
-            ';font-weight:600">' +
-            $n(saved) +
-            '</td>' +
+            (_rbKeepActual
+              ? '<td class="rpt-n">' + $n(actual) + '</td>' +
+                '<td class="rpt-n" style="color:' + savingsSignColor(saved, 0, 'var(--rpt-green-dark)', 'var(--rpt-red)', 'var(--rpt-page-text)') + ';font-weight:600">' + $n(saved) + '</td>'
+              : '') +
             '</tr>';
         }
         meterTokens.push({
@@ -12683,7 +12686,8 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
         $n(totSav) +
         '</td>' +
         '</tr>';
-      meterTokens.push({ type: 'row', groupKey: groupKey, estH: 45, html: totalsRowHTML });
+      // The Total row is predicted - actual = saved: a report with no presented record has no Actual and no Saved, so no Total row.
+      if (_rbKeepActual) meterTokens.push({ type: 'row', groupKey: groupKey, estH: 45, html: totalsRowHTML });
     });
 
     // Render baseline-only meters (have blMonths but no regression coefficients)
@@ -17156,6 +17160,8 @@ var ASHRAE36_SECTIONS = {
     // NOT deleted (hard constraint: don't destroy existing capability) but flipped to opt-in
     // (default OFF) now that it's no longer part of the default proposal shape.
     { key: 'proposalScope', label: 'Detailed Scope of Work (legacy)', group: 'Proposal', defaultOn: false },
+    // CQ-D1 (Matt 2026-12-30): the contractor quotes of the project at the client price (quote + overhead + profit), apart from the options. The box shows only when the project has a quote.
+    { key: 'contractorWork', label: 'Contractor Work', group: 'Proposal', defaultOn: true },
     // The scope list only (Matt 2026-12-15): Full Scope, all items, no money. Overrides the other Proposal boxes (generateASHRAE36ProposalHTML).
     { key: 'proposalItemizedOnly', label: 'Itemized list only (Full Scope, no prices)', group: 'Proposal', defaultOn: false },
     { key: 'proposalScopeOnly', label: 'Scope of work list only (Full Scope, no prices)', group: 'Proposal', defaultOn: false },
@@ -32323,6 +32329,12 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   _flowTokens.forEach(function (t) { if (t) t.sectionKey = 'proposalPhaseTable'; });
   [_savingsParts.measure, _savingsParts.library].forEach(function (t) { if (t) t.sectionKey = 'costEstimate'; });
   _flow = _flow.concat([_flowTokens[0], _flowTokens[1], _flowTokens[2], _flowTokens[3], _scopeOf('hardware'), _scopeOf('points')].filter(Boolean));
+  // CQ-D1: the Contractor Work block, after the tables of the options and in no option total. Only when the project has a contractor quote with a price; none = no token, no change.
+  var _contractorToken = s.contractorWork !== false && !data._a36ScopeOnly && typeof rptContractorWorkToken === 'function' ? rptContractorWorkToken(data) : null;
+  if (_contractorToken) {
+    _contractorToken.sectionKey = 'contractorWork';
+    _flow.push(_contractorToken);
+  }
   var _flowPages = _flow.length ? _rptA36PagesFromTokens(pageNum, data, _flow, [], 'Scope of Work', _leadHtml) : [];
   _flowPages.forEach(function (pg, i) {
     pages.push(_tagA36Section(pg, _flowPages.sectionKeys[i] || 'proposalPhaseTable'));
@@ -32433,7 +32445,9 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
     '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:6px">Sections to Include</div>';
 
   var lastGroup = null;
+  var _hasQuote = type === 'proposal' && typeof projQuoteItems === 'function' && projQuoteItems(projId).length > 0;
   sections.forEach(function (sec) {
+    if (sec.key === 'contractorWork' && !_hasQuote) return; // a project with no contractor quote has no such box: the dialog is as it was
     if (sec.group !== lastGroup) {
       if (lastGroup !== null) bodyHTML += '</div>';
       bodyHTML +=
@@ -32451,6 +32465,8 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
       (sec.defaultOn !== false ? 'checked' : '') +
       ' class="a36SecCheck" data-key="' +
       sec.key +
+      // The contractor-quote part of the Price check follows these boxes (a36PriceCheckItems): the check is read again when one changes.
+      (/^(contractorWork|proposalScopeOnly|proposalItemizedOnly)$/.test(sec.key) ? '" onchange="a36PriceCheckFill(document.getElementById(\'ashrae36ReportModal\')._a36ProjId)' : '') +
       '" style="accent-color:var(--em);width:14px;height:14px">' +
       '<span style="font-size:12px;color:var(--text)">' +
       sec.label +
@@ -33145,9 +33161,26 @@ function _a36RuleOfThumbHtml(data) {
 }
 // The price check of the Service Proposal dialog (Matt 2026-12-18): the items with no price (_pricingUnpricedItems, the one list) are shown here and Generate Preview stays off
 // until none is left. The proposal never prints a missing price. Returns the items.
-function a36PriceCheckItems(projId) {
-  if (typeof _pricingUnpricedItems !== 'function') return [];
-  return _pricingUnpricedItems(projId);
+// a36ContractorBlockOn(sections): true when the proposal with these boxes prints the Contractor Work block (generateASHRAE36ProposalHTML: the box is on and the proposal is not a scope-only or list-only one).
+// With no argument the boxes of the open dialog are read; a dialog without the box (a project with no quote) has no block.
+function a36ContractorBlockOn(sections) {
+  if (!sections) {
+    sections = {};
+    var modal = document.getElementById('ashrae36ReportModal');
+    if (modal) modal.querySelectorAll('.a36SecCheck').forEach(function (cb) { sections[cb.dataset.key] = cb.checked; });
+    if (!('contractorWork' in sections)) return false;
+  }
+  return sections.contractorWork !== false && sections.proposalScopeOnly !== true && sections.proposalItemizedOnly !== true;
+}
+function a36PriceCheckItems(projId, sections) {
+  var items = typeof _pricingUnpricedItems === 'function' ? _pricingUnpricedItems(projId) : [];
+  // CQ-D1: a contractor quote with a problem (no price, expired, ...) is an item of the same check, but only when the output has the Contractor Work block (the box is on). The block never prints a missing price.
+  if (typeof projContractorWork === 'function' && a36ContractorBlockOn(sections)) {
+    projContractorWork(projId).problems.forEach(function (q) {
+      items = items.concat([{ id: 'quote-' + q.lineId, item: 'Contractor quote of ' + q.measureName + ': ' + q.problems.join(', '), building: q.bldgName, unit: '', options: ['Contractor Work'], isQuote: true }]);
+    });
+  }
+  return items;
 }
 // The place of a Price check item: the "Building / Area" words of its units. The unit names of the item (its text, separated by ", ") are looked up in the Equipment Matrix rows of the same building.
 // A name that two rows of the building share is left out (no guess); an item whose units are not found has no place. Returns '' or the distinct places, at most 3 then "and N more".
@@ -33175,6 +33208,13 @@ function a36PriceCheckJump(projId, itemId, optionLabel) {
 }
 window.a36PriceCheckJump = a36PriceCheckJump;
 
+// The sentence over the list of the Price check. Items with no price keep their words; a contractor quote with a problem (CQ-D1) has its own sentence.
+function _a36PriceCheckSummaryText(items) {
+  var quotes = items.filter(function (it) { return it.isQuote; }).length;
+  var priced = items.length - quotes;
+  return (priced ? priced + (priced === 1 ? ' item has' : ' items have') + ' no price. Price each in the Cost Estimate, or turn it off.' : '') +
+    (quotes ? (priced ? ' ' : '') + quotes + (quotes === 1 ? ' contractor quote has' : ' contractor quotes have') + ' a problem. Fix each on the Energy Savings page: open the measure, then Financials.' : '');
+}
 function a36PriceCheckFill(projId) {
   var box = document.getElementById('a36PriceCheckBox');
   var btn = document.getElementById('a36GenerateBtn');
@@ -33200,7 +33240,7 @@ function a36PriceCheckFill(projId) {
   };
   box.style.borderColor = items.length ? 'var(--warn)' : 'var(--s3)';
   box.innerHTML = items.length
-    ? '<b>Fix before you generate</b><div id="a36PriceCheckSummary" style="margin:3px 0">' + items.length + (items.length === 1 ? ' item has' : ' items have') + ' no price. Price each in the Cost Estimate, or turn it off.</div><ul id="a36PriceCheckList" style="margin:4px 0 0 18px;padding:0">' +
+    ? '<b>Fix before you generate</b><div id="a36PriceCheckSummary" style="margin:3px 0">' + _a36PriceCheckSummaryText(items) + '</div><ul id="a36PriceCheckList" style="margin:4px 0 0 18px;padding:0">' +
       items.map(li).join('') + '</ul>'
     : '<b>Price check</b><div id="a36PriceCheckSummary">Every item has a price.</div>';
   if (btn) btn.disabled = items.length > 0;

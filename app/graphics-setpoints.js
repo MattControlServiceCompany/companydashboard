@@ -2782,7 +2782,7 @@ function renderSetpointsTab(projId) {
                 ${
                   !isAvg && !isViewingSnapshot
                     ? `<button class="btn btn-ghost btn-sm" id="sp-pull-em-btn-${projId}" title="Rebuild the zone rows of this building from the Equipment Matrix. Asks you to confirm before it replaces saved rows." onclick="spOpenPullFromEMDialog('${projId}','${activeBldgId}')">Pull from Equipment Matrix</button>
-                <button class="btn btn-ghost btn-sm" id="sp-delete-all-btn-${projId}" title="Delete every zone row of the building you are viewing (not the other buildings). It shows the row count and asks you to confirm first." onclick="spDeleteAllZones('${projId}','${activeBldgId}')" style="color:var(--red);border-color:rgba(244,63,94,.3)">Delete All</button>
+                <button class="btn btn-ghost btn-sm" id="sp-delete-all-btn-${projId}"${window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : ''} title="Delete every zone row of the building you are viewing (not the other buildings). It shows the row count and asks you to confirm first." onclick="spDeleteAllZones('${projId}','${activeBldgId}')" style="color:var(--red);border-color:rgba(244,63,94,.3)">Delete All</button>
                 <button class="btn btn-ghost btn-sm" title="Add one empty zone row to this building." onclick="spAddZoneRow('${projId}','${activeBldgId}')">+ Add Zone</button>
                 <button class="btn btn-em btn-sm" title="Save the zone rows you see now as the current set points of this building." onclick="spSave('${projId}','${activeBldgId}')">💾 Save</button>
                 <div style="position:relative;display:inline-block">
@@ -3274,6 +3274,7 @@ function spSave(projId, bldgId) {
    building's CURRENT (editable) version. Never touches saved snapshots
    (setpointSnapshots are a separate read-only copy — see spSaveSnapshot). */
 function spDeleteAllZones(projId, bldgId) {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Delete all zones')) return; // UR-D1: owners only
   const p = projects.find((x) => String(x.id) === String(projId));
   if (!p) return;
   const rec = (p.setpoints || []).find((r) => r.buildingId === bldgId);

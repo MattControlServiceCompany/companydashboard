@@ -1379,7 +1379,7 @@ function renderProjTable() {
             <td style="text-align:center;font-size:12px;color:${pt > 0 ? 'var(--warn)' : 'var(--text2)'}">${pt}</td>
             <td><div style="display:flex;gap:5px">
               <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();editProj(${p.id})">Edit</button>
-              <button class="btn-del" onclick="event.stopPropagation();deleteProj(${p.id})">✕</button>
+              <button class="btn-del"${window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : ''} onclick="event.stopPropagation();deleteProj(${p.id})">✕</button>
             </div></td>
           </tr>`;
     })
@@ -1481,7 +1481,7 @@ function renderDetail(p) {
               </div>
               <div style="display:flex;gap:8px;flex-shrink:0;align-items:flex-start;margin-top:4px">
                 <button class="btn btn-ghost btn-sm" onclick="editProj(${p.id})">✏️ Edit</button>
-                <button class="btn-del" onclick="deleteProj(${p.id})">🗑 Delete</button>
+                <button class="btn-del"${window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : ''} onclick="deleteProj(${p.id})">🗑 Delete</button>
               </div>
             </div>
             <div class="pd-prog-row">
@@ -1754,7 +1754,7 @@ function renderDetail(p) {
                     <span class="card-title">🗓️ Manual calendar events<span style="display:block;font-size:11px;font-weight:400;color:var(--text2)">Only for events that are not in the feed</span></span>
                     <div style="display:flex;gap:8px">
                       <button class="btn btn-ghost btn-sm" onclick="distCalAddRow(${p.id})">+ Add Event</button>
-                      <button id="distcal-delall-${p.id}" class="btn btn-ghost btn-sm" style="color:var(--red);border-color:rgba(244,63,94,.35)${(p.districtCalendar || []).length ? '' : ';display:none'}" onclick="distCalDeleteAll(${p.id})">🗑 Delete All</button>
+                      <button id="distcal-delall-${p.id}" class="btn btn-ghost btn-sm"${window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : ''} style="color:var(--red);border-color:rgba(244,63,94,.35)${(p.districtCalendar || []).length ? '' : ';display:none'}" onclick="distCalDeleteAll(${p.id})">🗑 Delete All</button>
                       <button class="btn btn-em btn-sm" onclick="distCalShowImport(${p.id})">📥 Import Calendar</button>
                     </div>
                   </div>
@@ -1834,7 +1834,7 @@ function renderDetail(p) {
                   <div style="display:flex;flex-direction:column;gap:12px">
                     <label style="display:flex;flex-direction:column;gap:4px">
                       <span style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Contract Type</span>
-                      <select class="fi" id="ps-contractType-${p.id}" onchange="updateProjPerfSetting(${p.id},'contractType',this.value||undefined);renderDetail(projects.find((x)=>x.id===${p.id}))" style="width:100%;font-family:var(--mono)">
+                      <select class="fi" id="ps-contractType-${p.id}"${window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : ''} onchange="updateProjPerfSetting(${p.id},'contractType',this.value||undefined);renderDetail(projects.find((x)=>x.id===${p.id}))" style="width:100%;font-family:var(--mono)">
                         ${[
                           ['', 'Not set'],
                           ['sharedSavings', 'Shared savings (CSC share)'],
@@ -1850,19 +1850,19 @@ function renderDetail(p) {
                     </label>
                     <label style="display:flex;flex-direction:column;gap:4px">
                       <span title="CSC share: the percent of the verified energy savings that CSC bills the client under a shared-savings contract. The client keeps the rest. Reports use it to split the billed savings into the CSC amount and the client amount. Enter 0 to 100. The field is on only when the contract type is Shared savings." style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;cursor:help">CSC Share of Savings % (Shared savings only)</span>
-                      <input class="fi" type="number" min="0" max="100" step="0.1" title="CSC share of the verified savings, in percent (0 to 100). Saves when you leave the field." value="${p.cscCompensation || 0}"${getProjectContract(p).type === 'sharedSavings' ? '' : ' disabled'} onchange="updateProjPerfSetting(${p.id},'cscCompensation',parseFloat(this.value)||0)" style="width:120px;font-family:var(--mono)">
+                      <input class="fi" type="number" min="0" max="100" step="0.1" title="CSC share of the verified savings, in percent (0 to 100). Saves when you leave the field." data-owner-only="1" value="${p.cscCompensation || 0}"${getProjectContract(p).type === 'sharedSavings' ? '' : ' disabled'} onchange="updateProjPerfSetting(${p.id},'cscCompensation',parseFloat(this.value)||0)" style="width:120px;font-family:var(--mono)">
                       ${getProjectContract(p).needsPct ? '<span style="font-size:11px;color:var(--text2)">Enter the CSC share. Reports and agreements stay blocked until you do.</span>' : ''}
                     </label>
                     <label style="display:flex;flex-direction:column;gap:4px">
                       <span style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Contract Years</span>
-                      <select class="fi" onchange="updateProjPerfSetting(${p.id},'contractYears',parseInt(this.value)||undefined)" style="width:120px;font-family:var(--mono)">
+                      <select class="fi"${window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : ''} onchange="updateProjPerfSetting(${p.id},'contractYears',parseInt(this.value)||undefined)" style="width:120px;font-family:var(--mono)">
                         ${getContractTerms(p).missing.includes('contract years') ? '<option value="" selected>Not set</option>' : ''}
                         ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((y) => `<option value="${y}"${!getContractTerms(p).missing.includes('contract years') && getContractTerms(p).years === y ? ' selected' : ''}>${y} Year${y > 1 ? 's' : ''}</option>`).join('')}
                       </select>
                     </label>
                     <label style="display:flex;flex-direction:column;gap:4px">
                       <span style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Utility Escalation % per Year</span>
-                      <input class="fi" type="number" min="0" max="20" step="0.1" value="${p.escalation ?? ''}" placeholder="Not set" onchange="updateProjPerfSetting(${p.id},'escalation',parseFloat(this.value)||0)" style="width:120px;font-family:var(--mono)">
+                      <input class="fi" type="number" min="0" max="20" step="0.1" data-owner-only="1" value="${p.escalation ?? ''}" placeholder="Not set" onchange="updateProjPerfSetting(${p.id},'escalation',parseFloat(this.value)||0)" style="width:120px;font-family:var(--mono)">
                     </label>
                   </div>
                 </div>
@@ -3940,6 +3940,8 @@ function toggleProjCommodityCalc(projId, commodity, checked) {
 function updateProjPerfSetting(projId, field, value) {
   const p = projects.find((x) => x.id === projId);
   if (!p) return;
+  // UR-D1: the contract fields are changed by an owner only.
+  if (['contractType', 'cscCompensation', 'contractYears', 'escalation'].includes(field) && window.CH_AUTH && !CH_AUTH.requireOwner('Change a contract field')) return;
   p[field] = value;
   sset('en_projects', projects);
   if (field === 'escalation') {
@@ -4513,7 +4515,7 @@ function renderProjSavedBills(projId) {
         ${unassignedCount > 0 ? `<button class="btn btn-ghost btn-sm" onclick="autoAssignAllSavedBills(${JSON.stringify(projId)})">Auto-Assign All (${unassignedCount})</button>` : ''}
         ${unassignedCount > 0 ? `<button class="btn btn-ghost btn-sm" onclick="openMeterAutoCreateModal(${JSON.stringify(projId)})" title="Read the roster file and propose missing meters for unassigned bills">Resolve Missing Meters from Roster</button>` : ''}
         <button class="btn btn-ghost btn-sm" onclick="sv('view-pdf');showToast('Go to PDF/OCR page to extract new bills')">+ Extract PDF Bill</button>
-        ${unassignedCount > 0 ? `<button class="btn btn-ghost btn-sm" style="color:var(--red);border-color:var(--red)" onclick="deleteAllSavedBills(${JSON.stringify(projId)})">Delete All (${unassignedCount})</button>` : ''}
+        ${unassignedCount > 0 ? `<button class="btn btn-ghost btn-sm"${window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : ''} style="color:var(--red);border-color:var(--red)" onclick="deleteAllSavedBills(${JSON.stringify(projId)})">Delete All (${unassignedCount})</button>` : ''}
         <button class="btn btn-ghost btn-sm" style="color:var(--text2);border-color:var(--border)" onclick="cleanupOrphanedBills(${JSON.stringify(projId)})" title="Find saved bills assigned to deleted projects and unassign them">Clean up orphaned</button>
       </div>
     </div>

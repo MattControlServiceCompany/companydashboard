@@ -778,6 +778,7 @@ function closeAuditLogModal() {
   document.getElementById('auditLogModal').classList.remove('open');
 }
 async function clearAuditLog() {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Clear the history')) return; // UR-D1: owners only
   if (!(await confirmAsync('Clear all history entries? This cannot be undone.'))) return;
   sset(AUDIT_LOG_KEY, []);
   openAuditLogModal();
@@ -3879,14 +3880,14 @@ function renderUDDetail(targetWrap) {
     udSelBldgId +
     '\')" title="Edit this meter: name, account, commodity, units">✏️ Edit</button>' +
     '<span style="display:flex;gap:6px;margin-left:14px;padding-left:14px;border-left:1px solid var(--border2)" title="Destructive actions: each one asks you to confirm first">' +
-    '<button class="btn btn-ghost btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteAllBills(\'' +
+    '<button class="btn btn-ghost btn-sm"' + (window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : '') + ' style="color:var(--danger);border-color:var(--danger)" onclick="deleteAllBills(\'' +
     udActiveMid +
     "','" +
     udSelProjId +
     "','" +
     udSelBldgId +
     '\')" title="Delete all bills in this meter (asks you to confirm first)">🗑 Clear Bills</button>' +
-    '<button class="btn-del" onclick="deleteMeter(\'' +
+    '<button class="btn-del"' + (((meters.find((x) => x.id === _curMid) || {}).baseline || {}).contractFrozen && window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : '') + ' onclick="deleteMeter(\'' +
     udActiveMid +
     "','" +
     udSelProjId +
@@ -7706,7 +7707,7 @@ function renderBaselineChangeNotice(items) {
     ': ' +
     _escHtml(what) +
     '. The baseline still uses the frozen values.</span>' +
-    '<button class="ud-incl-btn sel" onclick="udUpdateBaselines(\'' +
+    '<button class="ud-incl-btn sel"' + (window.CH_AUTH ? CH_AUTH.ownerOnlyAttrs() : '') + ' onclick="udUpdateBaselines(\'' +
     keys +
     '\')">Update baseline' +
     (items.length > 1 ? ' (' + items.length + ' meters)' : '') +
@@ -7716,6 +7717,7 @@ function renderBaselineChangeNotice(items) {
 
 // "Update baseline": warns, and only on Confirm saves a new version of each meter (updateContractBaseline). Cancel changes nothing.
 async function udUpdateBaselines(keys) {
+  if (window.CH_AUTH && !CH_AUTH.requireOwner('Replace a contract baseline')) return; // UR-D1: owners only (this replaces the frozen contract baseline)
   const wanted = String(keys).split(',');
   const items = _udBlChangedMeters(udSelProjId, null).filter((it) => wanted.includes(it.b.id + '|' + it.m.id));
   if (!items.length) return;
