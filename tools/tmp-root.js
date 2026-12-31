@@ -77,11 +77,23 @@ function waitBrowserExit(dir, maxMs) {
 // Delete a folder. THE ONE delete-retry rule of the repo (the gate leak guard uses this function too).
 // opts.afterBrowser: the folder is a browser profile: wait for its browser processes to exit first (waitBrowserExit).
 // Without it, a short first wait lets child processes exit. On Windows a process can still hold a file for a short time
-// (EPERM/EBUSY), so the delete is retried with backoff for about 60 s (120 x 500 ms): under a busy job pool this is longer than 10 s.
+// (EPERM/EBUSY), so the delete is tried again every 500 ms for about 60 s: under a busy job pool this is longer than 10 s.
+// The loop is here because fs.rmSync of Node 24 does not use its maxRetries for a locked file (measured 2026-12-31: it gave up after 2 ms).
+const RM_AGAIN = ['EPERM', 'EBUSY', 'ENOTEMPTY', 'EACCES', 'EMFILE', 'ENFILE'];
+const RM_MAX_MS = 60000;
 function rmTmp(p, opts) {
   if (opts && opts.afterBrowser) waitBrowserExit(p, opts.maxWaitMs);
   else sleepMs(500);
-  fs.rmSync(p, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
+  const end = Date.now() + RM_MAX_MS;
+  for (;;) {
+    try {
+      fs.rmSync(p, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (!RM_AGAIN.includes(e.code) || Date.now() >= end) throw e;
+      sleepMs(500);
+    }
+  }
 }
 
 module.exports = { tmpRoot, mkTmpDir, tmpPath, profilePath, rmTmp, waitBrowserExit, pidsHoldingFolder };
