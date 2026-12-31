@@ -28,6 +28,8 @@
 const _autoRepairRun = { scheduled: false, running: false };
 const AUTO_REPAIR_MAX_TRIES = 3;
 
+// A label for the Sync status panel (a save that starts by itself after the page has painted).
+const AUTO_REPAIR_WHY = 'a repair at page load: a stored bill repaired from its PDF';
 function scheduleAutoRepair() {
   if (_autoRepairRun.scheduled || typeof window === 'undefined') return;
   _autoRepairRun.scheduled = true;
@@ -109,7 +111,7 @@ async function _autoRepairOnePdf(pdfKey, refs, version, stats) {
   const markAll = (fn) => {
     const ts = touched();
     ts.forEach((t) => eligibleOf(t).forEach((r) => fn(r.row)));
-    new Set(ts.map((t) => t.cid)).forEach((cid) => saveUtilityData(cid));
+    new Set(ts.map((t) => t.cid)).forEach((cid) => saveUtilityData(cid, AUTO_REPAIR_WHY));
     return ts;
   };
   let ex = null;
@@ -194,7 +196,7 @@ async function _autoRepairOnePdf(pdfKey, refs, version, stats) {
     stats.declined += res.declined.length;
     stats.nochange += res.nochange.length;
   }
-  new Set(targets.map((t) => t.cid)).forEach((cid) => saveUtilityData(cid));
+  new Set(targets.map((t) => t.cid)).forEach((cid) => saveUtilityData(cid, AUTO_REPAIR_WHY));
   return targets;
 }
 

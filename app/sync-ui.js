@@ -926,12 +926,11 @@
     row.innerHTML = '';
     row.style.display = keys.length ? '' : 'none';
     if (!keys.length) return;
-    var names = keys.map(friendlyKeyName).filter(function (name, i, all) {
-      return all.indexOf(name) === i;
-    });
+    var info = window.DB.getLocalOnlyInfo ? window.DB.getLocalOnlyInfo() : keys.map(function (k) { return { key: k }; });
     var line = document.createElement('div');
-    line.textContent = 'Only in this browser, other users do not have it: ' + names.join(', ') + '.';
-    row.title = keys.slice(0, 8).join('\n') + (keys.length > 8 ? '\n...' : ''); // internal names on hover only
+    var parts = info.slice(0, 12).map(describeLocalOnly);
+    if (info.length > 12) parts.push('and ' + (info.length - 12) + ' more');
+    line.textContent = 'Only in this browser, other users do not have it: ' + parts.join('; ') + '.';
     var button = document.createElement('button');
     button.className = 'btn btn-ghost btn-sm';
     button.style.marginTop = '6px';
@@ -942,6 +941,25 @@
     });
     row.appendChild(line);
     row.appendChild(button);
+  }
+  // The name that Matt knows: the project or customer, and what the item is, then what made the save and when. No key names.
+  function ownerNameOfKey(key) {
+    var m = /_(\d{6,})$/.exec(key);
+    if (!m || !window.DB) return '';
+    var id = m[1];
+    var list = (window.DB.get('en_projects', []) || []).concat(window.DB.get('en_customers', []) || []);
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].id) === id) return list[i].name || '';
+    }
+    return '';
+  }
+  function describeLocalOnly(it) {
+    var what = friendlyKeyName(it.key).replace(/^(this|these|the) /, '');
+    var who = ownerNameOfKey(it.key);
+    var text = (who ? who + ': ' : '') + what;
+    if (it.why) text += '. Cause: ' + it.why;
+    if (it.at) text += ', ' + fmtDate(it.at);
+    return text;
   }
   window.addEventListener('localOnlyChanged', function () {
     setSyncState({ localOnly: _localOnlyKeys().length });

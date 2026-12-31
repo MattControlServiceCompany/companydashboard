@@ -2007,10 +2007,11 @@ const DB = (() => {
   function _announceLocalOnly() {
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('localOnlyChanged', { detail: { keys: getLocalOnlyKeys() } }));
   }
-  function _setLocalOnly(key, isLocalOnly) {
+  // why: what made the save; at: when. Both are kept in the mark (the sync record of the key), no new store.
+  function _setLocalOnly(key, isLocalOnly, why) {
     if (isLocalOnly && (_isPerUserKey(key) || _isEventKey(key) || key.indexOf('en_wdd_') === 0)) return;
     if (isLocalOnly === _own(_localOnly, key)) return;
-    if (isLocalOnly) _localOnly[key] = Object.assign({}, _queueOwner());
+    if (isLocalOnly) _localOnly[key] = Object.assign({}, _queueOwner(), { at: new Date().toISOString(), why: why || null });
     else delete _localOnly[key];
     _persistStamp(key);
     _announceLocalOnly();
@@ -2117,6 +2118,10 @@ const DB = (() => {
   function getLocalOnlyKeys() {
     return Object.keys(_localOnly);
   }
+  // [{ key, at, why }]: when the save was made and what made it (a text for the person; null when the page did not say).
+  function getLocalOnlyInfo() {
+    return Object.keys(_localOnly).map((key) => ({ key, at: _localOnly[key].at || null, why: _localOnly[key].why || null }));
+  }
   // The person chose "Send to all users" in the Sync status panel: each of those values goes to the server like any other save.
   function sendLocalOnly() {
     return Promise.all(
@@ -2126,10 +2131,24 @@ const DB = (() => {
 
   async function _replicateWrite(key, payload) {
     if (!_shouldReplicate(key)) return;
+    // why = what the code that saved says made the save (DB.set 4th argument; a label, no cause); read now: the save below waits.
+    let why = payload.why;
+    if (why !== undefined) {
+      payload = Object.assign({}, payload);
+      delete payload.why;
+    }
+    if (!why && _gateUserAction) why = 'the page "' + _pageLabel() + '" saved it without a click';
     if (!payload.cause) payload = Object.assign({}, payload, { cause: _currentCause() || undefined });
     if (!payload.cause && _gateUserAction) {
-      _autoLocalCount++; // no person caused this write: it stays in this browser (see the block above)
-      _setLocalOnly(key, !payload.deleted);
+      // No person caused this write: it stays in this browser (see the block above). A value that the server already
+      // holds (same canonical hash) is not a difference: it is not counted and carries no mark.
+      if (!payload.deleted && !(await _valueChanged(key, payload.value))) {
+        if (_cache[key] === payload.value) _setLocalOnly(key, false);
+        return;
+      }
+      if (!payload.deleted && _cache[key] !== payload.value) return; // a newer save of this key came meanwhile: it decides
+      _autoLocalCount++;
+      _setLocalOnly(key, !payload.deleted, why);
       return;
     }
     _setLocalOnly(key, false); // the whole value goes to the server now
@@ -2164,6 +2183,15 @@ const DB = (() => {
       return (await _sha256Hex(_canonicalJSON(stripDerivedCaches(key, value)))) !== entry.hash;
     } catch (e) {
       return true;
+    }
+  }
+  // A mark "only in this browser" whose value equals the server value (same canonical hash as the stamp of the key) is not a
+  // difference: it is dropped. A mark that stands for a real difference stays. Runs after each full pull.
+  async function _dropEqualLocalOnly() {
+    for (const key of getLocalOnlyKeys()) {
+      const value = _cache[key];
+      if (value === undefined || value === null) continue;
+      if (!(await _valueChanged(key, value)) && _cache[key] === value) _setLocalOnly(key, false);
     }
   }
   // The ONE rule for a delete of a key this browser has no stamp for (Clear All Data removes keys that may not exist
@@ -2937,6 +2965,8 @@ const DB = (() => {
       _pullRefused = false;
       // Work that waited for the full pull (the load-time heals and backfills) starts now.
       if (first && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dbFullPull'));
+      await _dropEqualLocalOnly();
+      if (stale()) return;
     }
     const onServer = new Set(manifest.map((m) => m.key));
     const uploadKeys = [];
@@ -3803,7 +3833,8 @@ const DB = (() => {
   }
 
   // `cause` (optional) names a write the code makes itself ("auto: ..."); a person's change needs none.
-  function set(key, value, cause) {
+  // `why` (optional) is only a label for the Sync status panel when the save has no cause (a repair at page load); it lets nothing through.
+  function set(key, value, cause, why) {
     // F1: removed list items are recorded BEFORE the list write (item copy kept locally).
     if (UNION_KEY_CONFIG[key]) {
       _recordDeletions(key, _lastItems[key] || _itemIds(key, _cache[key]), value, false);
@@ -3821,7 +3852,7 @@ const DB = (() => {
     // of this function's returned Promise (which callers already await for
     // IDB-durability, not backend-durability). When the mode is 'off' this is
     // a single localStorage.getItem call — effectively free.
-    _replicateWrite(key, cause ? { value, cause } : { value }).catch((e) => console.warn('[DB] replication tail error:', key, e));
+    _replicateWrite(key, Object.assign({ value }, cause ? { cause } : null, why ? { why } : null)).catch((e) => console.warn('[DB] replication tail error:', key, e));
     // --- end replication tail ---
 
     if (_usingFallback) {
@@ -4122,6 +4153,7 @@ const DB = (() => {
     userWork,
     getAutoLocalCount,
     getLocalOnlyKeys,
+    getLocalOnlyInfo,
     sendLocalOnly,
     getConflictArchive,
     getConflictArchiveOthers,

@@ -32,7 +32,25 @@
   }
   // The page's io for SchedActions.buildInput (computations/sched-actions.js, the one copy of the input rules).
   // lean = true: the Equipment Matrix rows are left out (a large copy); only the room lines of the To do card read them, the notice does not.
+  // The input of one project is built once for each state of the stored data: DB.dataVersion() counts every change of a stored value, and the day
+  // of the project is part of the key (today); `now` is set new at each call (it goes into the change history). The input carries `memo`, where computations/sched-actions.js keeps the list of actions of this build; a changed value
+  // gives a new build, so nothing is stale. Before this, one render of the card built the list 4 or 5 times (about 1.5 s on a large calendar).
+  var _inputKept = {};
   function input(pid, lean) {
+    var ver = typeof DB.dataVersion === 'function' ? DB.dataVersion() : null;
+    var ck = pid + '|' + (lean ? 'lean' : 'full');
+    var hit = _inputKept[ck];
+    var now = new Date().toISOString();
+    if (ver !== null && hit && hit.ver === ver && hit.inp.today === CalendarDiff.calendarDay(now, hit.inp.tz)) {
+      hit.inp.now = now;
+      return hit.inp;
+    }
+    var inp = buildInputNow(pid, lean);
+    inp.memo = {};
+    if (ver !== null && DB.dataVersion() === ver) _inputKept[ck] = { ver: ver, inp: inp };
+    return inp;
+  }
+  function buildInputNow(pid, lean) {
     var mx = !lean && typeof emLoadMatrix === 'function' ? emLoadMatrix(pid) : null;
     return SchedActions.buildInput(
       {

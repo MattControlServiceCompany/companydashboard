@@ -3636,7 +3636,7 @@ function _pricingShowItem(projId, itemId, optionLabel) {
   var estimate = _pricingGetEstimate(projId);
   var holdsOption = !tierKey || estimate.tier === tierKey || (estimate.tier === 'both' && (tierKey === 'compliance' || tierKey === 'recommended'));
   _pricingBldgFilter[projId] = ''; // a Building filter hides the other buildings' rows
-  if (typeof sPTab === 'function') sPTab('cost-estimate', null, 'estimate');
+  if (typeof sPTab === 'function') sPTab('cost-estimate', null, 'estimate', true);
   if (holdsOption) initCostEstimateTab(projId);
   else _pricingSetTier(projId, tierKey); // the same call as a click on the option button; it draws the tab
   var body = document.getElementById('ptab-cost-estimate-body-' + projId) || document;
@@ -12359,7 +12359,15 @@ async function pricingExportExcel(projId) {
   var _origInitCostEstimateTab = initCostEstimateTab;
   initCostEstimateTab = function (projId) {
     return _pricingWithOwnerMemo(function () {
-      return _pricingDrawCostEstimateTab(projId, _origInitCostEstimateTab);
+      var draw = function () {
+        return _pricingDrawCostEstimateTab(projId, _origInitCostEstimateTab);
+      };
+      // One compliance memo and one findings memo for the whole draw: the tier rows and the timeline read the ASHRAE 36 data and the compliance of every row
+      // many times (31 builds of the findings and 6300 compliance calls for 450 rows in one draw before). Both memos end with the draw and clear when a stored value changes.
+      var withCompliance = function () {
+        return typeof emWithComplianceMemo === 'function' ? emWithComplianceMemo(projId, draw) : draw();
+      };
+      return typeof a36WithCollectMemo === 'function' ? a36WithCollectMemo(projId, withCompliance) : withCompliance();
     });
   };
   function _pricingDrawCostEstimateTab(projId, _origInitCostEstimateTab) {

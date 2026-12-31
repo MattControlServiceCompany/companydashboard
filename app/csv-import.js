@@ -1483,7 +1483,7 @@ function _replaceEstimatesWithRealBills() {
     }
     if (touched) touchedCids.push(cid);
   }
-  if (touchedCids.length) saveUtilityData(touchedCids);
+  if (touchedCids.length) saveUtilityData(touchedCids, 'a repair at page load: an estimated bill replaced by a real bill');
   return removed;
 }
 

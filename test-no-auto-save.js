@@ -13,7 +13,7 @@ const vm = require('vm');
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8').split('\r').join('');
 const DB_SRC = read('app/db.js').replace(
   '  return {\n    warmCache,',
-  '  return {\n    __t: { _hydrate, _handleAuthIdentityChange, _queue: () => _syncQueue },\n    warmCache,',
+  '  return {\n    __t: { _hydrate, _handleAuthIdentityChange, _queue: () => _syncQueue, _sha256Hex, _canonicalJSON },\n    warmCache,',
 );
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -532,6 +532,70 @@ const seed = () => ({
     await settle();
     assert.strictEqual(srv.puts.slice(putsBefore).filter((p) => p.key === 'en_sched_actions_1').length, 0);
     assert.deepStrictEqual(Array.from(A.DB.getLocalOnlyKeys()), ['en_sched_actions_1']);
+  });
+
+  // The server rows of these tests carry the real hash of their value, as the real server does.
+  const withRealHashes = async (srv) => {
+    const X = session(srv);
+    for (const k of Object.keys(srv.rows)) srv.rows[k].hash = await X.DB.__t._sha256Hex(X.DB.__t._canonicalJSON(srv.rows[k].value));
+    return srv;
+  };
+
+  await t('A save of the page itself with the value that the server holds is no difference: not counted, no mark (the "1 not sent" text)', async () => {
+    const srv = await withRealHashes(makeServer(seed()));
+    const A = session(srv);
+    await A.start();
+    await A.DB.set('en_sched_actions_1', { actions: {} }); // the page writes the same value again, no click
+    await A.DB.set('en_cal_cfg_1', JSON.parse(JSON.stringify(seed().en_cal_cfg_1)));
+    await settle();
+    assert.strictEqual(srv.puts.length, 0);
+    assert.strictEqual(A.DB.getLocalOnlyKeys().length, 0, 'no mark for an equal value');
+    assert.strictEqual(A.DB.getAutoLocalCount(), 0);
+    // A real difference is still marked and counted.
+    await A.DB.set('en_sched_actions_1', { actions: { late: 1 } });
+    await settle();
+    assert.deepStrictEqual(Array.from(A.DB.getLocalOnlyKeys()), ['en_sched_actions_1']);
+    assert.strictEqual(A.DB.getAutoLocalCount(), 1);
+    // The page then writes the server value again: the mark goes, because the values are equal.
+    await A.DB.set('en_sched_actions_1', { actions: {} });
+    await settle();
+    assert.strictEqual(A.DB.getLocalOnlyKeys().length, 0);
+  });
+
+  await t('A mark that is already in the browser and whose value equals the server value disappears at the next full pull; a mark of a real difference stays', async () => {
+    const srv = await withRealHashes(makeServer(Object.assign(seed(), { en_bas_1: { v: 0 } })));
+    const A = session(srv);
+    await A.start();
+    await A.DB.set('en_sched_actions_1', { actions: { late: 1 } });
+    await A.DB.set('en_bas_1', { v: 'late' });
+    await settle();
+    assert.deepStrictEqual(Array.from(A.DB.getLocalOnlyKeys()).sort(), ['en_bas_1', 'en_sched_actions_1']);
+    // Same browser, next load: one stored value is the server value again (an older build wrote the mark for an equal value).
+    const local = parsed(A.store);
+    local.en_sched_actions_1 = { actions: {} };
+    const A2 = session(srv, { local });
+    await A2.start();
+    await settle();
+    assert.deepStrictEqual(Array.from(A2.DB.getLocalOnlyKeys()), ['en_bas_1'], 'only the real difference stays marked');
+    assert.strictEqual(A2.DB.get('en_bas_1').v, 'late');
+    assert.strictEqual(srv.puts.length, 0, 'the sweep sends nothing');
+  });
+
+  await t('A mark keeps when it was made and what made it (the page, or the label that the save gives as a 4th argument); it is kept over a page load and is no cause', async () => {
+    const srv = await withRealHashes(makeServer(Object.assign(seed(), { en_bas_1: { v: 0 } })));
+    const A = session(srv);
+    await A.start();
+    await A.DB.set('en_sched_actions_1', { actions: { late: 1 } });
+    await A.DB.set('en_bas_1', { v: 'late' }, undefined, 'a repair at page load: test');
+    await settle();
+    assert.strictEqual(srv.puts.length, 0, 'a label sends nothing');
+    const info = Object.fromEntries(Array.from(A.DB.getLocalOnlyInfo()).map((i) => [i.key, i]));
+    assert.ok(/saved it without a click/.test(info.en_sched_actions_1.why), info.en_sched_actions_1.why);
+    assert.strictEqual(info.en_bas_1.why, 'a repair at page load: test');
+    assert.ok(!Number.isNaN(Date.parse(info.en_bas_1.at)));
+    const A2 = session(srv, { local: parsed(A.store) });
+    await A2.start();
+    assert.strictEqual(A2.DB.getLocalOnlyInfo().find((i) => i.key === 'en_bas_1').why, 'a repair at page load: test');
   });
 
   await t('Each name in app/user-works.js is a function of the site, and the page loads that file after the file that holds it', () => {
