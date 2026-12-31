@@ -56,6 +56,7 @@ function evaluated() {
   PROGRAMS.forEach((p) => reportRows.push(...boxRows(LOC_A, p, p === 'R5 - VAV-5' ? { 'Network Point Read Error|BALM': 'Active' } : undefined)));
   return [{ building: 'Test Building', evaluated: Vav.evaluate([report(reportRows)]), holds: null }];
 }
+const IDS_EXPECTED = JSON.stringify(['Test Building||R5 - VAV-5 check:network']);
 function run() {
   const units = EC.unitsFromMatrix(rows, LABELS);
   const linked = EC.linkBoxes(units, evaluated(), LABELS);
@@ -99,6 +100,12 @@ t('the box with a network read error has a FAULT row, the others have none of th
   assert(rowsOf.length >= 1);
   assert(rowsOf.some((r) => r.level === 'fault' && /network input/i.test(r.problem)), JSON.stringify(rowsOf.map((r) => r.problem)));
   assert(rowsOf.every((r) => r.measured && r.since && r.todo), 'what, measured, since and what to do are all filled');
+});
+t('the units and problem ids are the ones of the rules (the texts changed, not the results)', () => {
+  const { result } = run();
+  const ids = result.rows.map((r) => r.unitId + ' ' + r.id).sort();
+  assert.strictEqual(JSON.stringify(ids), IDS_EXPECTED, JSON.stringify(ids));
+  assert.strictEqual(result.counts.withProblems, 1);
 });
 t('units without a trend file are counted as not tested with a reason, never dropped', () => {
   const { result } = run();

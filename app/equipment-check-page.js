@@ -83,28 +83,19 @@
       '.ec-drop button:hover{background:var(--s4);}',
       '.ec-view{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 14px 18px;}',
       '.ec-view[hidden]{display:none;}',
-      '.ec-count{font-size:14px;margin:10px 0 8px;font-weight:600;}',
       '.ec-muted{font-weight:400;font-size:13px;}',
       '.ec-filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center;font-size:13px;}',
       '.ec-sel{background:var(--s3);border:1px solid var(--border2);color:var(--text);border-radius:6px;padding:5px 8px;font-size:13px;font-family:var(--font);}',
-      '.ec-selbar{margin-left:auto;background:var(--s3);border:1px solid var(--em);border-radius:6px;padding:3px 8px;font-size:13px;display:flex;gap:6px;align-items:center;}',
       '.ec-msg{font-size:13px;margin:6px 0;}',
       '.ec-outer{border:1px solid var(--border);border-radius:6px;overflow:hidden;}',
       '.ec-tbl{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px;}',
       '.ec-tbl th{background:var(--s1);color:var(--text);text-align:left;padding:7px 8px;font-weight:600;border-bottom:1px solid var(--border2);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;}',
       '.ec-tbl td{padding:7px 8px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);vertical-align:top;overflow-wrap:break-word;}',
       '.ec-tbl th:last-child,.ec-tbl td:last-child{border-right:none;}',
-      '.ec-tbl tbody.ec-ug tr:last-child td{border-bottom:2px solid var(--border2);}',
       '.ec-tbl tbody:last-child tr:last-child td{border-bottom:none;}',
-      '.ec-tbl tbody.ec-ug{cursor:pointer;}',
-      '.ec-tbl tbody.ec-ug:hover td{background:var(--s4);}',
       '.ec-c1{width:22%;}.ec-c2{width:21%;}.ec-c3{width:27%;}.ec-c4{width:15%;}.ec-c5{width:15%;}',
       '.ec-unit b{display:block;font-size:14px;}.ec-sub{display:block;}',
       '.ec-kv{display:grid;grid-template-columns:76px 1fr;gap:2px 8px;}',
-      '.ec-pill{display:inline-block;border-radius:4px;padding:0 7px;font-size:12px;font-weight:700;white-space:nowrap;border:1px solid var(--text);color:var(--text);}',
-      '.ec-pill.fault{background:color-mix(in srgb,var(--red) 40%,var(--s1));border-color:var(--red);}',
-      '.ec-pill.lookat{background:color-mix(in srgb,var(--amber) 40%,var(--s1));border-color:var(--amber);}',
-      '.ec-pill.energy{background:color-mix(in srgb,var(--accent) 40%,var(--s1));border-color:var(--accent);}',
       '.ec-none{padding:14px 0;font-size:14px;}',
       '.ec-fold{margin-top:12px;border:1px solid var(--border);border-radius:8px;background:var(--s1);}',
       '.ec-fold>summary{cursor:pointer;padding:9px 12px;font-weight:600;font-size:14px;}',
@@ -160,7 +151,19 @@
       '.ecg-chip.on{opacity:1;border-color:var(--text);font-weight:600;}',
       '.ecg-chip:disabled{cursor:default;opacity:.4;}',
       '.ec-folderline{font-size:13px;margin:6px 0;}',
-      '#tz-loader{padding:0 14px;}',
+      '#tz-loader{padding:0;}',
+      '.ec-foot{border-top:1px solid var(--border);padding:4px 14px;min-height:26px;font-size:13px;color:var(--text);display:flex;flex-wrap:wrap;gap:2px 16px;align-items:center;max-height:45vh;overflow:auto;}',
+      '.ec-foot #tz-loader:empty{display:none;}',
+      '#ec-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}',
+      '.ec-lead{font-size:15px;margin:12px 0 10px;}',
+      '.ec-crumb{font-size:13px;margin:10px 0 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap;}',
+      '.ec-link{background:none;border:0;padding:0;color:var(--text);text-decoration:underline;cursor:pointer;font:inherit;}',
+      '.ec-tbl tbody.ec-pick tr{cursor:pointer;}',
+      '.ec-tbl tbody.ec-pick tr:hover td{background:var(--s4);}',
+      '.ec-quiet{margin:10px 0 0;font-size:13px;}.ec-quiet summary{cursor:pointer;}',
+      '.ec-tree .bt-count{background:none;border:0;min-width:0;padding:0;font-size:13px;}',
+      '.ec-tree .bt-selected .bt-count{background:none;color:var(--ink);}',
+      '.ec-tree .bt-mark{display:none;}',
     ].join('');
     document.head.appendChild(style);
   }
@@ -305,7 +308,7 @@
     var data = state.data;
     if (!data || !data.graph || state.loadingUnits) return;
     var keys = Object.keys(data.graph.remoteUnits).filter(function (key) {
-      return data.units.some(function (unit) { return data.trendKeyOf[unit.id] === key; });
+      return data.units.some(function (unit) { return data.trendKeyOf[unit.id] === key && inSelection(unit); }); // the units of the list that shows the button
     });
     if (!keys.length) return;
     state.loadingUnits = { done: 0, total: keys.length };
@@ -355,8 +358,9 @@
         '<button type="button" role="menuitem" id="ec-zip-panel" data-ec-act="zip-panel" title="The zip folder panel: Reload all zips, the zips that were not used and why">Zip folder panel</button>' +
         '<button type="button" role="menuitem" data-ec-act="excel" title="Download the problems shown">Download Excel</button>' +
         '</div></div></div>' +
-        '<div id="ec-tools" class="ec-tools"></div><div id="tz-loader"></div>' +
+        '<div id="ec-tools" class="ec-tools"></div>' +
         '<div class="ec-view" id="ec-problems" role="tabpanel"></div><div class="ec-view" id="ec-graph" role="tabpanel" hidden></div>' +
+        '<div class="ec-foot" id="ec-foot"><span id="ec-status" role="status"></span><div id="tz-loader"></div></div>' +
         '<input type="file" id="ec-file-points" accept=".csv,text/csv" multiple style="display:none" />' +
         '<input type="file" id="ec-file-zips" accept=".zip,application/zip" multiple style="display:none" />' +
         '</div></div>';
@@ -410,16 +414,6 @@
         })
       : list;
   }
-  function openIds(units) {
-    var open = {};
-    units.forEach(function (unit) {
-      if (unit.status !== 'attention') return;
-      open['p:' + unit.parts[0]] = true;
-      open['p:' + unit.parts[0] + '/' + unit.parts[1]] = true;
-    });
-    if (state.scope) open['p:' + state.scope] = true;
-    return open;
-  }
   function drawTree() {
     var host = el('ec-tree');
     if (!host) return;
@@ -430,7 +424,7 @@
     }
     if (!tree.view) {
       tree.pid = state.pid;
-      tree.view = BasTree.mount(host, { units: units, state: { open: openIds(units), selected: selectedNodeId() }, order: 'given', firstLevel: 'building', onSelect: onTreeSelect });
+      tree.view = BasTree.mount(host, { units: units, state: { open: {}, selected: selectedNodeId() }, order: 'given', firstLevel: 'building', onSelect: onTreeSelect });
     } else {
       tree.view.update(units, selectedNodeId());
     }
@@ -465,6 +459,7 @@
     }
     el('ec-bld').value = state.scope;
     if (redrawTree) drawTree();
+    if (sel.unitId && tree.view) tree.view.reveal('u:' + sel.unitId); // the tree opens only to show the unit that is selected
     drawProblems();
     drawGraph();
   }
@@ -484,35 +479,119 @@
       return '<option' + (item === current ? ' selected' : '') + '>' + esc(item) + '</option>';
     }).join('');
   }
-  function selectionPath() {
+  function inSelection(unit) {
     var sel = state.sel;
-    if (!sel.building) return '';
-    var parts = [sel.building];
-    if (sel.area) parts.push(sel.area);
-    if (sel.unitId && state.result && state.result.status[sel.unitId]) parts.push(state.result.status[sel.unitId].unit.name);
-    return parts.join(' / ');
+    return (!sel.building || unit.building === sel.building) && (!sel.area || unit.area === sel.area) && (!sel.unitId || unit.id === sel.unitId);
   }
-  function rowHtml(row, first, count, group) {
+  /** The result with only the units of the selection: the same status objects, nothing is computed again. */
+  function selectedResult() {
+    var status = {};
+    Object.keys(state.result.status).forEach(function (id) {
+      if (inSelection(state.result.status[id].unit)) status[id] = state.result.status[id];
+    });
+    return { status: status, gaps: state.result.gaps.filter(function (gap) { return inSelection(gap.unit); }) };
+  }
+  /** The sentence of a selection with no unit to check. "No problem found" is said only when a unit was tested. */
+  function nothingListedText(filtered) {
+    if (filtered) return 'No unit matches these filters.';
+    var states = {};
+    var status = selectedResult().status;
+    Object.keys(status).forEach(function (id) { states[status[id].status] = (states[status[id].status] || 0) + 1; });
+    if (states.checking) return 'Checking the units...';
+    if (!states.working) return 'Not checked yet. Open "Not tested yet" below to see what is needed.';
+    return 'No problem found on the ' + EquipmentCheck.plural(states.working, 'unit', 'units') + ' that ' + (states.working === 1 ? 'was' : 'were') + ' tested.';
+  }
+  function rowHtml(row) {
     return (
       '<tr title="' + esc(row.full) + '">' +
-      (first
-        ? '<td class="ec-unit" rowspan="' + count + '"><b>' + esc(group.unit) + '</b><span class="ec-sub">' + esc(group.type) + '</span><span class="ec-sub">' + esc(group.building + (group.area ? ' / ' + group.area : '')) + '</span></td>'
-        : '') +
-      '<td><span class="ec-pill ' + row.level + '">' + EquipmentCheck.LEVEL_TEXT[row.level] + '</span> ' + esc(row.problem) + '</td>' +
+      '<td>' + esc(row.problem) + '</td>' +
       '<td><div class="ec-kv"><span>Measured</span><span>' + esc(row.measured) + '</span><span>It should be</span><span>' + esc(row.should || '-') + '</span></div></td>' +
-      '<td>' + esc(row.since) + '</td><td>' + esc(row.todo) + '</td></tr>'
+      '<td>' + esc(row.source === 'report' ? 'One reading' : row.since) + '</td><td>' + esc(row.todo) + '</td></tr>'
     );
   }
-  function problemsTable(groups) {
-    var html = '<div class="ec-outer"><table class="ec-tbl" id="ec-table"><thead><tr><th class="ec-c1">Unit</th><th class="ec-c2">Problem</th><th class="ec-c3">Measured and what it should be</th><th class="ec-c4">Since when, how long</th><th class="ec-c5">What to do</th></tr></thead>';
+  /** The problems of one unit: the ones proven over time first, the one-reading results last (the order of the rows inside each part is kept). */
+  function overTimeFirst(rows) {
+    return rows.filter(function (row) { return row.source !== 'report'; }).concat(rows.filter(function (row) { return row.source === 'report'; }));
+  }
+  function sinceShort(row) {
+    return row.source === 'report' ? row.since.replace(/^One reading in the point list report of /, 'One reading, ') : row.since;
+  }
+  function unitDetailHtml(info) {
+    var rows = overTimeFirst(EquipmentCheck.groupRows(info.rows).reduce(function (all, group) { return all.concat(group.rows); }, []));
+    var unit = info.unit;
+    var reading = rows.filter(function (row) { return row.source === 'report'; })[0];
+    var head = '<div class="ec-gh"><h2>' + esc(unit.name) + '</h2><span>' + esc(unit.type + ' / ' + unit.building + (unit.area && unit.area !== EquipmentCheck.BUILDING_LEVEL ? ' / ' + unit.area : '')) + '</span>' +
+      '<button type="button" class="ec-btn" data-ec-act="open-graph-tab">Show the graph</button></div>';
+    if (!rows.length) {
+      return head + '<div class="ec-none">' + esc(info.status === 'not-tested' ? 'Not tested yet: ' + info.reason : info.status === 'working' ? 'No problem found by the checks that ran.' : 'The checks run now.') + '</div>';
+    }
+    return head + '<div class="ec-outer"><table class="ec-tbl" id="ec-table"><thead><tr><th class="ec-c2">Problem</th><th class="ec-c3">Measured and what it should be</th><th class="ec-c4">Since when, how long</th><th class="ec-c5">What to do</th></tr></thead><tbody>' +
+      rows.map(rowHtml).join('') + '</tbody></table></div>' +
+      (reading ? '<div class="ec-folderline">One reading: ' + esc(reading.since.replace(/^One reading in the point list report of /, 'the point list report of ')) + '.</div>' : '');
+  }
+  /** One row for each unit: its first problem in one sentence, "and N more", what to do first, since when. */
+  function unitsTable(groups) {
+    var html = '<div class="ec-outer"><table class="ec-tbl" id="ec-table"><thead><tr><th class="ec-c1">Unit</th><th class="ec-c3">What is wrong</th><th class="ec-c5">What to do first</th><th class="ec-c4">When</th></tr></thead><tbody class="ec-pick">';
     groups.forEach(function (group) {
-      html += '<tbody class="ec-ug" data-ec-unit="' + esc(group.unitId) + '">';
-      group.rows.forEach(function (row, index) {
-        html += rowHtml(row, index === 0, group.rows.length, group);
-      });
-      html += '</tbody>';
+      var rows = overTimeFirst(group.rows);
+      var first = rows[0];
+      html += '<tr data-ec-unit="' + esc(group.unitId) + '"><td class="ec-unit"><b>' + esc(group.unit) + '</b><span class="ec-sub">' + esc(group.type + (group.area && group.area !== EquipmentCheck.BUILDING_LEVEL ? ' / ' + group.area : '')) + '</span></td>' +
+        '<td>' + esc(first.problem) + (rows.length > 1 ? '<span class="ec-sub">+ ' + EquipmentCheck.plural(rows.length - 1, 'more problem', 'more problems') + '</span>' : '') + '</td><td>' + esc(first.todo) + '</td><td>' + esc(sinceShort(first)) + '</td></tr>';
     });
-    return html + '</table></div>';
+    return html + '</tbody></table></div>';
+  }
+  /** One row for each building: how many units to check and the newest data. */
+  function newestByBuilding() {
+    var out = {};
+    var data = state.data;
+    if (!data || !state.result) return out;
+    var lastOfKey = {};
+    if (data.graph) data.graph.points.forEach(function (point) {
+      var last = point.t && point.t.length ? point.t[point.t.length - 1] : 0;
+      if (last > (lastOfKey[point.unitKey] || 0)) lastOfKey[point.unitKey] = last;
+    });
+    data.units.forEach(function (unit) {
+      var at = Math.max((data.boxes[unit.id] && data.boxes[unit.id].box.latest && data.boxes[unit.id].box.latest.at) || 0, lastOfKey[data.trendKeyOf[unit.id]] || 0);
+      if (at > (out[unit.building] || 0)) out[unit.building] = at;
+    });
+    return out;
+  }
+  function dayText(ms) {
+    return ms ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '-';
+  }
+  function overviewHtml(result) {
+    var newest = newestByBuilding();
+    var withProblems = {};
+    Object.keys(result.status).forEach(function (id) {
+      var info = result.status[id];
+      if (info.status === 'problems') withProblems[info.unit.building] = (withProblems[info.unit.building] || 0) + 1;
+    });
+    var names = Object.keys(result.buildings).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); });
+    var todo = names.filter(function (name) { return withProblems[name]; }).sort(function (a, b) { return withProblems[b] - withProblems[a]; });
+    var nothing = names.filter(function (name) { return !withProblems[name] && result.buildings[name].tested > 0; });
+    var waiting = names.filter(function (name) { return !withProblems[name] && !result.buildings[name].tested; });
+    var total = todo.reduce(function (sum, name) { return sum + withProblems[name]; }, 0);
+    var link = function (name) { return '<li><button type="button" class="ec-link" data-ec-building="' + esc(name) + '">' + esc(name) + '</button></li>'; };
+    var quiet = function (list, text) {
+      return list.length ? '<details class="ec-quiet"><summary>' + EquipmentCheck.plural(list.length, 'building', 'buildings') + ': ' + text + '</summary><ul class="ec-lines">' + list.map(link).join('') + '</ul></details>' : '';
+    };
+    return '<p class="ec-lead" id="ec-count">' + (total ? EquipmentCheck.plural(total, 'unit needs', 'units need') + ' a look, in ' + EquipmentCheck.plural(todo.length, 'building', 'buildings') + '. Click a building to see its units and what to do first.' : (state.progress ? 'Checking the units...' : 'No unit needs a look so far.')) + '</p>' +
+      (todo.length
+        ? '<div class="ec-outer"><table class="ec-tbl" id="ec-table"><thead><tr><th>Building</th><th>Units to check</th><th>Newest data</th></tr></thead><tbody class="ec-pick">' +
+          todo.map(function (name) { return '<tr data-ec-building="' + esc(name) + '"><td><b>' + esc(name) + '</b></td><td>' + withProblems[name] + '</td><td>' + esc(dayText(newest[name])) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+        : '') +
+      quiet(nothing, 'nothing found') + quiet(waiting, 'not checked yet');
+  }
+  function crumbHtml() {
+    var sel = state.sel;
+    if (!sel.building) return '<div class="ec-crumb" id="ec-crumb"><b>All buildings</b></div>';
+    var parts = ['<button type="button" class="ec-link" data-ec-act="clear">All buildings</button>'];
+    var area = sel.area && sel.area !== EquipmentCheck.BUILDING_LEVEL ? sel.area : '';
+    if (sel.unitId || area) parts.push('<button type="button" class="ec-link" data-ec-building="' + esc(sel.building) + '">' + esc(sel.building) + '</button>');
+    else parts.push('<b>' + esc(sel.building) + '</b>');
+    if (area) parts.push(sel.unitId ? '<button type="button" class="ec-link" data-ec-act="back-area">' + esc(area) + '</button>' : '<b>' + esc(area) + '</b>');
+    if (sel.unitId && state.result && state.result.status[sel.unitId]) parts.push('<b>' + esc(state.result.status[sel.unitId].unit.name) + '</b>');
+    return '<div class="ec-crumb" id="ec-crumb">' + parts.join(' &rsaquo; ') + '</div>';
   }
   function drawProblems() {
     var host = el('ec-problems');
@@ -522,30 +601,30 @@
       host.innerHTML = '<div class="ec-empty">' + (state.pid ? 'The Equipment Matrix of this project is still loading.' : 'No project has an Equipment Matrix yet. Import the equipment of a project first.') + '</div>';
       return;
     }
-    var rows = EquipmentCheck.filterRows(result.rows, state.sel, filtersNow());
-    var groups = EquipmentCheck.groupRows(rows);
-    var choices = EquipmentCheck.filterChoices(result.rows);
-    if (state.type !== 'All' && choices.types.indexOf(state.type) < 0) state.type = 'All';
-    if (state.kind !== 'All' && choices.kinds.indexOf(state.kind) < 0) state.kind = 'All';
-    var airNames = EquipmentCheck.airChoices(result.rows, airOf);
-    if (state.air !== 'All' && state.air !== EquipmentCheck.AIR_NOT_KNOWN && airNames.indexOf(state.air) < 0) state.air = 'All';
-    var airFilter = airNames.length
-      ? '<span>Air handler</span><select class="ec-sel" id="ec-air" aria-label="Air handler">' + optionsHtml(airNames, state.air).replace('<option>All</option>', '<option>All</option>') +
-        '<option value="' + EquipmentCheck.AIR_NOT_KNOWN + '"' + (state.air === EquipmentCheck.AIR_NOT_KNOWN ? ' selected' : '') + '>Not known</option></select>'
-      : '';
-    var checked = EquipmentCheck.buildingsChecked(result);
-    var path = selectionPath();
-    var progress = state.progress ? ' <span id="ec-progress">Checking ' + state.progress.done + ' of ' + state.progress.total + ' units...</span>' : '';
-    var html =
-      '<div class="ec-count" id="ec-count">' + EquipmentCheck.plural(rows.length, 'problem', 'problems') + ' on ' + EquipmentCheck.plural(groups.length, 'unit', 'units') +
-      ' <span class="ec-muted">&nbsp;Checked so far: ' + checked.checked + ' of ' + EquipmentCheck.plural(checked.total, 'building', 'buildings') + '.' + progress + '</span></div>' +
-      '<div class="ec-filters"><span>Equipment type</span><select class="ec-sel" id="ec-type" aria-label="Equipment type">' + optionsHtml(choices.types, state.type) + '</select>' +
-      '<span>Kind of problem</span><select class="ec-sel" id="ec-kind" aria-label="Kind of problem">' + optionsHtml(choices.kinds, state.kind) + '</select>' + airFilter +
-      (path ? '<span class="ec-selbar" id="ec-selbar">Showing: <b>' + esc(path) + '</b>' + (state.sel.unitId ? ' <button type="button" class="ec-btn sm" data-ec-act="open-graph-tab">Graph</button>' : '') + ' <button type="button" class="ec-btn sm" data-ec-act="clear">Clear</button></span>' : '') +
-      '</div>' +
-      (state.message ? '<div class="ec-msg" id="ec-msg" role="status">' + esc(state.message) + '</div>' : '') + folderStatusHtml() +
-      (groups.length ? problemsTable(groups) : '<div class="ec-none">' + (state.progress ? 'Checking...' : 'No problem found for this selection.') + '</div>') +
-      foldsHtml();
+    var body;
+    if (!state.sel.building) {
+      body = overviewHtml(result);
+    } else if (state.sel.unitId && result.status[state.sel.unitId]) {
+      body = unitDetailHtml(result.status[state.sel.unitId]);
+    } else {
+      var rows = EquipmentCheck.filterRows(result.rows, state.sel, filtersNow());
+      var groups = EquipmentCheck.groupRows(rows);
+      var inBuilding = EquipmentCheck.filterRows(result.rows, { building: state.sel.building, area: state.sel.area }, {});
+      var choices = EquipmentCheck.filterChoices(inBuilding);
+      if (state.type !== 'All' && choices.types.indexOf(state.type) < 0) state.type = 'All';
+      if (state.kind !== 'All' && choices.kinds.indexOf(state.kind) < 0) state.kind = 'All';
+      var airNames = EquipmentCheck.airChoices(inBuilding, airOf);
+      if (state.air !== 'All' && state.air !== EquipmentCheck.AIR_NOT_KNOWN && airNames.indexOf(state.air) < 0) state.air = 'All';
+      var airFilter = airNames.length
+        ? '<span>Air handler</span><select class="ec-sel" id="ec-air" aria-label="Air handler">' + optionsHtml(airNames, state.air) +
+          '<option value="' + EquipmentCheck.AIR_NOT_KNOWN + '"' + (state.air === EquipmentCheck.AIR_NOT_KNOWN ? ' selected' : '') + '>Not known</option></select>'
+        : '';
+      body = '<p class="ec-lead" id="ec-count">' + (groups.length ? EquipmentCheck.plural(groups.length, 'unit', 'units') + ' to check. Click a unit to see its problems.' : nothingListedText(inBuilding.length > 0)) + '</p>' +
+        (inBuilding.length ? '<div class="ec-filters"><span>Equipment type</span><select class="ec-sel" id="ec-type" aria-label="Equipment type">' + optionsHtml(choices.types, state.type) + '</select>' +
+        '<span>Kind of problem</span><select class="ec-sel" id="ec-kind" aria-label="Kind of problem">' + optionsHtml(choices.kinds, state.kind) + '</select>' + airFilter + '</div>' : '') +
+        (groups.length ? unitsTable(groups) : '');
+    }
+    var html = crumbHtml() + body + (state.message ? '<div class="ec-msg" id="ec-msg" role="status">' + esc(state.message) + '</div>' : '') + folderDetailsHtml() + (state.sel.unitId ? '' : foldsHtml());
     var openIdsNow = ['ec-working', 'ec-notested', 'ec-gaps'].filter(function (id) {
       var detail = el(id);
       return detail && detail.open;
@@ -560,16 +639,26 @@
       }
     });
     host.scrollTop = scroll;
+    drawStatus(result);
+  }
+  /** The one quiet line at the bottom: what was checked so far, the checks that run, the last folder line. It has a fixed height, so it moves nothing. */
+  function drawStatus(result) {
+    var box = el('ec-status');
+    if (!box) return;
+    var checked = EquipmentCheck.buildingsChecked(result);
+    var status = typeof vcFolderStatus === 'function' ? vcFolderStatus() : null;
+    var onTop = el('tz-line') && status && el('tz-line').textContent === status.line;
+    box.textContent = 'Checked so far: ' + checked.checked + ' of ' + EquipmentCheck.plural(checked.total, 'building', 'buildings') + '.' +
+      (state.progress ? ' Checking ' + state.progress.done + ' of ' + state.progress.total + ' units...' : '') +
+      (status && status.line && !onTop ? ' ' + status.line : '');
   }
 
   /** The line of the last folder check and the list of the files with the reason each was not used (the one owner: vav-check-data.js folderState). */
-  function folderStatusHtml() {
+  function folderDetailsHtml() {
     var status = typeof vcFolderStatus === 'function' ? vcFolderStatus() : null;
-    if (!status || !status.line) return '';
+    if (!status || !status.line || !status.lines.length) return '';
     var open = el('ec-folder-details') && el('ec-folder-details').open;
-    var onTop = el('tz-line') && el('tz-line').textContent === status.line; // the loader line above the tabs says the same: one line is enough
-    return (onTop ? '' : '<div class="ec-folderline" id="ec-folder-status" role="status">' + esc(status.line) + '</div>') +
-      (status.lines.length ? '<details class="ec-fold" id="ec-folder-details"' + (open ? ' open' : '') + '><summary>' + esc(status.title || 'Show each file') + ' (' + status.lines.length + ')</summary><div class="ec-in">' + listHtml(status.lines) + '</div></details>' : '');
+    return '<details class="ec-fold" id="ec-folder-details"' + (open ? ' open' : '') + '><summary>' + esc(status.title || 'Show each file') + ' (' + status.lines.length + ')</summary><div class="ec-in">' + listHtml(status.lines) + '</div></details>';
   }
   // ---- the folds: working, not tested, samples missing ------------------------------------------------------------------------------------------------------
   function whereText(unit) {
@@ -593,7 +682,8 @@
     return '<ul class="ec-lines">' + items.map(function (item) { return '<li>' + esc(item) + '</li>'; }).join('') + '</ul>';
   }
   function foldsHtml() {
-    var result = state.result;
+    var result = selectedResult();
+    var checking = Object.keys(result.status).filter(function (id) { return result.status[id].status === 'checking'; }).length;
     var working = EquipmentCheck.workingUnits(result);
     var groups = EquipmentCheck.notTestedGroups(result);
     var notTested = groups.reduce(function (sum, group) { return sum + group.count; }, 0);
@@ -622,7 +712,7 @@
       })
       .join('');
     html +=
-      '<details class="ec-fold" id="ec-notested"><summary>Not tested yet (' + EquipmentCheck.plural(notTested, 'unit', 'units') + (result.counts.checking ? ', ' + result.counts.checking + ' being checked now' : '') + ')</summary><div class="ec-in">' +
+      '<details class="ec-fold" id="ec-notested"><summary>Not tested yet (' + EquipmentCheck.plural(notTested, 'unit', 'units') + (checking ? ', ' + checking + ' being checked now' : '') + ')</summary><div class="ec-in">' +
       '<div class="ec-outer"><table class="ec-tbl"><thead><tr><th>What</th><th>How many</th><th>Why it is not tested</th><th>The file that is needed</th></tr></thead><tbody>' +
       (rowsHtml || '<tr><td colspan="4">Every unit was tested.</td></tr>') + '</tbody></table></div></div></details>';
     if (result.gaps.length) {
@@ -752,7 +842,7 @@
       var shown = Math.min(view.rows.length, 4);
       view.rows.slice(0, shown).forEach(function (row, at) {
         html += '<div><button type="button" class="ecg-problem-line' + (at === view.focus ? ' on' : '') + '" data-ec-act="focus-problem" data-ec-index="' + at + '" aria-pressed="' + (at === view.focus ? 'true' : 'false') + '" title="Show the period and the points of this problem in the graph">' +
-          '<span class="ec-pill ' + row.level + '">' + EquipmentCheck.LEVEL_TEXT[row.level] + '</span> <b>' + esc(row.problem) + '.</b> ' + esc(sentence(row.measured)) + ' ' + esc(row.since) + '</button></div>';
+          '<b>' + esc(row.problem) + '.</b> ' + esc(sentence(row.measured)) + ' ' + esc(row.since) + '</button></div>';
       });
       if (info.rows.length > shown) html += '<div>' + (info.rows.length - shown) + ' more problems of this unit: <button type="button" class="ec-btn sm" data-ec-act="show-problems">Show them on the Problems tab</button></div>';
     }
@@ -1269,20 +1359,21 @@
     if (state.wired) return;
     state.wired = true;
     host.addEventListener('click', function (event) {
-      var target = event.target.closest ? event.target.closest('[data-ec-act],[data-ec-tab],tbody.ec-ug') : null;
+      var target = event.target.closest ? event.target.closest('[data-ec-act],[data-ec-tab],[data-ec-building],tr[data-ec-unit]') : null;
       if (!event.target.closest('.ec-menu')) closeMenu();
       if (!target) return;
       if (target.hasAttribute('data-ec-tab')) return setTab(target.getAttribute('data-ec-tab'));
       var act = target.getAttribute('data-ec-act');
-      if (!act && target.classList.contains('ec-ug')) {
-        // a block of the list: the unit and its Graph tab
+      if (!act && target.hasAttribute('data-ec-building')) return setSel({ building: target.getAttribute('data-ec-building'), area: '', unitId: '' }, true);
+      if (!act && target.hasAttribute('data-ec-unit')) {
+        // a unit row of the building list: its problems open in place
         var info = state.result && state.result.status[target.getAttribute('data-ec-unit')];
         if (!info) return;
-        setSel({ building: info.unit.building, area: info.unit.area, unitId: info.unit.id }, true);
-        return setTab('graph');
+        return setSel({ building: info.unit.building, area: info.unit.area, unitId: info.unit.id }, true);
       }
       if (act === 'menu') el('ec-drop').classList.toggle('show');
       else if (act === 'clear') setSel({ building: '', area: '', unitId: '' }, true);
+      else if (act === 'back-area') setSel({ building: state.sel.building, area: state.sel.area, unitId: '' }, true);
       else if (act === 'open-graph-tab') setTab('graph');
       else if (act === 'templates') toggleTemplates();
       else if (act === 'template') chooseTemplate(target.getAttribute('data-ec-id'));

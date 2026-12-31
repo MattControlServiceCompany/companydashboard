@@ -102,18 +102,18 @@
       todo: 'Look at the room temperature and the set points of this box in WebCTRL',
     },
     points: {
-      what: 'Point set differs from the other boxes',
+      what: 'Some points are missing that most similar boxes have',
       should: function () { return 'The points that more than half of the boxes with the same tag letters have'; },
-      todo: 'Compare the points of this box with the other boxes of the same kind in WebCTRL',
+      todo: 'Compare the points of this box with a similar box in WebCTRL',
       setup: true,
     },
     network: {
-      what: 'A network input does not read',
+      what: 'The box reports a network read error, or a network input reads 0 or blank',
       should: function () { return 'No read error; every network input reads a value (0 only where most other boxes also read 0)'; },
       todo: 'Look at the network inputs in WebCTRL',
     },
     airflow: {
-      what: 'Airflow reading to look at',
+      what: 'The airflow is away from its set point, or it reads high with the air handler off',
       should: function (r) { return 'Airflow within the larger of ' + r.AIRFLOW_PERCENT + '% of the set point or ' + r.AIRFLOW_MIN_CFM + ' cfm, while the air handler runs'; },
       todo: 'Look at the airflow sensor, the damper and the airflow set point',
     },
@@ -128,9 +128,9 @@
       todo: 'Look at the heating valve and the supply air sensor',
     },
     range: {
-      what: 'Heating valve output range differs from its siblings',
+      what: 'The heating valve Min and Max differ from most similar boxes',
       should: function () { return 'The Min/Max that most boxes with the same tag letters have'; },
-      todo: 'Look at the valve Min/Max in the box program',
+      todo: 'Compare the heating valve Min and Max with a similar box',
       setup: true,
     },
     loops: {
@@ -151,7 +151,7 @@
   };
   var PROOF_WORDS = {
     airflow: {
-      what: 'Airflow is off its set point for hours',
+      what: 'The airflow is away from its set point too often',
       should: function (r) { return 'At least ' + Math.round(r.AIRFLOW_SHARE * 100) + '% of the samples within the larger of ' + r.AIRFLOW_PERCENT + '% of the set point or ' + r.AIRFLOW_MIN_CFM + ' cfm'; },
       todo: 'Look at the airflow sensor, the damper and the airflow set point',
     },
@@ -181,12 +181,12 @@
       todo: 'Look at the airflow sensor zero and at the damper',
     },
     co2: {
-      what: 'CO2 does not read',
+      what: 'The CO2 sensor never reads above 0 ppm',
       should: function () { return 'CO2 above 0 ppm'; },
       todo: 'Look at the CO2 sensor of this box',
     },
   };
-  var DEFAULT_TODO = 'Open the graph and look at the points of this result';
+  var DEFAULT_TODO = 'Click Show the graph and look at the points of this result';
 
   function levelOfState(state) {
     return state === 'FAIL' ? 'fault' : 'lookat';

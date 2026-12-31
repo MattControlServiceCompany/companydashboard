@@ -54,45 +54,59 @@ async function main(srv) {
     const writes = await S.takeWrites();
     check(writes.data.length === 0, 'opening the page writes no client data (' + writes.data.map((w) => w.k).join(',') + ')');
     check((await P(S).evaluate(() => (window.DB && DB.getQueueDepth ? DB.getQueueDepth() : 0))) === before, 'the sync queue did not grow');
-    check(/0 problems on 0 units/.test(await P(S).innerText('#ec-count')), 'before any report: no problem is listed');
+    check(/No unit needs a look/.test(await P(S).innerText('#ec-count')), 'before any report: no unit is listed');
+    check((await P(S).evaluate(() => document.querySelectorAll('.bt-row[aria-expanded="true"]').length)) === 0, 'the tree is closed on open');
     const nt0 = await P(S).evaluate(() => document.getElementById('ec-notested').querySelector('summary').innerText);
     check(/\(7 units\)/.test(nt0), 'every unit of the matrix is counted as not tested yet: ' + nt0);
     check((await P(S).evaluate(() => document.querySelectorAll('.bt-row, .bastree-row, #ec-tree [data-id]').length)) > 0, 'the tree lists the units');
 
     console.log('[import a point list report]');
     await P(S).setInputFiles('#ec-file-points', file);
-    await P(S).waitForFunction(() => /problems? on/.test(document.getElementById('ec-count').innerText) && !/^0 problems/.test(document.getElementById('ec-count').innerText), null, { timeout: 15000 });
-    check(/^[1-9]\d* problems? on 1 unit/.test(await P(S).innerText('#ec-count')), 'the box with a network error is listed: ' + (await P(S).innerText('#ec-count')));
-    check((await P(S).locator('tbody.ec-ug').count()) === 1, 'one block for the one unit with problems');
-    const block = await P(S).innerText('tbody.ec-ug');
-    check(/R5 - VAV-5/.test(block) && /FAULT/.test(block) && /Measured/.test(block) && /It should be/.test(block), 'the block names the unit, the level, the measured value and what it should be');
-    check(/Checked so far: 1 of 2 buildings/.test(await P(S).innerText('#ec-count')), 'checked so far: 1 of 2 buildings');
+    await P(S).waitForFunction(() => /^[1-9]\d* units? needs?/.test(document.getElementById('ec-count').innerText), null, { timeout: 15000 });
+    check(/^1 unit needs a look, in 1 building/.test(await P(S).innerText('#ec-count')), 'the first view says what to do: ' + (await P(S).innerText('#ec-count')));
+    check((await P(S).locator('#ec-table tbody tr').count()) === 1 && /Test Building/.test(await P(S).innerText('#ec-table')), 'one row for the one building with a unit to check');
+    check((await P(S).locator('#ec-type').count()) === 0, 'no filter on the first view');
+    await P(S).click('#ec-table tbody tr');
+    check(/R5 - VAV-5/.test(await P(S).innerText('#ec-table')) && !/FAULT|LOOK AT/.test(await P(S).innerText('#ec-problems')), 'a building: one row for each unit, no level tag');
+    await P(S).click('#ec-table tbody tr');
+    const block = await P(S).innerText('#ec-table');
+    check(/network/i.test(block) && /Measured/.test(block) && /It should be/.test(block) && (await P(S).locator('[data-ec-act="open-graph-tab"]').count()) === 1, 'a unit: the problems with measured and should be, and Show the graph');
+    check(/Checked so far: 1 of 2 buildings/.test(await P(S).innerText('#ec-status')), 'checked so far: 1 of 2 buildings, in the line at the bottom');
+    await P(S).click('#ec-crumb [data-ec-act="clear"]');
     const ntAfter = await P(S).innerText('#ec-notested summary');
     check(/\(6 units\)/.test(ntAfter), 'every unit without a problem stays counted as not tested (7 units - 1 with a problem): ' + ntAfter);
 
+    console.log('[a building with no tested unit]');
+    const other = await P(S).evaluate(() => { const b = [...document.getElementById('ec-bld').options].map((o) => o.value).find((v) => v && v !== 'Test Building'); ecSetSelection({ building: b }); return b; });
+    check(/^Not checked yet/.test(await P(S).innerText('#ec-count')) && (await P(S).locator('#ec-type').count()) === 0, 'it says not checked yet, never "no problem found": ' + other);
+    check(/\(1 unit\)/.test(await P(S).innerText('#ec-notested summary')), 'the list below counts only the units of this building: ' + (await P(S).innerText('#ec-notested summary')));
+
     console.log('[air handler filter]');
+    await P(S).evaluate(() => ecSetSelection({ building: 'Test Building' }));
     check((await P(S).locator('#ec-air').count()) === 1, 'a box has an air handler: the filter "Air handler" is shown next to "Kind of problem"');
     const airOptions = await P(S).evaluate(() => [...document.getElementById('ec-air').options].map((o) => o.textContent));
     check(airOptions.join(',') === 'All,AHU-1,Not known', 'the filter lists the air handlers and Not known: ' + airOptions.join(','));
     await P(S).selectOption('#ec-air', 'AHU-1');
-    check(/^[1-9]\d* problems? on 1 unit/.test(await P(S).innerText('#ec-count')), 'the air handler AHU-1 keeps the box it feeds');
+    check(/^1 unit to check/.test(await P(S).innerText('#ec-count')), 'the air handler AHU-1 keeps the box it feeds');
     await P(S).selectOption('#ec-air', '__none');
-    check(/^0 problems on 0 units/.test(await P(S).innerText('#ec-count')), 'Not known drops the box that has an air handler');
+    check(/No unit matches these filters/.test(await P(S).innerText('#ec-count')), 'Not known drops the box that has an air handler');
     await P(S).selectOption('#ec-air', 'All');
 
     console.log('[filters]');
     await P(S).evaluate(() => ecSetSelection({ building: 'Annex' }));
-    check(/0 problems on 0 units/.test(await P(S).innerText('#ec-count')) && /Showing:/.test(await P(S).innerText('#ec-selbar')), 'the building Annex has no problem and the page says what is shown');
-    await P(S).click('#ec-selbar [data-ec-act="clear"]');
-    check(/1 unit/.test(await P(S).innerText('#ec-count')) && (await P(S).locator('#ec-selbar').count()) === 0, 'Clear removes the selection');
+    check(/^Not checked yet/.test(await P(S).innerText('#ec-count')) && /Annex/.test(await P(S).innerText('#ec-crumb')), 'the building Annex has no tested unit and the page says what is shown');
+    await P(S).click('#ec-crumb [data-ec-act="clear"]');
+    check(/1 unit needs/.test(await P(S).innerText('#ec-count')), 'All buildings goes back to the first view');
+    await P(S).evaluate(() => ecSetSelection({ building: 'Test Building' }));
     await P(S).selectOption('#ec-type', { label: 'Air Handler' }).catch(() => {});
     const typeOptions = await P(S).evaluate(() => [...document.getElementById('ec-type').options].map((o) => o.value));
     check(typeOptions.length >= 2 && typeOptions[0] === 'All', 'the type filter lists the types that have a problem: ' + typeOptions.join(','));
 
     console.log('[Graph tab]');
-    await P(S).click('tbody.ec-ug td');
+    await P(S).click('#ec-table tbody tr');
+    await P(S).click('[data-ec-act="open-graph-tab"]');
     await sleep(200);
-    check(await P(S).evaluate(() => document.getElementById('ec-tab-graph').getAttribute('aria-selected') === 'true'), 'a click on a block opens the Graph tab');
+    check(await P(S).evaluate(() => document.getElementById('ec-tab-graph').getAttribute('aria-selected') === 'true'), 'Show the graph opens the Graph tab');
     check(/no trend file/.test(await P(S).innerText('#ec-graph')) || (await P(S).locator('#ec-open-graph').count()) === 1, 'the Graph tab says there is no trend file, or offers Open graph');
     await P(S).click('#ec-tab-problems');
 
