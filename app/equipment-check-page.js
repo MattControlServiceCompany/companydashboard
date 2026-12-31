@@ -567,7 +567,8 @@
     var status = typeof vcFolderStatus === 'function' ? vcFolderStatus() : null;
     if (!status || !status.line) return '';
     var open = el('ec-folder-details') && el('ec-folder-details').open;
-    return '<div class="ec-folderline" id="ec-folder-status" role="status">' + esc(status.line) + '</div>' +
+    var onTop = el('tz-line') && el('tz-line').textContent === status.line; // the loader line above the tabs says the same: one line is enough
+    return (onTop ? '' : '<div class="ec-folderline" id="ec-folder-status" role="status">' + esc(status.line) + '</div>') +
       (status.lines.length ? '<details class="ec-fold" id="ec-folder-details"' + (open ? ' open' : '') + '><summary>' + esc(status.title || 'Show each file') + ' (' + status.lines.length + ')</summary><div class="ec-in">' + listHtml(status.lines) + '</div></details>' : '');
   }
   // ---- the folds: working, not tested, samples missing ------------------------------------------------------------------------------------------------------
