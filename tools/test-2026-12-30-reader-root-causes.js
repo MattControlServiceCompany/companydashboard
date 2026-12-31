@@ -69,7 +69,7 @@ sb.globalThis = sb;
 sb.self = sb;
 vm.createContext(sb);
 for (const f of LOAD_ORDER) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sb, { filename: f });
-vm.runInContext('this.__rules = UTILITY_RULES; this.__verify = _postExtractionVerify; this.__plaus = computeBillPlausibility;', sb);
+vm.runInContext('this.__rules = UTILITY_RULES; this.__verify = _postExtractionVerify; this.__gates = _applyExtractionGates; this.__plaus = computeBillPlausibility;', sb);
 const ruleFor = (text) => sb.__rules.find((r) => r.detect(text));
 const city = sb.__rules.find((r) => String(r.extract).includes('_extractOld')); // the City reader, found by its own function
 
@@ -447,7 +447,9 @@ const hasPeriodHold = (b) => (b._gateReasons || []).some((r) => /Billing period|
   check('B1c the reader value agrees with the crop reads: ok', BLr.voteMeterCell('12.3460', ['12.3460', '12.3460', '12.3460']).status === 'ok');
   check('B1d every crop read gives another value: hold (never replaced)', BLr.voteMeterCell('12.3460', ['12.3450', '12.3450', '12.3450']).status === 'hold');
   check('B1e crop reads split 2 against 1 for the reader value: ok', BLr.voteMeterCell('12.3460', ['12.3460', '12.3450', '12.3460']).status === 'ok');
-  check('B1f crop reads 2 for another value and 1 for the reader value: hold', BLr.voteMeterCell('12.3460', ['12.3450', '12.3450', '12.3460']).status === 'hold');
+  check('B1f crop reads 2 for another value and 1 for the reader value: doubt, no hold', BLr.voteMeterCell('12.3460', ['12.3450', '12.3450', '12.3460']).status === 'doubt');
+  check('B1f2 a garbled third crop read: doubt, no hold', BLr.voteMeterCell('74.6400', ['74.5400', '74.5400', '75400.']).status === 'doubt');
+  check('B1f3 a stray mark before the number is dropped: three equal reads hold', BLr.voteMeterCell('209.1360', ['299.1360', '\u00a9 299.1360', '299.1360']).status === 'hold');
   check('B1g crop reads that are not in the 4-decimal format give no vote', BLr.voteMeterCell('12.3460', ['12.34', 'x', '']).status === 'ok');
   const withReads = async (reads, o) => {
     sb.window._pdfMeterCellReads = { 1: { pass: 'p', rows: [{ y: 1, cells: { RKVA: { main: 'x', reads } } }] } };
@@ -463,7 +465,13 @@ const hasPeriodHold = (b) => (b._gateReasons || []).some((r) => /Billing period|
   vb = await withReads(['10.0100', '10.0100', '10.0100'], { rowEnd: '10.0000' });
   check('B1i RKVA read 10.0000, every crop read 10.0100: held, both values named, the value is not replaced', vb.ActualRKVA === '10.0000' && !vb._auto_corrected_ActualRKVA && hasRsn(vb, /RKVA Used was read 10.0000.*10.0100/), JSON.stringify([vb.ActualRKVA, vb._gateReasons]));
   vb = await withReads(['10.0100', '10.0100', '10.0000'], { rowEnd: '10.0000' });
-  check('B1j a split vote holds the bill and names RKVA Used', hasRsn(vb, /RKVA Used was read 10.0000/) && (vb._gateReasonFields || []).some((f) => f && f.indexOf('ActualRKVA') >= 0) && vb.ActualRKVA === '10.0000', JSON.stringify([vb.ActualRKVA, vb._gateReasons]));
+  check('B1j a split vote (2 against 1) is no proof: no hold, value unchanged', !hasRsn(vb, /RKVA Used was read/) && vb.ActualRKVA === '10.0000', JSON.stringify([vb.ActualRKVA, vb._gateReasons]));
+  ['_gateReasons', '_gateReasonFields', '_gateTripped'].forEach((k) => delete vb[k]); // the sample page has a short account number, a hold of its own
+  sb.__gates([vb], null, null, null);
+  check('B1j2 a split vote on a bill with no other hold: the bill stays free', !vb._gateTripped && !(vb._gateReasons || []).length, JSON.stringify(vb._gateReasons));
+  vb = await withReads(['10.0100', '10.0100', '10.0000'], { rowEnd: '10.0000' });
+  sb.__gates([vb], { message: 'another reason' }, null, null);
+  check('B1j3 a split vote on a bill that is held for another reason: the value is named too', hasRsn(vb, /another reason/) && hasRsn(vb, /RKVA Used was read 10.0000.*10.0100/) && (vb._gateReasonFields || []).some((f) => f && f.indexOf('ActualRKVA') >= 0), JSON.stringify(vb._gateReasons));
   // B1l/B1m (2026-12-31): the row of the bill is found once, by the count of its cells within 5 percent of the reader's values.
   const runRows = async (rows, o) => {
     sb.window._pdfMeterCellReads = { 1: { pass: 'p', rows } };
@@ -482,6 +490,51 @@ const hasPeriodHold = (b) => (b._gateReasons || []).some((r) => /Billing period|
     check('B1l the row is found by its kWh and KW cells, the RKVA crops are 10 percent away: RKVA held, both values named', hasRsn(vb2, /RKVA Used was read 10.0000.*11.0000/), JSON.stringify([vb2.ActualKW, vb2._gateReasons]));
     const vb3 = await runRows([{ y: 1, cells: { RKVA: cell3('11.0000'), KW: cell3('90.0000'), kWh: cell3('10,000.0000') } }, { y: 2, cells: { RKVA: cell3('11.0000'), KW: cell3('90.0000'), kWh: cell3('10,000.0000') } }], o);
     check('B1m two rows with the same count: no vote, no hold', !hasRsn(vb3, /KW Used was read|RKVA Used was read|kWh Used was read/), JSON.stringify(vb3._gateReasons));
+  }
+  // ---- Round 3 (2026-12-31): a quantity in kWh is not a kW; no guess rule replaces a printed Facilities kW; a misread kW digit is held ----
+  const runPage = async (text, mut) => {
+    const rule = ruleFor(text);
+    const bills = [].concat(rule.extractAll.call(rule, '%%PAGE_1%%\n' + text));
+    bills.forEach((bb) => (bb._pageStart = 1));
+    if (mut) mut(bills);
+    const v = await sb.__verify(bills, rule.name, text);
+    return v.bills[0];
+  };
+  {
+    const base = page({ rowEnd: '10.0000' });
+    const baseBill = await runPage(base);
+    check('R3-1a TDC billed per kW keeps its kW quantity (guard)', baseBill.TDCkW === '90.0000', JSON.stringify([baseBill.TDCkW]));
+    // TDC billed per kWh: the number after "for" is a kWh quantity.
+    const kwhTdc = base.replace('TDC Chg 03-05-2030-04-02-2030 for 90.0000                         Eg', 'TDC Chg 03-05-2030-04-02-2030 for 10,000.0000').replace('kW at $2.00000 per kW .....cccciveionmnniiniiennennnns         $180.00', 'kWh at $0.01800 per kWh .....cccciveionmnniiniiennennnns         $180.00');
+    check('R3-1 fixture changed the TDC line', kwhTdc !== base);
+    const kb = await runPage(kwhTdc);
+    check('R3-1b TDC quantity printed in kWh is not TDCkW (null)', !kb.TDCkW || parseFloat(kb.TDCkW) !== 10000, JSON.stringify([kb.TDCkW, kb._rates && kb._rates.TDCCharge]));
+  }
+  {
+    // C2: the rolling-peak and new-peak rules are gone: a printed FacilitiesKW is never replaced by a guess.
+    const base = page({ rowEnd: '10.0000' });
+    // every kW line and the meter row print 150 while the Facilities line prints 100: the removed new-peak rule changed 100 to 150
+    const peak = base.replace('Demand Chg 90.0000 kW at $3.000 per kW ....            $270.00', 'Demand Chg 150.0000 kW at $3.000 per kW ....            $450.00').replace('for 90.0000', 'for 150.0000').replace('90.0000   ' + '10.0000', '150.0000   ' + '10.0000');
+    check('R3-2 fixture changed', peak !== base && /150\.0000/.test(peak));
+    const b2 = await runPage(peak);
+    check('R3-2a ActualKW above the printed Facilities kW: FacilitiesKW stays the printed 100.0000', b2.FacilitiesKW === '100.0000' && !b2._auto_corrected_FacilitiesKW, JSON.stringify([b2.FacilitiesKW, b2._auto_corrected_FacilitiesKW]));
+    const src = fs.readFileSync(path.join(root, 'app/bill-analysis.js'), 'utf8');
+    check('R3-2b the guess blocks and their helper are removed from the source', !/_getNeighborFacRate|NEW PEAK LOGIC|FACILITIES KW ROLLING PEAK/.test(src));
+  }
+  {
+    // C3: one misread digit of the Facilities kW (150 for the printed 100) with the printed rate and charge right: held, field named.
+    const base = page({ rowEnd: '10.0000' });
+    const bad = base.replace('Facilties Chg 100.0000 kW at $2.500 per kW', 'Facilties Chg 150.0000 kW at $2.500 per kW');
+    check('R3-3 fixture changed the Facilities line', bad !== base);
+    const rb = await runPage(bad);
+    check('R3-3a Facilities kW 150 x $2.500 is not the printed $250.00: held, FacilitiesKW named with the numbers', hasRsn(rb, /Facilities Chg: 150 kW x the printed rate \$2\.5 gives \$375\.00, but the printed charge is \$250\.00/) && (rb._gateReasonFields || []).some((f) => f && f.indexOf('FacilitiesKW') >= 0), JSON.stringify([rb.FacilitiesKW, rb._gateReasons]));
+    check('R3-3b the misread kW is not replaced', rb.FacilitiesKW === '150.0000', rb.FacilitiesKW);
+    const rg = await runPage(base);
+    check('R3-3c the right Facilities line is not held for it', !hasRsn(rg, /Facilities Chg: /), JSON.stringify(rg._gateReasons));
+    // a printed days fraction is part of the identity: 100 x 2.5 x 39/30 = 325.00
+    const pr = base.replace('Facilties Chg 100.0000 kW at $2.500 per kW ..            $250.00', 'Facilties Chg 100.0000 kW at $2.500 per kW (for 39 of 30 days) ..            $325.00');
+    const rp = await runPage(pr);
+    check('R3-3d a right line with a "(for 39 of 30 days)" fraction is not held for it', !hasRsn(rp, /Facilities Chg: /), JSON.stringify([rp.FacilitiesKW, rp._gateReasons]));
   }
   // B1k: a kWh Used that the printed row proves (end - start = difference, difference x multiplier = kWh Used) is never held by a crop vote (measured on 4 right bills: the crops misread 9 as 8).
   sb.window._pdfMeterCellReads = { 1: { pass: 'p', rows: [{ y: 1, cells: { kWh: { main: 'x', reads: ['9,900.0000', '9,900.0000', '9,900.0000'] } } }] } };

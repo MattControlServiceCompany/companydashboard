@@ -1334,6 +1334,9 @@ function _applyExtractionGates(bills, gateA, gateB, gateWRE) {
         ['TotalCurrentCharges'],
       );
     }
+    // A split vote on a meter cell holds no bill, but a person who checks a held bill must see that value too (2026-12-31).
+    if (b._gateReasons && b._gateReasons.length) for (const d of b._meterCellDoubts || []) _pushGateReason(b, d.text, [d.field]);
+    delete b._meterCellDoubts;
   }
 }
 
@@ -3539,7 +3542,10 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
         const getPartsQtyMax = (rateKey) => {
           const r = b._rates[rateKey];
           if (!r || !r.parts || !r.parts.length) return null;
-          const m = Math.max(...r.parts.map((p) => p.qty || 0));
+          // a part printed in kWh (TDC billed per kWh) is not a kW quantity (2026-12-31)
+          const kwParts = r.parts.filter((p) => !/h/i.test(String(p.unit || '')));
+          if (!kwParts.length) return null;
+          const m = Math.max(...kwParts.map((p) => p.qty || 0));
           return m > 0 ? m : null;
         };
         // ── kWh QUANTITY CORROBORATION (single decision, replaces the former
@@ -3744,9 +3750,9 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
         // their rate-line qty, so the clamp target is trustworthy.
         //
         // This rule intentionally does NOT fire on ActualKW > FacilitiesKW alone — a real
-        // new 12-month peak has ActualKW == BilledKW > prior FacilitiesKW, and is handled
-        // by the downstream "new peak + forward propagation" logic. Firing here would
-        // swallow legitimate peak growth. The strict trigger is ActualKW > BilledKW,
+        // new 12-month peak has ActualKW == BilledKW > prior FacilitiesKW, and the printed
+        // FacilitiesKW is never replaced by a guess (2026-12-31: the new-peak and rolling-peak
+        // rules are removed). The strict trigger is ActualKW > BilledKW,
         // which is physically impossible and therefore always an OCR error.
         //
         // Respects prior _auto_corrected_ActualKW markers: if an earlier rule (e.g. the
@@ -4491,112 +4497,6 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
       }
     }
 
-    // ── HELPER: find consensus Facilities rate from neighboring bills ──
-    // When OCR garbles the rate (e.g. "$2079" instead of "$2.979"), the rate used to
-    // recompute FacilitiesCharge will be wrong. Compare against neighbors on same account.
-    function _getNeighborFacRate(bills, idx) {
-      const acct = (bills[idx].AccountNumber || '').replace(/[\s\-]/g, '');
-      const rates = [];
-      for (let j = Math.max(0, idx - 6); j < Math.min(bills.length, idx + 7); j++) {
-        if (j === idx) continue;
-        const b = bills[j];
-        if ((b.AccountNumber || '').replace(/[\s\-]/g, '') !== acct) continue;
-        if (b._rates && b._rates.FacilitiesCharge && b._rates.FacilitiesCharge.rate > 0) {
-          rates.push(b._rates.FacilitiesCharge.rate);
-        }
-      }
-      if (rates.length === 0) return null;
-      // Find the most common rate (mode)
-      const counts = {};
-      for (const r of rates) {
-        const key = r.toFixed(5);
-        counts[key] = (counts[key] || 0) + 1;
-      }
-      return parseFloat(Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]);
-    }
-
-    // ── FACILITIES KW ROLLING PEAK VALIDATION ──
-    // FacilitiesKW is the highest demand in the past 12 months (rolling peak).
-    // It only changes when a new monthly BilledKW exceeds the previous peak.
-    // If FacilitiesKW changes between consecutive bills, verify it's legitimate:
-    //   Legitimate: new FacilitiesKW = current BilledKW (new peak set this month)
-    //   OCR error:  new FacilitiesKW ≠ BilledKW, and decimal digits match prior value
-    //               (e.g. 576.7840 vs 578.7840 — same .7840, just integer digit swap)
-    if (bills.length > 1 && utilityName === 'Evergy') {
-      for (let i = 1; i < bills.length; i++) {
-        const prev = bills[i - 1],
-          curr = bills[i];
-        // Only compare same account
-        const acct1 = (prev.AccountNumber || '').replace(/[\s\-]/g, '');
-        const acct2 = (curr.AccountNumber || '').replace(/[\s\-]/g, '');
-        if (acct1 && acct2 && acct1 !== acct2) continue;
-        const prevFac = parseBillNumber(prev.FacilitiesKW),
-          currFac = parseBillNumber(curr.FacilitiesKW);
-        const currBilled = parseBillNumber(curr.BilledKW);
-        if (!prevFac || !currFac || Math.abs(prevFac - currFac) < 0.001) continue;
-        // FacilitiesKW changed — is it legitimate?
-        if (Math.abs(currFac - currBilled) < 0.001) {
-          // New FacilitiesKW = current BilledKW → could be a new peak.
-          // Check: were all previous BilledKW values below this?
-          // Look back up to 11 bills for the same account.
-          let allBelow = true;
-          for (let j = Math.max(0, i - 11); j < i; j++) {
-            const pAcct = (bills[j].AccountNumber || '').replace(/[\s\-]/g, '');
-            if (pAcct && acct2 && pAcct !== acct2) continue;
-            if (parseBillNumber(bills[j].BilledKW) >= currFac - 0.001) {
-              allBelow = false;
-              break;
-            }
-          }
-          if (allBelow) continue; // Legitimate new peak — skip correction
-        }
-        // Check if decimal digits match (strong indicator of integer-digit OCR error)
-        const prevDec = String(prev.FacilitiesKW).split('.')[1] || '';
-        const currDec = String(curr.FacilitiesKW).split('.')[1] || '';
-        if (prevDec === currDec && prevDec.length >= 3) {
-          // Same decimal portion (e.g. both .7840) — integer digit OCR error.
-          // Use the previous bill's FacilitiesKW (the established rolling peak).
-          curr['_auto_corrected_FacilitiesKW'] = {
-            original: curr.FacilitiesKW,
-            corrected: prev.FacilitiesKW,
-            rate: 0,
-            qty: 0,
-            unit: 'kW',
-            reason:
-              'Rolling 12-month peak: decimal .' +
-              currDec +
-              ' matches prior bill, integer digit OCR error (' +
-              curr.FacilitiesKW +
-              ' → ' +
-              prev.FacilitiesKW +
-              ')',
-          };
-          curr.FacilitiesKW = prev.FacilitiesKW;
-          // Also recompute FacilitiesCharge if we have the rate
-          // Validate rate against neighbors — OCR may garble it (e.g. "$2079" → 2.079 instead of 2.979)
-          if (curr._rates && curr._rates.FacilitiesCharge) {
-            let facRate = curr._rates.FacilitiesCharge.rate;
-            const neighborRate = _getNeighborFacRate(bills, i);
-            if (neighborRate && Math.abs(neighborRate - facRate) > 0.01) {
-              facRate = neighborRate; // neighbor consensus rate is more reliable
-            }
-            const newCharge = Math.round(parseBillNumber(prev.FacilitiesKW) * facRate * 100) / 100;
-            if (newCharge > 0) {
-              curr['_auto_corrected_FacilitiesCharge'] = {
-                original: curr.FacilitiesCharge,
-                corrected: newCharge.toFixed(2),
-                rate: facRate,
-                qty: parseBillNumber(prev.FacilitiesKW),
-                unit: 'kW',
-                reason: prev.FacilitiesKW + ' kW × $' + facRate.toFixed(5) + ' = $' + newCharge.toFixed(2),
-              };
-              curr.FacilitiesCharge = newCharge.toFixed(2);
-            }
-          }
-        }
-      }
-    }
-
     // ── NEIGHBOR-BILL FALLBACK ──
     // When a bill has null fields, borrow from adjacent bills in the same multi-bill PDF
     // that share the same AccountNumber (and MeterNumber when both have one).
@@ -4649,106 +4549,6 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
               'FacilitiesKW is identical across all bills (' + facKWs[0].toFixed(4) + ') — verify OCR accuracy',
             );
           });
-        }
-      }
-    }
-
-    // ── NEW PEAK LOGIC + FORWARD PROPAGATION ──
-    // When ActualKW exceeds the rolling 12-month peak, a new peak is set.
-    // FacilitiesKW = ActualKW = BilledKW for that month.
-    // Then propagate: all subsequent bills must have FacilitiesKW >= the new peak
-    // (the peak can only decrease when it rolls off after 12 months).
-    // This also undoes any incorrect rolling peak corrections applied earlier.
-    for (let i = 0; i < bills.length; i++) {
-      const b = bills[i];
-      const actualKW = parseBillNumberOrZero(b.ActualKW);
-      const facKW = parseBillNumberOrZero(b.FacilitiesKW);
-      const billedKW = parseBillNumber(b.BilledKW);
-      if (actualKW > 0 && facKW > 0 && actualKW > facKW) {
-        // New peak set this month
-        b.FacilitiesKW = b.ActualKW;
-        if (billedKW > 0 && Math.abs(billedKW - actualKW) > 0.01) {
-          b.BilledKW = b.ActualKW;
-        }
-        b['_auto_corrected_FacilitiesKW'] = {
-          original: facKW.toFixed(4),
-          corrected: b.FacilitiesKW,
-          reason:
-            'New 12-month peak: ActualKW (' +
-            actualKW.toFixed(4) +
-            ') exceeds prior FacilitiesKW (' +
-            facKW.toFixed(4) +
-            ')',
-        };
-        // Forward propagation: update all subsequent bills within 12 months
-        const newPeak = parseBillNumberOrZero(b.FacilitiesKW);
-        for (let j = i + 1; j < bills.length && j < i + 12; j++) {
-          const nb = bills[j];
-          // Only propagate within the SAME account, and (when identifiable) the
-          // SAME physical meter — a different account on the same PDF (e.g.
-          // Ballfields on a different account than Site G) must never have
-          // its FacilitiesKW/Charge overwritten by another account's new peak.
-          // Mirrors the account guard on the sibling rolling-peak block above (~3616).
-          const _bAcct = (b.AccountNumber || '').replace(/[\s\-]/g, '');
-          const _nbAcct = (nb.AccountNumber || '').replace(/[\s\-]/g, '');
-          if (_bAcct && _nbAcct && _bAcct !== _nbAcct) continue;
-          if (b.MeterNumber && nb.MeterNumber) {
-            if (b.MeterNumber !== nb.MeterNumber) continue;
-          } else if (b.ServiceAddress && nb.ServiceAddress && b.ServiceAddress !== nb.ServiceAddress) {
-            continue;
-          }
-          const nbFacKW = parseBillNumber(nb.FacilitiesKW);
-          // Self-consistency skip: if nb's own FacilitiesKW/Charge already reconcile
-          // against its own rate, it's not an OCR error — leave it alone (e.g. Circle
-          // Grove: 57.872 kW × $2.854 = $165.17, self-consistent).
-          const _nbRate = nb._rates?.FacilitiesCharge?.rate || 0;
-          const _nbSelfReconciles =
-            _nbRate > 0 && Math.abs(nbFacKW * _nbRate - parseBillNumber(nb.FacilitiesCharge)) <= 0.02;
-          // If a subsequent bill's FacilitiesKW is less than the new peak, it's wrong
-          if (!_nbSelfReconciles && nbFacKW > 0 && nbFacKW < newPeak) {
-            const nbOriginal = nb._auto_corrected_FacilitiesKW?.original || nb.FacilitiesKW;
-            nb.FacilitiesKW = newPeak.toFixed(4);
-            nb['_auto_corrected_FacilitiesKW'] = {
-              original: nbOriginal,
-              corrected: nb.FacilitiesKW,
-              reason:
-                'Forward propagation: peak of ' +
-                newPeak.toFixed(4) +
-                ' kW set in bill ' +
-                (i + 1) +
-                ' carries forward',
-            };
-            // Recompute FacilitiesCharge if rate is available
-            // Validate rate against neighbors — OCR may garble it
-            if (nb._rates && nb._rates.FacilitiesCharge && nb._rates.FacilitiesCharge.rate > 0) {
-              let facRate = nb._rates.FacilitiesCharge.rate;
-              const neighborRate = _getNeighborFacRate(bills, j);
-              if (neighborRate && Math.abs(neighborRate - facRate) > 0.01) {
-                facRate = neighborRate;
-              }
-              const newCharge = Math.round(newPeak * facRate * 100) / 100;
-              if (newCharge > 0) {
-                nb['_auto_corrected_FacilitiesCharge'] = {
-                  original: nb.FacilitiesCharge,
-                  corrected: newCharge.toFixed(2),
-                  rate: facRate,
-                  qty: newPeak,
-                  unit: 'kW',
-                  reason:
-                    newPeak.toFixed(4) +
-                    ' kW × $' +
-                    facRate.toFixed(5) +
-                    ' = $' +
-                    newCharge.toFixed(2) +
-                    ' (peak propagated)',
-                };
-                nb.FacilitiesCharge = newCharge.toFixed(2);
-              }
-            }
-          }
-          // If a subsequent bill sets an even higher peak, stop propagating this one
-          const nbActual = parseBillNumber(nb.ActualKW);
-          if (nbActual > newPeak) break;
         }
       }
     }
@@ -5789,8 +5589,8 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
           _pushGateReason(b, 'No meter row (end read, start read, difference, multiplier) was read on this page, so kWh Used (' + parseBillNumber(b.kWhConsumed).toFixed(4) + ') is proved by neither a meter row nor two self-verified charge lines. The usage table may be on another page. Check the PDF.', ['kWhConsumed']);
         // 2026-12-31 (B1): RKVA Used, a KW Used that no charge line proves and a kWh Used that no printed row proves have no identity. The meter
         // table cell was cropped and read three more times (BILL_LAYOUT.meterRowCells, the box re-read recipes); BILL_LAYOUT.voteMeterCell takes
-        // the vote. A crop value that has two or more reads and at least as many votes as the reader's value holds the bill and names the field,
-        // both values shown. No value is replaced: the crop recipes read the same pixels (measured on a real page: all three misread a right cell).
+        // the vote. Three equal crop reads of another value hold the bill and name the field, both values shown. A split vote holds no bill; a
+        // bill that is held for another reason names that value too (_meterCellDoubts). No value is replaced: the crop recipes read the same pixels (measured on a real page: all three misread a right cell).
         if (typeof window !== 'undefined' && window._pdfMeterCellReads) {
           const _p0 = b._pageStart != null ? b._pageStart : b._pageIndex != null ? b._pageIndex : null;
           const _p1 = b._pageEnd != null ? b._pageEnd : _p0;
@@ -5828,9 +5628,10 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
             const cell = _near(field);
             if (!cell || b[key] == null || b[key] === '') continue;
             const v = BILL_LAYOUT.voteMeterCell(b[key], cell.reads);
-            if (v.status !== 'ok') {
-              _pushGateReason(b, label + ' was read ' + b[key] + ' from the page, but the cell cropped and read again gives ' + (v.valid.join(', ') || 'no value') + '. One of them is a misread digit. Check the PDF.', [key]);
-            }
+            if (v.status === 'ok') continue;
+            const _voteText = label + ' was read ' + b[key] + ' from the page, but the cell cropped and read again gives ' + v.valid.join(', ') + '. One of them is a misread digit. Check the PDF.';
+            if (v.status === 'hold') _pushGateReason(b, _voteText, [key]);
+            else (b._meterCellDoubts = b._meterCellDoubts || []).push({ field: key, text: _voteText }); // named by _applyExtractionGates when the bill is held
           }
         }
         // 2026-12-31 (B3): a read date that disagrees with the printed Days column. The reader keeps the billing-period count when the
@@ -5839,6 +5640,16 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
           const _nd = b._numberOfDaysCheck;
           if (_nd && _nd.printedDaysAgree && /^billing period \(the read dates give/.test(String(_nd.source || '')) && !b._userCorrected_MeterReadEnd && !b._userCorrected_MeterReadStart)
             _pushGateReason(b, 'The meter row prints ' + _nd.printedDays + ' days (the billing period is ' + _nd.periodDays + ' days), but its read dates ' + (b.MeterReadStart || '?') + ' to ' + (b.MeterReadEnd || '?') + ' are ' + _nd.readDays + ' days. A read date was misread. Check the PDF.', ['MeterReadStart', 'MeterReadEnd']);
+          // 2026-12-31 (gap): a kW line (Facilities, Demand or TDC) whose printed charge is not quantity x printed rate x the printed
+          // days fraction (the line has one quantity, no repair of one digit fits). The reader then changed the RATE to charge /
+          // quantity (_rate_repair_*, reason charge_div_qty), which hides a misread kW digit. The kW, the rate or the charge was
+          // misread and the page cannot say which: the bill is held with the numbers. Nothing is replaced. A line with a printed
+          // "(for N of M days)" fraction has the fraction inside the test (the reader's own check), so a right line is not held.
+          for (const [_chgKey, _chgLabel, _qtyKey] of [['FacilitiesCharge', 'Facilities Chg', 'FacilitiesKW'], ['BilledKWCharge', 'Demand Chg', 'BilledKW'], ['TDCCharge', 'TDC Chg', 'TDCkW']]) {
+            const _rr = b['_rate_repair_' + _chgKey];
+            if (!_rr || _rr.reason !== 'charge_div_qty' || b['_userCorrected_' + _qtyKey] || !(_rr.qty > 0) || !(_rr.ocrRate > 0)) continue;
+            _pushGateReason(b, _chgLabel + ': ' + _rr.qty + ' kW x the printed rate $' + _rr.ocrRate + (_rr.prorationNum && _rr.prorationDen ? ' x ' + _rr.prorationNum + '/' + _rr.prorationDen + ' days' : '') + ' gives $' + (_rr.qty * _rr.ocrRate * (_rr.prorationNum && _rr.prorationDen ? _rr.prorationNum / _rr.prorationDen : 1)).toFixed(2) + ', but the printed charge is $' + Number(_rr.charge).toFixed(2) + '. The kW (' + _qtyKey + '), the rate or the charge was misread. Check the PDF.', [_qtyKey, _chgKey]);
+          }
           const _rs = String(b.RateSchedule || '').trim().toUpperCase();
           if (_rs && !b._userCorrected_RateSchedule && !UTILITY_E_RATE_SCHEDULE_SHAPE.test(_rs))
             _pushGateReason(b, 'Rate schedule ' + b.RateSchedule + ' is not a rate schedule code of this utility (a digit, a service class such as MGS or LGS, and one to three letters). A letter was misread. Check the PDF.', ['RateSchedule']);

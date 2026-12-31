@@ -3192,7 +3192,8 @@ function _evgReadProration(block) {
   if (!m) return null;
   const num = parseInt(m[1], 10);
   const den = m[2] ? parseInt(m[2], 10) : null;
-  if (!(num > 0) || (den !== null && !(den >= num && den <= 366))) return null;
+  // N may be larger than Y: a meter read period of 39 days on a 30-day bill prints "(for 39 of 30 days)" (2026-12-31).
+  if (!(num > 0) || num > 366 || (den !== null && !(den > 0 && den <= 366))) return null;
   return { num, den };
 }
 // The ONE rule for a part's day fraction when the printed Y was misread or cut. The parts of one charge share one
@@ -4940,10 +4941,14 @@ function _extractEvergy(t, acctOverride, addrOverride) {
   // garbage characters like trailing 'i' or '(2' before the newline). Anchor the
   // qty capture off the "for" keyword instead of off "kW at" so we don't depend
   // on the garbage characters between qty and the kW token.
-  const tdcKW =
-    tc
-      .match(new RegExp(_EVG_KW.TDCCharge + '[\\u0000-\\uFFFF]{0,150}?for[ \\t\\n\\r]+([0-9,]+\\.[0-9]{2,})', 'i'))?.[1]
-      ?.replace(/,/g, '') || null;
+  // 2026-12-31: the number is a kW only when the unit that follows it is kW. A rate schedule that bills TDC per kWh prints
+  // "TDC Chg ... for 497.3878 kWh at $0.01013 per kWh": that number is a kWh quantity, TDCkW stays null. Characters
+  // of OCR garbage between the number and its unit stay allowed; an unreadable unit keeps the number (as before).
+  const _tdcQtyM = tc.match(
+    new RegExp(_EVG_KW.TDCCharge + '[\\u0000-\\uFFFF]{0,150}?for[ \\t\\n\\r]+([0-9,]+\\.[0-9]{2,})([\\u0000-\\uFFFF]{0,60})', 'i'),
+  );
+  const _tdcUnitM = _tdcQtyM ? _tdcQtyM[2].match(/k\s?w(h?)(?![a-z])/i) : null;
+  const tdcKW = _tdcQtyM && !(_tdcUnitM && _tdcUnitM[1]) ? _tdcQtyM[1].replace(/,/g, '') || null : null;
   const tdcChg = xChg(_EVG_KW.TDCCharge, null, 'TDCCharge');
   // RkVA charge (reactive power)
   // The kVAR qty on the bill is the OVERAGE above 50% of billing kW demand, not total reactive.
@@ -6199,6 +6204,8 @@ function _extractEvergy(t, acctOverride, addrOverride) {
             derivedRate: _newRate,
             charge: chargeVal,
             qty: parts[0].qty,
+            prorationNum: _pr.prorationNum || null,
+            prorationDen: _pr.prorationDen || null,
             reason: _repairedRate !== null ? 'digit_repair' : 'charge_div_qty',
           };
           // ade32899: the top-level result.<X>Rate field was already snapshotted
@@ -6277,8 +6284,8 @@ function _extractEvergy(t, acctOverride, addrOverride) {
           } else if (!allSameKW) {
             // Different kW values across parts (unusual) — leave as-is
           }
-        } else if (parts.length > 0) {
-          // Missing kW — recover from the first part
+        } else if (parts.length > 0 && !/h/i.test(String(parts[0].unit || ''))) {
+          // Missing kW — recover from the first part (a quantity printed in kWh is never a kW: 2026-12-31)
           result[qtyField] = parts[0].qty.toFixed(4);
           result['_rate_filled_' + qtyField] = true;
         }
@@ -6395,7 +6402,7 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     // but we can derive it from the charge and a known TDC rate from the raw text
     if (!result._rates.TDCCharge && result.TDCCharge) {
       // Look for TDC rate directly in the text
-      const tdcRateM = t.match(/TD[CG]\s+(?:Ch[gaq9]|C[HhNnRr][Gg]|Gh[gq9])[\s\S]{0,100}?\$?([\d.]+)\s*per\s+k[Ww]/i);
+      const tdcRateM = t.match(/TD[CG]\s+(?:Ch[gaq9]|C[HhNnRr][Gg]|Gh[gq9])[\s\S]{0,100}?\$?([\d.]+)\s*per\s+k[Ww](?![hH])/i);
       if (tdcRateM) {
         const tdcRate = parseFloat(tdcRateM[1]);
         const tdcCharge = parseBillNumber(result.TDCCharge);
