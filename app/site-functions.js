@@ -2532,6 +2532,7 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.31.534', date: '2026-12-31', title: 'Equipment Matrix and Calendar open faster', items: [ { type: 'fix', text: 'Equipment Matrix: the Audit, Counts, Sequence and Summary views open faster. The numbers are the same.' }, { type: 'fix', text: 'Calendar: the to-do card opens faster, and a change of another person shows at once in the counts and the list.' }, { type: 'fix', text: 'Equipment Check: the loading line of the trend folder shows once.' }, ] },
   { v: 'v2026.12.31.533', date: '2026-12-31', title: 'Equipment Check: the graph of each problem, one page for all equipment',
     items: [
       { type: 'new', text: 'Equipment Check: a click on a problem opens the graph with the points of that problem, at the time when it happened. The graph has ranges, averages, templates, an export, and the air handler of the unit.' },

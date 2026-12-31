@@ -5171,7 +5171,8 @@ function emUpdateStickyOffsets() {
       left +
       'px; background:var(--s1) !important; z-index:10; }';
   }
-  styleEl.textContent = css;
+  // Setting the text of a style element, even to the same text, makes the browser parse the rules again and work out the style and the layout of every cell again (the next read of a width is a second full layout).
+  if (styleEl.textContent !== css) styleEl.textContent = css;
 }
 
 /* A remote update of this project's matrix redraws the open page. chDropStoreCaches (below) marks the
@@ -5806,7 +5807,7 @@ function emApplyZoom() {
       styleEl.id = 'em-zoom-style';
       document.head.appendChild(styleEl);
     }
-    styleEl.textContent =
+    var zoomCss =
       '#em-table-wrap td { font-size: ' +
       tdFs +
       'px; padding: ' +
@@ -5821,6 +5822,7 @@ function emApplyZoom() {
       'px ' +
       thPadH +
       'px; }';
+    if (styleEl.textContent !== zoomCss) styleEl.textContent = zoomCss; // the same text again would make the browser lay out every cell again
   }
 
   var label = document.getElementById('em-zoom-label');
@@ -6047,7 +6049,7 @@ function emGetColDefs(projId) {
    equipTypes = array of unique category strings present in the data/filter.
    When multiple equipment types are visible ("All Types"), the UNION of all
    required categories is shown. Cells are blank/gray for non-applicable types.  */
-function emGetAuditColDefs(filteredRows) {
+function emGetAuditColDefs(filteredRows, pid, maps) {
   // Collect the equipment types present in these rows
   var typeSet = {};
   for (var ri = 0; ri < filteredRows.length; ri++) {
@@ -6140,16 +6142,13 @@ function emGetAuditColDefs(filteredRows) {
   // CHANGE 1 (1fc747b4): Build a set of category keys that have at least one match
   // across the filtered rows so optional zero-match columns can be hidden.
   // Required columns are always kept (red "not found" cells are intentional audit findings).
-  // emComputeCompliance is cached by row.id so this scan is cheap on repeat renders.
+  // The scan reads the same result as the cells of the render (emAuditCompliance: accepted maps and flags of the unit), so each unit is worked out once, and a point that a
+  // person mapped keeps its column.
   var coveredCatKeys = {};
   for (var si = 0; si < filteredRows.length; si++) {
     var sRow = filteredRows[si];
     if (!sRow.category || !EM_POINT_CATEGORIES[sRow.category]) continue;
-    // Left as no-flags call intentionally: only .coveredPoints is read below, and
-    // coveredPoints is flag-invariant (config flags only ever gate naPoints/missingPoints
-    // inside emComputeCompliance, never the point-name-matching pass that builds
-    // coveredPoints) — so passing real flags here would be a provable no-op.
-    var sCompliance = emComputeCompliance(sRow);
+    var sCompliance = emAuditCompliance(sRow, pid, maps);
     for (var sci = 0; sci < sCompliance.coveredPoints.length; sci++) {
       coveredCatKeys[sCompliance.coveredPoints[sci].categoryKey] = true;
     }
@@ -6447,7 +6446,10 @@ function emRowPointCountExact(row) {
    tells the points apart. emPointBaseName removes it, so recognition and mapping read the plain name. */
 var EM_REPEAT_SUFFIX_RE = / \{[^{}]+\}$/;
 function emPointBaseName(storedName) {
-  return typeof storedName === 'string' ? storedName.replace(EM_REPEAT_SUFFIX_RE, '') : storedName;
+  // The suffix ends in "}" (EM_REPEAT_SUFFIX_RE needs it at the end): a name that does not end in "}" is already the plain name (this runs about 1.5 million times for a large matrix).
+  if (typeof storedName !== 'string') return storedName;
+  if (storedName.charCodeAt(storedName.length - 1) !== 125) return storedName;
+  return storedName.replace(EM_REPEAT_SUFFIX_RE, '');
 }
 function emRepeatedPointStoredName(storedPoints, pointName, pointPath) {
   if (!Object.prototype.hasOwnProperty.call(storedPoints, pointName)) return pointName;
@@ -6517,32 +6519,43 @@ function emPointTotal(rows) {
 var _emCompMemo = null;
 var _emCompMemoPid = '';
 var _emScoreMemo = null;
-var _emAuditCompKeep = { epoch: null, pid: '', mapsSig: '', byRow: new WeakMap() };
+var _emAuditCompKeep = { epoch: null, pid: '', mapsSig: '', maps: null, dataVer: null, byRow: new WeakMap() };
+function _emDataVer() {
+  return window.DB && typeof window.DB.dataVersion === 'function' ? window.DB.dataVersion() : null;
+}
+// The signature of the maps is worked out once for each maps array and DB.dataVersion() (the caller of one pass passes the same array for every row, and the stored maps array is changed in place
+// only by a DB.set that counts a new data version): a call for a row does not stringify the maps again. With no DB.dataVersion the signature is worked out on every call.
 function emAuditCompKeepCheck(pid, maps) {
-  var mapsSig = JSON.stringify(maps || []);
   var keep = _emAuditCompKeep;
+  var dataVer = _emDataVer();
+  if (dataVer !== null && keep.dataVer === dataVer && keep.epoch === _emComplianceCache && keep.maps === maps && maps && String(keep.pid) === String(pid)) return keep;
+  var mapsSig = JSON.stringify(maps || []);
   if (keep.epoch !== _emComplianceCache || String(keep.pid) !== String(pid) || keep.mapsSig !== mapsSig) {
-    _emAuditCompKeep = { epoch: _emComplianceCache, pid: pid, mapsSig: mapsSig, byRow: new WeakMap() };
+    _emAuditCompKeep = { epoch: _emComplianceCache, pid: pid, mapsSig: mapsSig, maps: maps, dataVer: dataVer, byRow: new WeakMap() };
+  } else {
+    keep.maps = maps;
+    keep.dataVer = dataVer;
   }
+  return _emAuditCompKeep;
+}
+// One result for a row object, the project, the maps (by content), the flags (by content) and the cache epoch, in a render or outside one (the Audit scores of the pills,
+// the footer and the report read the same rows again; before, only a call inside a render kept its result and the other calls worked every unit out again).
+function emAuditCompKept(r, pid, maps, rowFlags) {
+  var keep = emAuditCompKeepCheck(pid, maps);
+  var flagsSig = JSON.stringify(rowFlags);
+  var kept = keep.byRow.get(r);
+  if (kept && kept.flagsSig === flagsSig) return kept.c;
+  var comp = emComputeCompliance(r, rowFlags, maps);
+  keep.byRow.set(r, { flagsSig: flagsSig, c: comp });
+  return comp;
 }
 function emAuditCompliance(r, pid, maps, flags) {
   var rowFlags = flags || emLoadEquipConfigFlags(pid, r.id);
-  if (!_emCompMemo || String(pid) !== String(_emCompMemoPid)) return emComputeCompliance(r, rowFlags, maps);
+  if (!_emCompMemo || String(pid) !== String(_emCompMemoPid)) return emAuditCompKept(r, pid, maps, rowFlags);
   var m = _emCompMemo[r.id];
   // The memo is keyed by row id, but two row objects can share one id (the audit score works on a consolidated copy of a plant row): another object gets its own result, never the one of the first object.
-  if (m && m.row !== r) return emComputeCompliance(r, rowFlags, maps);
-  if (!m) {
-    var flagsSig = JSON.stringify(rowFlags);
-    var kept = _emAuditCompKeep.byRow.get(r);
-    var comp;
-    if (kept && kept.flagsSig === flagsSig) {
-      comp = kept.c;
-    } else {
-      comp = emComputeCompliance(r, rowFlags, maps);
-      _emAuditCompKeep.byRow.set(r, { flagsSig: flagsSig, c: comp });
-    }
-    m = _emCompMemo[r.id] = { c: comp, s: null, row: r };
-  }
+  if (m && m.row !== r) return emAuditCompKept(r, pid, maps, rowFlags);
+  if (!m) m = _emCompMemo[r.id] = { c: emAuditCompKept(r, pid, maps, rowFlags), s: null, row: r };
   return m.c;
 }
 // Runs fn with the compliance memo on for project pid: the memo that an Audit render uses, now also for any other caller that reads the compliance of the same rows many times
@@ -12702,7 +12715,7 @@ function emRenderAuditTableBody(data, filters) {
   });
 
   // Build column defs from filtered rows so category columns match what's visible
-  var defs = emGetAuditColDefs(filtered);
+  var defs = emGetAuditColDefs(filtered, _auditPid, _auditMaps);
 
   // ── Sort ──
   if (_emSortCol !== null) {
@@ -25088,13 +25101,22 @@ EM_POINT_CATEGORIES._broadcast = [
    - Strips numeric suffixes (removes unit numbers like "1", "2" etc.)
      but keeps them in original for display
    - Collapses whitespace                                                 */
+// One result for each name: the same few thousand names are normalized about 650,000 times in one Equipment Matrix open. A pure function of the name; the table is cleared when large.
+var _emNormNameMemo = new Map();
 function emNormalizePointName(name) {
   if (!name) return '';
-  return name
+  var kept = _emNormNameMemo.get(name);
+  if (kept !== undefined) return kept;
+  var normalized = name
     .toLowerCase()
     .replace(/[_\-\/\.#]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  if (typeof name === 'string') {
+    if (_emNormNameMemo.size >= 100000) _emNormNameMemo.clear();
+    _emNormNameMemo.set(name, normalized);
+  }
+  return normalized;
 }
 
 /* ── emNormalizePointNameStrip ─────────────────────────────────────────────
@@ -28492,12 +28514,27 @@ function emIsColumnKey(name) {
 // A column key that the unit holds comes from its raw points. The column covers a key only when a raw point behind it is not disproved:
 // a raw point is disproved when a negative guard of the key rejects its name, or when the name matcher places it on the partner key of a command/feedback pair.
 // A column with no raw point behind it (an enriched import) is never disproved. Returns true when the column must not cover the key (2026-12-29).
-function emColumnCoverDisproved(equipRow, columnKey, categoryDef, customMappings) {
+// sourcesByColumn (optional): an object that one emComputeCompliance call passes to every call here. The first call fills it with { column key: [raw names] } from one pass over the raw points;
+// the next calls read it. Without it every call maps every raw point of the unit again (96,000 calls x about 40 points for a large matrix).
+function emColumnCoverDisproved(equipRow, columnKey, categoryDef, customMappings, sourcesByColumn) {
   var rawPoints = equipRow && equipRow.pointsRaw;
   if (!rawPoints || Array.isArray(rawPoints) || !categoryDef) return false;
-  var sources = Object.keys(rawPoints).filter(function (rawName) {
-    return emMapPointToColumn(rawName, null, undefined, equipRow.category) === columnKey;
-  });
+  var sources;
+  if (sourcesByColumn) {
+    if (!sourcesByColumn.map) {
+      sourcesByColumn.map = {};
+      Object.keys(rawPoints).forEach(function (rawName) {
+        var mapped = emMapPointToColumn(rawName, null, undefined, equipRow.category);
+        if (mapped === null || mapped === undefined) return; // skip-ok: a raw point with no column is the source of no column; the All Points list shows it
+        (Object.prototype.hasOwnProperty.call(sourcesByColumn.map, mapped) ? sourcesByColumn.map[mapped] : (sourcesByColumn.map[mapped] = [])).push(rawName);
+      });
+    }
+    sources = Object.prototype.hasOwnProperty.call(sourcesByColumn.map, columnKey) ? sourcesByColumn.map[columnKey] : [];
+  } else {
+    sources = Object.keys(rawPoints).filter(function (rawName) {
+      return emMapPointToColumn(rawName, null, undefined, equipRow.category) === columnKey;
+    });
+  }
   if (!sources.length) return false;
   var guards = categoryDef.negativeGuards ? categoryDef.negativeGuards.slice() : [];
   // A point that the name guards of the category reject (see _EM_CAT_NAME_GUARDS) is no cover for the column either.
@@ -28519,6 +28556,7 @@ function emColumnCoverDisproved(equipRow, columnKey, categoryDef, customMappings
 // Fills coveredKeys for every category of the unit that the name matcher left empty and that a point of the unit fits by its parts.
 // A point the name matcher already placed is never moved: this only fills what is empty. values = row.pointsRaw (name -> value).
 function emFillCategoriesByParts(catDefs, rawNames, values, coveredKeys, category) {
+  var classOfName = [];
   for (var d = 0; d < catDefs.length; d++) {
     var def = catDefs[d];
     var spec = EM_KEY_PARTS[def.key];
@@ -28531,7 +28569,8 @@ function emFillCategoriesByParts(catDefs, rawNames, values, coveredKeys, categor
       var pairKey = EM_COMMAND_FEEDBACK_PAIRS[def.key];
       if (pairKey && coveredKeys[pairKey] && coveredKeys[pairKey].rawName === name) continue; // skip-ok: the point stays on its command key; the feedback key shows as missing or unproven in the audit
       if (_EM_CAT_NAME_GUARDS[def.key] && _EM_CAT_NAME_GUARDS[def.key].test(name)) continue; // skip-ok: a point that is not this thing never fills the key (see _EM_CAT_NAME_GUARDS)
-      if (!emPointMatchesKeyParts(emClassifyPoint(name, values && values[name]), spec, name, category)) continue;
+      var classified = classOfName[i] || (classOfName[i] = emClassifyPoint(name, values && values[name])); // one classification of each name for all the keys of this call
+      if (!emPointMatchesKeyParts(classified, spec, name, category)) continue;
       if (!chosenName) chosenName = name;
       if (!spec.prefer || spec.prefer.test(name)) {
         chosenName = name;
@@ -28638,6 +28677,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
   // Build a set of covered category keys from matching point names
   var coveredKeys = {}; // key -> match result
   var coveredPoints = [];
+  var _coverSources = {}; // filled by the first emColumnCoverDisproved call of this unit: one pass over the raw points, not one per column key
 
   for (var ri = 0; ri < rawNames.length; ri++) {
     var pName = rawNames[ri];
@@ -28654,7 +28694,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
       var _passDef = catDefs.filter(function (def) {
         return def.key === _catInfo.catKey;
       })[0];
-      if (emColumnCoverDisproved(equipRow, pName, _passDef, customMappings)) continue; // skip-ok: the key shows as missing in the audit; the point stays in the Equipment Matrix
+      if (emColumnCoverDisproved(equipRow, pName, _passDef, customMappings, _coverSources)) continue; // skip-ok: the key shows as missing in the audit; the point stays in the Equipment Matrix
       match = {
         categoryKey: _catInfo.catKey,
         categoryLabel: _catInfo.catLabel,
@@ -28674,7 +28714,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
         var _matchedDef = catDefs.filter(function (def) {
           return def.key === match.categoryKey;
         })[0];
-        if (emColumnCoverDisproved(equipRow, pName, _matchedDef, customMappings)) match = null;
+        if (emColumnCoverDisproved(equipRow, pName, _matchedDef, customMappings, _coverSources)) match = null;
       }
     }
     // An alarm limit ("Low ...", "High ...", "... Limit") is never a measured value: the name matcher (tier 2 and above) does not count it for a key
@@ -29683,14 +29723,11 @@ function emExecuteCreateBuildings() {
    Custom mappings take priority over all 3 auto-match tiers.           */
 function emNormalizePointWithCustom(rawName, equipCategory, customMappings) {
   var maps = customMappings || [];
-  // Phase E (Section A3): filter pending/dismissed before the lookup loop.
-  // Missing status field → accepted (backward-compat, Section A1).
-  maps = maps.filter(function (m) {
-    return !m.status || m.status === 'accepted';
-  });
   var normRaw = emNormalizePointName(rawName);
   for (var mi = 0; mi < maps.length; mi++) {
     var m = maps[mi];
+    // Phase E (Section A3): pending/dismissed entries are skipped. Missing status field → accepted (backward-compat, Section A1).
+    if (m.status && m.status !== 'accepted') continue;
     if (!m.rawName || !m.categoryKey) continue;
     if ((!m.equipCategory || m.equipCategory === equipCategory) && emNormalizePointName(m.rawName) === normRaw) {
       // Custom mapping: tier 0 (highest priority), confidence 'custom'

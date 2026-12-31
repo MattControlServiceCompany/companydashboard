@@ -186,6 +186,140 @@ t('a heavy section starts after the paint; drawNow draws at once and cancels a w
   assert.deepStrictEqual(drawn, ['light']);
 });
 
+// ---- round 2 (2026-12-31): slow helpers called thousands of times ----
+// the time of a day is worked out once for each stored time: formatToParts is the slow step
+t('calendarDay and eventCoverage read one stored time once: formatToParts runs once for each distinct time, the values are the plain ones', () => {
+  const real = Intl.DateTimeFormat.prototype.formatToParts;
+  let parts = 0;
+  Intl.DateTimeFormat.prototype.formatToParts = function () {
+    parts++;
+    return real.apply(this, arguments);
+  };
+  try {
+    const times = [];
+    for (let i = 0; i < 20; i++) times.push(at('2026-12-' + String(1 + (i % 10)).padStart(2, '0'), 7 + (i % 5)).replace(/:00:00/, ':' + String(i % 7).padStart(2, '0') + ':00'));
+    const distinct = new Set(times).size;
+    const plain = times.map((x) => CD.calendarDay(x, 'America/New_York'));
+    parts = 0;
+    for (let r = 0; r < 50; r++) times.forEach((x, i) => assert.strictEqual(CD.calendarDay(x, 'America/New_York'), plain[i]));
+    assert.strictEqual(parts, 0, 'the second pass reads the kept days: ' + parts + ' formatToParts calls');
+    // the plain formatter agrees with the kept values (the same day, in the time zone of the call)
+    const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+    times.forEach((x, i) => assert.strictEqual(plain[i], f.format(new Date(x)), 'day of ' + x));
+    // a time near midnight gives the day of the time zone asked for, not the one kept for another zone
+    assert.strictEqual(CD.calendarDay('2026-12-05T03:30:00Z', 'America/Chicago'), '2026-12-04');
+    assert.strictEqual(CD.calendarDay('2026-12-05T03:30:00Z', 'UTC'), '2026-12-05');
+    assert.strictEqual(CD.calendarDay('2026-12-05', 'UTC'), '2026-12-05');
+    assert.ok(distinct > 5);
+  } finally {
+    Intl.DateTimeFormat.prototype.formatToParts = real;
+  }
+});
+
+t('eventCoverage keeps one result for each event row in the memo of one input; each reader gets its own copy; another input or no memo works it out again', () => {
+  const row = Object.values(events)[3];
+  const ctxOf = (cache, extra) => Object.assign({ tz: TZ, map, snaps, groups, locations: [], effectCache: cache }, extra);
+  const cache = {};
+  const plainRes = BC.eventCoverage(row, ctxOf(undefined));
+  const a = BC.eventCoverage(row, ctxOf(cache));
+  const b = BC.eventCoverage(row, ctxOf(cache));
+  assert.deepStrictEqual(a, plainRes);
+  assert.deepStrictEqual(b, plainRes);
+  assert.notStrictEqual(a, b, 'two readers never share one object');
+  a.hover = 'changed by a reader';
+  assert.strictEqual(BC.eventCoverage(row, ctxOf(cache)).hover, undefined, 'a field that one reader adds is not seen by another');
+  // other inputs: a new snaps object gives a new result, never the kept one
+  const snaps2 = JSON.parse(JSON.stringify(snaps));
+  Object.keys(snaps2).forEach((d) => Object.keys(snaps2[d].rows).forEach((k) => (snaps2[d].rows[k] = [[0, 0, 'unocc']])));
+  const other = BC.eventCoverage(row, ctxOf(cache, { snaps: snaps2 }));
+  assert.deepStrictEqual(other, BC.eventCoverage(row, ctxOf(undefined, { snaps: snaps2 })));
+});
+
+// ---- app/equipment-matrix.js: the rows of the Equipment Matrix are worked out once ----
+const EMSRC = fs.readFileSync(path.join(__dirname, '..', 'app', 'equipment-matrix.js'), 'utf8').replace(/\r\n/g, '\n');
+const slice = (from, to) => {
+  const a = EMSRC.indexOf(from);
+  const b = EMSRC.indexOf(to, a);
+  assert.ok(a >= 0 && b > a, 'source part found: ' + from);
+  return EMSRC.slice(a, b);
+};
+t('emColumnCoverDisproved: one pass over the raw points gives the same answer as one pass for each column key', () => {
+  const body = slice('function emColumnCoverDisproved(', '// Fills coveredKeys for every category');
+  let mapCalls = 0;
+  const sandbox = {
+    _EM_CAT_NAME_GUARDS: { a: /never/i },
+    EM_COMMAND_FEEDBACK_PAIRS: {},
+    emMapPointToColumn: (name) => {
+      mapCalls++;
+      return name.indexOf('Temp') >= 0 ? 'zoneTemp' : name.indexOf('Sp') >= 0 ? 'zoneSp' : null;
+    },
+    emNormalizePointWithCustom: () => null,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(body + '\nthis.f = emColumnCoverDisproved;', sandbox);
+  const row = { category: 'vav', pointsRaw: { 'Zone Temp': 1, 'Zone Temp Never': 2, 'Room Sp': 3, Other: 4 } };
+  const defA = { key: 'a' };
+  const defB = { key: 'b' };
+  const keys = [['zoneTemp', defA], ['zoneSp', defB], ['none', defA], ['zoneTemp', defB]];
+  const plain = keys.map(([k, d]) => sandbox.f(row, k, d, []));
+  const plainCalls = mapCalls;
+  mapCalls = 0;
+  const holder = {};
+  const shared = keys.map(([k, d]) => sandbox.f(row, k, d, [], holder));
+  assert.deepStrictEqual(shared, plain);
+  assert.strictEqual(mapCalls, Object.keys(row.pointsRaw).length, 'one pass: ' + mapCalls + ' mappings for ' + keys.length + ' keys (plain ' + plainCalls + ')');
+  assert.ok(plainCalls === keys.length * Object.keys(row.pointsRaw).length);
+});
+
+t('emAuditCompliance keeps one result for a row object, also outside a render; a changed row, flags, maps, project or cache epoch gives a new result', () => {
+  const body = slice('var _emCompMemo = null;', 'function emAuditSeqReadiness(');
+  let computes = 0;
+  let version = 1;
+  const maps = [{ rawName: 'x', categoryKey: 'k' }];
+  const sandbox = {
+    window: { DB: { dataVersion: () => version } },
+    String,
+    JSON,
+    WeakMap,
+    _emComplianceCache: {},
+    emLoadEquipConfigFlags: () => ({}),
+    emComputeCompliance: (r, flags, maps) => {
+      computes++;
+      return { id: r.id, n: JSON.stringify(flags) + JSON.stringify(maps) };
+    },
+    emLoadCustomMappings: () => maps,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(body + '\nthis.ac = emAuditCompliance; this.wm = emWithComplianceMemo;', sandbox);
+  const row = { id: 'r1' };
+  const a = sandbox.ac(row, 'p1', maps, { f: 1 });
+  sandbox.ac(row, 'p1', maps, { f: 1 });
+  sandbox.wm('p1', () => sandbox.ac(row, 'p1', maps, { f: 1 }));
+  assert.strictEqual(computes, 1, 'three reads of one row object: ' + computes + ' computes');
+  assert.strictEqual(sandbox.ac(row, 'p1', maps, { f: 1 }), a, 'the kept object is the one returned');
+  sandbox.ac(row, 'p1', maps, { f: 2 });
+  assert.strictEqual(computes, 2, 'other flags: a new result');
+  sandbox.ac(row, 'p1', [{ rawName: 'x', categoryKey: 'other' }], { f: 2 });
+  assert.strictEqual(computes, 3, 'other maps: a new result');
+  sandbox.ac(row, 'p2', maps, { f: 2 });
+  assert.strictEqual(computes, 4, 'other project: a new result');
+  sandbox.ac({ id: 'r1' }, 'p2', maps, { f: 2 });
+  assert.strictEqual(computes, 5, 'another row object (an edit makes one): a new result');
+  // the stored maps array changed in place and saved (a new data version): a new result
+  sandbox.ac(row, 'p3', maps, { f: 2 });
+  const before = computes;
+  maps[0].categoryKey = 'changed';
+  version = 2;
+  sandbox.ac(row, 'p3', maps, { f: 2 });
+  assert.strictEqual(computes, before + 1, 'maps changed in place with a new data version: a new result');
+  // a cache reset of the file (emSaveMatrix, emBustAllCaches) replaces _emComplianceCache: a new result
+  sandbox.ac(row, 'p3', maps, { f: 2 });
+  const before2 = computes;
+  vm.runInContext('_emComplianceCache = {};', sandbox);
+  sandbox.ac(row, 'p3', maps, { f: 2 });
+  assert.strictEqual(computes, before2 + 1, 'cache epoch changed: a new result');
+});
+
 BC.coverageOf = realCoverage;
 BD.effectiveBlocksOn = realBlocks;
 console.log(pass + ' passed');

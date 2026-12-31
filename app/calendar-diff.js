@@ -119,14 +119,31 @@
   // A date-only value ("2026-10-20") is already a calendar day. It must NOT go through Date, which reads it as UTC midnight.
   var DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
   var _fmt = {};
+  // The day of one stored time never changes (the time zone rules are fixed), and one render asks for the same few hundred times thousands of times (the to-do list, the period list and the coverage each read the start and the end of every event):
+  // formatToParts is the slow step, so each (time zone, stored time) is worked out once. The kept strings are values; the table is cleared when it is large.
+  var _dayMemo = {};
+  var _dayMemoSize = 0;
   function calendarDay(iso, tz) {
     if (DATE_ONLY.test(iso)) return iso;
+    var byTz = _dayMemo[tz] || (_dayMemo[tz] = new Map());
+    var kept = byTz.get(iso);
+    if (kept !== undefined) return kept;
     var f = (_fmt[tz] = _fmt[tz] || new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }));
     var o = {};
     f.formatToParts(new Date(iso)).forEach(function (x) {
       o[x.type] = x.value;
     });
-    return o.year + '-' + o.month + '-' + o.day;
+    var day = o.year + '-' + o.month + '-' + o.day;
+    if (typeof iso === 'string') {
+      if (_dayMemoSize >= 50000) {
+        _dayMemo = {};
+        _dayMemoSize = 0;
+        byTz = _dayMemo[tz] = new Map();
+      }
+      byTz.set(iso, day);
+      _dayMemoSize++;
+    }
+    return day;
   }
 
   // A wall-clock time ("2026-10-30", "18:30") in the time zone tz as an ISO time. '' when the time is not HH:MM.
