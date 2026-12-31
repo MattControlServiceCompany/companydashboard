@@ -433,7 +433,7 @@ async function run(context) {
     return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 5).join(' ; ') : 'headline "' + card.headline + '", 3 lines + "' + card.more + '", the covered event is not listed, each line names the 9:00 PM end' };
   });
 
-  // ======================= VAV Check page and Excel =======================
+  // ======================= Equipment Check page (boxes) and Excel =======================
   const vavState = { rows: [], summary: '' };
   await feature(context, 'bas.vav-check-page', async () => {
     const problems = [];
@@ -449,53 +449,47 @@ async function run(context) {
     Object.keys(boxes).forEach((program) => rows.push(...F.boxRows(F.LOC_A, program, boxes[program].over)));
     const text = F.csvText(rows);
     save('vav-report.csv', text);
-    await page.click('[data-sidebar-id="vavcheck"]');
-    await page.waitForSelector('#vavcheck-host .vc');
-    await page.selectOption('#vc-project', pid);
-    await page.setInputFiles('#vc-file', { name: 'report1700000000000.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
-    await page.waitForSelector('#vc-summary');
-    const summary = await page.innerText('#vc-summary');
-    const wantAttention = answers.VAV_BOXES.filter((box) => box.result === 'Needs attention').length;
-    const wantPartial = answers.VAV_BOXES.filter((box) => box.result === 'Not fully tested').length;
-    const wantSummary = knownValue(5) + ' boxes: 0 pass, ' + wantAttention + ' need attention, ' + wantPartial + ' not fully tested';
-    if (summary !== wantSummary) problems.push('summary "' + summary + '" expected "' + wantSummary + '"');
-    const table = await page.evaluate(() => ({ heads: [...document.querySelectorAll('#vc-table thead tr:nth-child(2) th')].map((th) => th.textContent.trim()), rows: [...document.querySelectorAll('#vc-table tbody tr.vc-row')].map((tr) => ({ box: tr.querySelector('.vc-tag').textContent, cells: [...tr.querySelectorAll('td')].map((td) => td.textContent.replace(/\s+/g, ' ').trim()) })) }));
-    save('vav-table.json', JSON.stringify(table, null, 1));
+    await page.click('[data-sidebar-id="equipcheck"]');
+    await page.waitForSelector('#ec-proj');
+    await page.selectOption('#ec-proj', pid);
+    await page.setInputFiles('#ec-file-points', { name: 'report1700000000000.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+    await page.waitForSelector('tbody.ec-ug', { timeout: 30000 });
+    const wantAttention = answers.VAV_BOXES.filter((box) => box.result === 'Needs attention');
+    const count = await page.innerText('#ec-count');
+    if (!new RegExp(' on ' + wantAttention.length + ' units').test(count)) problems.push('count "' + count + '" expected problems on ' + wantAttention.length + ' units');
+    const groups = await page.evaluate(() => [...document.querySelectorAll('tbody.ec-ug')].map((g) => g.innerText.replace(/\s+/g, ' ').trim()));
+    save('vav-table.json', JSON.stringify(groups, null, 1));
     await shot('vav-check');
-    vavState.rows = table.rows; vavState.summary = summary;
-    // the columns of the table: Box, Result, then 10 checks (Room, Points, Network, Airflow, ...)
-    const roomAt = 2 + table.heads.indexOf('Room');
-    const airflowAt = 2 + table.heads.indexOf('Airflow');
+    vavState.rows = groups; vavState.summary = count;
+    // a box needs attention exactly when the answers say so: it has a problem line; a healthy box, a warm room inside its setpoints and a box whose air handler is off have none
     answers.VAV_BOXES.forEach((want) => {
-      const row = table.rows.find((r) => r.box === want.program);
-      if (!row) { problems.push('no row for ' + want.program); return; }
-      if (want.airflow && !new RegExp(want.airflow).test(row.cells[airflowAt])) problems.push(want.program + ' airflow cell "' + row.cells[airflowAt] + '" expected ' + want.airflow);
-      if (want.room && !new RegExp(want.room).test(row.cells[roomAt])) problems.push(want.program + ' room cell "' + row.cells[roomAt] + '" expected ' + want.room);
+      const has = groups.some((g) => g.indexOf(want.program) >= 0);
+      if (want.result === 'Needs attention' && !has) problems.push('no problem line for ' + want.program);
+      if (want.result !== 'Needs attention' && has) problems.push(want.program + ' has a problem line, expected none (' + want.result + ')');
     });
-    // the detail of the box with the airflow problem shows the real values and the allowed difference
-    await page.locator('#vc-table tbody tr.vc-row', { hasText: 'Room 2 - VAV-2' }).first().click();
-    await page.waitForSelector('.vc-dtbl');
-    const detail = await page.innerText('.vc-detail:not([hidden])');
-    if (!/Air Flow 100\.0 cfm, setpoint 300\.0 cfm: off by 200 cfm; allowed 30 cfm/.test(detail)) problems.push('detail of VAV-2 lacks "Air Flow 100.0 cfm, setpoint 300.0 cfm: off by 200 cfm; allowed 30 cfm"');
-    const bad = hygiene('vav page', squashText(await page.innerText('#vavcheck-host')));
+    // the problem of the box with the airflow problem shows the real values and the allowed difference
+    const detail = groups.find((g) => g.indexOf('Room 2 - VAV-2') >= 0) || '';
+    if (!/Air Flow 100\.0 cfm, set point 300\.0 cfm: off by 200 cfm; allowed 30 cfm/.test(detail)) problems.push('the problem of VAV-2 lacks "Air Flow 100.0 cfm, set point 300.0 cfm: off by 200 cfm; allowed 30 cfm": "' + detail.slice(0, 200) + '"');
+    const bad = hygiene('equipment check page', squashText(await page.innerText('#equipcheck-host')));
     if (bad.length) problems.push('hygiene ' + bad.slice(0, 2).join(';'));
-    return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : 'summary "' + summary + '"; VAV-2 airflow CHECK (100 against 300, allowed 30), VAV-3 NOT TESTED while the air handler is Off, VAV-4 room PASS at 74.5 F inside its setpoints, VAV-5 room CHECK. Trend proofs and the box-to-air-handler link are not covered here' };
+    return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : count + '; VAV-2 airflow and VAV-5 room are the problems (100 against 300, allowed 30); VAV-1, VAV-3 (air handler Off: not judged) and VAV-4 (inside its setpoints) have none' };
   });
 
   await feature(context, 'bas.vav-check-excel', async () => {
     const problems = [];
     if (!vavState.rows.length) throw new Error('the VAV Check page was not read');
-    const file = await download(() => page.click('#vc-export'));
+    await page.click('#ec-import');
+    const file = await download(() => page.click('[data-ec-act="excel"]'));
     save('vav-check.xlsx', file.buf);
-    if (!/^vav-check-test-building-\d{4}-\d{2}-\d{2}\.xlsx$/.test(file.name)) problems.push('file name ' + file.name);
+    if (!/^equipment-check-\d{4}-\d{2}-\d{2}\.xlsx$/.test(file.name)) problems.push('file name ' + file.name);
     const sheets = await s9.readXlsx(file.buf);
     const sheet = sheets['VAV Check'];
     if (!sheet) throw new Error('no sheet "VAV Check": ' + Object.keys(sheets).join(','));
     const headers = []; for (let index = 0; sheet[columnLetter(index) + '1'] != null; index++) headers.push(sheet[columnLetter(index) + '1']);
     if (headers.slice(0, 3).join('|') !== 'Area|Box|Result') problems.push('first headings ' + headers.slice(0, 3).join('|'));
     const lines = Object.keys(sheet).filter((key) => /^B\d+$/.test(key) && key !== 'B1').map((key) => +key.slice(1));
-    if (lines.length !== answers.VAV_BOXES.length) problems.push(lines.length + ' box lines, expected ' + answers.VAV_BOXES.length);
-    answers.VAV_BOXES.forEach((want) => {
+    if (lines.length !== answers.VAV_BOXES.filter((box) => box.result === 'Needs attention').length) problems.push(lines.length + ' box lines, expected the boxes that need attention');
+    answers.VAV_BOXES.filter((box) => box.result === 'Needs attention').forEach((want) => {
       const line = lines.find((n) => sheet['B' + n] === want.program);
       if (!line) { problems.push('no line for ' + want.program); return; }
       if (sheet['A' + line] !== 'Wing A') problems.push(want.program + ' area "' + sheet['A' + line] + '"');
@@ -511,7 +505,7 @@ async function run(context) {
     if (!sheets.Reports) problems.push('no sheet "Reports"');
     const bad = hygiene('vav excel', Object.values(sheet).join(' '));
     if (bad.length) problems.push('hygiene ' + bad.slice(0, 2).join(';'));
-    return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : file.name + ': 5 boxes, results and check states equal the known answers; the values cell of VAV-2 holds "off by 200 cfm; allowed 30 cfm"' };
+    return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : file.name + ': the boxes that need attention: results and check states equal the known answers; the values cell of VAV-2 holds "off by 200 cfm; allowed 30 cfm"' };
   });
 
   // ======================= Trends: import, savings, export zip =======================
@@ -606,7 +600,7 @@ async function run(context) {
     return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : 'zip of 4 sources: 2 points merged, columns Supply Fan Status and Supply Air Temp, the broken source and the missing file are named as points with no sample; import result "' + result.slice(0, 90) + '"' };
   });
 
-  // ======================= Trend Graphs page, Faults and energy =======================
+  // ======================= Equipment Check page, trend problems (was: Trend Graphs page, Faults and energy) =======================
   await feature(context, 'bas.trend-graphs-page', async () => {
     const problems = [];
     await fresh();
@@ -632,40 +626,33 @@ async function run(context) {
       const row = (building, equipName, bacnetLocation) => ({ id: building + '||' + equipName, building, equipName, bacnetLocation });
       sset('en_eqmatrix_' + setup.pid, { importedAt: Date.now(), buildings: [], rows: [row('Test Building 1', 'Room 101 - AHU-A', '/Test Site/Test Building 1/Area 5'), row('Test Building 1', 'Room 102 - AHU-B', '/Test Site/Test Building 1/Area 5'), row('Test Building 2', 'Room 201 - AHU-C', '/Test Site/Test Building 2/Area 2'), row('Test Building 2', 'Boiler Room - Hot Water System', '/Test Site/Test Building 2/Area 3')] });
     }, { pid, start: START, step: 15 * 60000, samples: answers.TREND_DAYS * 96 });
-    await page.click('[data-sidebar-id="trendgraphs"]');
-    await page.evaluate(() => { localStorage.removeItem('ch_trendgraphs_tree'); localStorage.removeItem('ch_trendgraphs_tree_open'); _btG = null; btRenderTrendGraphsPage(); });
-    await page.waitForSelector('#tgt-tree .bt-row');
-    await page.waitForSelector('#tg-charts canvas.tg-cv');
-    await sleep(600);
-    const graph = await page.evaluate(() => ({ canvases: [...document.querySelectorAll('#tg-charts canvas.tg-cv')].map((c) => { const r = c.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }), tree: [...document.querySelectorAll('#tgt-tree .bt-label')].map((l) => l.textContent.trim()) }));
-    if (!graph.canvases.length || !graph.canvases.every(([w, h]) => w > 100 && h > 40)) problems.push('graph canvases ' + JSON.stringify(graph.canvases));
-    await page.evaluate(() => { [...document.querySelectorAll('#tgt-tree [role=treeitem]')].filter((r) => r.getAttribute('aria-expanded') === 'false').forEach((r) => r.querySelector('.bt-arrow').click()); });
-    await sleep(200);
-    await page.evaluate(() => { [...document.querySelectorAll('#tgt-tree [role=treeitem]')].filter((r) => r.getAttribute('aria-expanded') === 'false').forEach((r) => r.querySelector('.bt-arrow').click()); });
-    await sleep(200);
-    const treeNames = await page.evaluate(() => [...document.querySelectorAll('#tgt-tree .bt-label')].map((l) => l.textContent.trim()));
-    ['Room 101 - AHU-A', 'Room 102 - AHU-B', 'Room 201 - AHU-C', 'Boiler Room - Hot Water System'].forEach((name) => { if (!treeNames.some((t) => t.includes(name))) problems.push('the tree lacks the unit "' + name + '"'); });
-    await page.click('#tc-seg-faults');
-    await page.waitForSelector('#tc-table tbody tr.tc-row', { timeout: 30000 });
-    await page.waitForFunction(() => !document.getElementById('tc-progress'), null, { timeout: 60000 });
-    await sleep(500);
-    const rows = await page.evaluate(() => [...document.querySelectorAll('#tc-table tbody tr.tc-row')].map((r) => [...r.children].map((td) => td.innerText.replace(/\s+/g, ' ').trim())));
-    save('trend-faults.json', JSON.stringify(rows, null, 1));
+    await page.click('[data-sidebar-id="equipcheck"]');
+    await page.waitForSelector('#ec-proj');
+    await page.selectOption('#ec-proj', pid);
+    await page.waitForSelector('tbody.ec-ug', { timeout: 60000 });
+    let last = '';
+    for (let tries = 0; tries < 60; tries++) { // the checks run in small slices: wait until the list stands still
+      await sleep(700);
+      const now = await page.innerText('#ec-count');
+      if (now === last && !/check/i.test(now)) break;
+      last = now;
+    }
+    const groups = await page.evaluate(() => [...document.querySelectorAll('tbody.ec-ug')].map((g) => g.innerText.replace(/\s+/g, ' ').trim()));
+    save('trend-faults.json', JSON.stringify(groups, null, 1));
     await shot('trend-faults');
-    const hoursOf = (row) => { const m = row && /^([\d,.]+) h/.exec(row[4]); return m ? Number(m[1].replace(/,/g, '')) : null; };
-    const heatRow = rows.find((r) => /AHU-A/.test(r[2]) && /Heating and cooling/.test(r[3]));
-    const fanRow = rows.find((r) => /AHU-C/.test(r[2]) && /Fan runs with no request/.test(r[3]));
-    const waterRow = rows.find((r) => /Hot Water/.test(r[2]) && /reset/i.test(r[3]));
+    const hasHours = (text, hours) => new RegExp('(^|[^\\d,.])' + String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ',?') + '\\s?(hours|hour|h)\\b').test(text);
+    const heatRow = groups.find((g) => /AHU-A/.test(g) && /Heating and cooling/i.test(g));
+    const fanRow = groups.find((g) => /AHU-C/.test(g) && /Fan runs with no request/i.test(g));
+    const waterRow = groups.find((g) => /Hot Water/.test(g) && /reset/i.test(g));
     const checks = [['heating and cooling at the same time (AHU-A)', heatRow, answers.TREND_HOURS.heatCool], ['fan runs with no request (AHU-C)', fanRow, answers.TREND_HOURS.fanNoRequest], ['hot water does not reset (Hot Water System)', waterRow, answers.TREND_HOURS.hotWaterNoReset]];
     checks.forEach(([label, row, want]) => {
-      if (!row) problems.push('no row: ' + label);
-      else if (hoursOf(row) !== want) problems.push(label + ' shows ' + row[4] + ' expected ' + want + ' h');
-      else if (!/Opportunity/.test(row[5])) problems.push(label + ' state "' + row[5] + '" expected Opportunity');
+      if (!row) problems.push('no problem line: ' + label);
+      else if (!hasHours(row, want)) problems.push(label + ' shows "' + row.slice(0, 220) + '" expected ' + want + ' hours');
     });
-    if (rows.some((r) => /AHU-B/.test(r[2]) && /Heating and cooling/.test(r[3]))) problems.push('the clean unit AHU-B is listed for heating and cooling');
-    const bad = hygiene('faults list', rows.map((r) => r.join(' ')).join(' '));
+    if (groups.some((g) => /AHU-B/.test(g) && /Heating and cooling/i.test(g))) problems.push('the clean unit AHU-B is listed for heating and cooling');
+    const bad = hygiene('equipment check problems', groups.join(' '));
     if (bad.length) problems.push('hygiene ' + bad.slice(0, 2).join(';'));
-    return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : graph.canvases.length + ' graph(s) drawn, 4 units in the tree; Faults and energy: heating+cooling ' + answers.TREND_HOURS.heatCool + ' h, fan no request ' + answers.TREND_HOURS.fanNoRequest + ' h, hot water no reset ' + answers.TREND_HOURS.hotWaterNoReset + ' h equal the hours made in the samples; the clean unit has no row' };
+    return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : 'Equipment Check Problems tab: heating+cooling ' + answers.TREND_HOURS.heatCool + ' h, fan no request ' + answers.TREND_HOURS.fanNoRequest + ' h, hot water no reset ' + answers.TREND_HOURS.hotWaterNoReset + ' h equal the hours made in the samples; the clean unit has no line' };
   });
 
   // ======================= Energy Graphics export =======================

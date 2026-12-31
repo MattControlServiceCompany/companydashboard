@@ -72,20 +72,10 @@
    "why": "part \"savings\" is not built yet: no check is written"
   },
   {
-   "id": "page.trend-graphs",
+   "id": "page.equipment-check",
    "part": "savings",
-   "what": "Trend Graphs opens with no error and no write",
-   "opened_by": "sidebar Trend Graphs",
-   "must_show_answers": "",
-   "check": "tools/verify-test-project.js part savings",
-   "state": "not covered",
-   "why": "part \"savings\" is not built yet: no check is written"
-  },
-  {
-   "id": "page.vav-check",
-   "part": "savings",
-   "what": "VAV Check opens with no error and no write",
-   "opened_by": "sidebar VAV Check",
+   "what": "Equipment Check opens with no error and no write",
+   "opened_by": "sidebar Equipment Check",
    "must_show_answers": "",
    "check": "tools/verify-test-project.js part savings",
    "state": "not covered",
@@ -984,12 +974,12 @@
   {
    "id": "bas.trend-graphs-page",
    "part": "bas",
-   "what": "Trend Graphs page: planted heating+cooling hours, fan-no-request hours, hot water no-reset",
+   "what": "Equipment Check page: planted heating+cooling hours, fan-no-request hours, hot water no-reset (Problems tab)",
    "opened_by": "BAS pages",
    "must_show_answers": "",
    "check": "tools/verify-test-project.js part bas",
    "state": "not covered",
-   "why": "the Trend Graphs sidebar page (graphs of the imported trends) is opened by part savings (page.trend-graphs); its graph content is not read"
+   "why": "the Equipment Check sidebar page is opened by part savings (page.equipment-check); the hours are read from its Problems tab"
   },
   {
    "id": "bas.trend-export",
@@ -1014,7 +1004,7 @@
   {
    "id": "bas.vav-check-page",
    "part": "bas",
-   "what": "VAV Check page: box to air handler link, planted problems",
+   "what": "Equipment Check page (boxes): box to air handler link, planted problems",
    "opened_by": "BAS pages",
    "must_show_answers": "",
    "check": "tools/verify-test-project.js part bas",
@@ -1024,7 +1014,7 @@
   {
    "id": "bas.vav-check-excel",
    "part": "bas",
-   "what": "VAV Check Excel and rows (exportExcel, exportRows, exportTrendRows)",
+   "what": "Equipment Check Excel and rows (exportExcel, exportRows, exportTrendRows)",
    "opened_by": "BAS pages",
    "must_show_answers": "",
    "check": "tools/verify-test-project.js part bas",

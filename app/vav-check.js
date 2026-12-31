@@ -2,7 +2,7 @@
 //
 // The ONE place that decides, from WebCTRL point list reports and trend zips, what works, what looks wrong and what the samples
 // have not shown in each VAV box (the box with an Air Flow point and an Air Flow Set Point point). Used by the VAV Check page
-// (app/vav-check-page.js) and by tools/test-vav-check.js. No other file decides a VAV box check.
+// (app/vav-check-data.js) and by tools/test-vav-check.js. No other file decides a VAV box check.
 // Pure: no DOM, no storage, no network. Works as a browser script and as a CommonJS module.
 //
 // Input: the rows of ONE WebCTRL "point list" report (CSV: Location, Control Program, Name, Value, Type, ..., Locked, Path)
@@ -961,6 +961,16 @@
     sensorZero: ['flowSet', 'damper', 'flow'],
     co2: ['co2'],
   };
+  // The names of the trend points that a proof reads (TREND_NEEDS, then the names of each role): the proof of a box knows its points, no name is guessed.
+  function proofPointNames(proof) {
+    var names = [];
+    (TREND_NEEDS[proof] || []).forEach(function (role) {
+      TREND_ROLES[role].forEach(function (name) {
+        if (names.indexOf(name) < 0) names.push(name);
+      });
+    });
+    return names;
+  }
   // The point names of the roles that the required proofs need and that this list of graph point names does not hold, as the names the
   // check looks for ("Zone Airflow Set Point or Flow Set Point"). The checklist of the Equipment Matrix names them for a box.
   function missingTrendRoles(pointNames) {
@@ -1382,7 +1392,7 @@
       for (var n = one.a; n <= one.b; n++) flows.push(rows[n].v.flow);
       var text =
         (one.label === 'low' ? 'Damper at 0% while airflow is called for' : 'Airflow above setpoint with the damper at 0%') + ' from ' + trendClock(one.from) + ' to ' + trendClock(one.to) +
-        ' (' + minutes(one) + ' min): airflow ' + Math.round(Math.min.apply(null, flows)) + ' to ' + Math.round(Math.max.apply(null, flows)) + ' cfm, setpoint ' + Math.round(rows[one.a].v.flowSet) + ' cfm';
+        ' (' + minutes(one) + ' minutes): airflow ' + Math.round(Math.min.apply(null, flows)) + ' to ' + Math.round(Math.max.apply(null, flows)) + ' cfm, setpoint ' + Math.round(rows[one.a].v.flowSet) + ' cfm';
       return trendEntry(STATE.FAIL, text, one.from, one.to, ownCount(rows, 'flow', one.a, one.b));
     }
     var called = trendPeriods(
@@ -1724,6 +1734,7 @@
     TREND_REQUIRED: TREND_REQUIRED,
     TREND_RULE_TEXT: TREND_RULE_TEXT,
     TREND_ROLES: TREND_ROLES,
+    proofPointNames: proofPointNames,
     missingTrendRoles: missingTrendRoles,
     trendEvidence: trendEvidence,
     matchTrendUnit: matchTrendUnit,

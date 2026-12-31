@@ -61,14 +61,17 @@
     var parts = clockParts(ms);
     return parts.day + (withYear ? ', ' + parts.year : '') + ', ' + parts.time;
   }
-  /** "4 h 56 min", "3 d 4 h", "40 min". */
+  function unitWord(count, one, many) {
+    return count + ' ' + (count === 1 ? one : many);
+  }
+  /** Full words, never a short form: "4 hours 56 minutes", "3 days 4 hours", "40 minutes", "1 minute". */
   function durationText(ms) {
     var minutes = Math.max(0, Math.round(ms / MINUTE));
-    if (minutes < 60) return minutes + ' min';
+    if (minutes < 60) return unitWord(minutes, 'minute', 'minutes');
     var hours = Math.floor(minutes / 60);
-    if (hours < 48) return hours + ' h' + (minutes % 60 ? ' ' + (minutes % 60) + ' min' : '');
+    if (hours < 48) return unitWord(hours, 'hour', 'hours') + (minutes % 60 ? ' ' + unitWord(minutes % 60, 'minute', 'minutes') : '');
     var days = Math.floor(hours / 24);
-    return days + ' d' + (hours % 24 ? ' ' + (hours % 24) + ' h' : '');
+    return unitWord(days, 'day', 'days') + (hours % 24 ? ' ' + unitWord(hours % 24, 'hour', 'hours') : '');
   }
   /**
    * A period as text, always from the earlier to the later end. The year is printed on BOTH ends when the two ends are in different years, and on both
@@ -81,10 +84,10 @@
     var last = clockParts(b);
     var currentYear = new Date(now || Date.now()).getFullYear();
     var withYear = first.year !== last.year || first.year !== currentYear;
-    if (a === b) return { text: clockText(a, withYear), durationMs: 0 };
+    if (a === b) return { text: clockText(a, withYear), range: clockText(a, withYear), durationMs: 0 };
     var text =
       first.dayKey === last.dayKey ? clockText(a, withYear) + ' to ' + last.time : clockText(a, withYear) + ' to ' + clockText(b, withYear);
-    return { text: text + ' (' + durationText(b - a) + ')', durationMs: b - a };
+    return { text: text + ' (' + durationText(b - a) + ')', range: text, durationMs: b - a };
   }
 
   // ---- the words of a problem (presentation only; every number is read from the owner's RULES, so no limit is copied) -----------------------------
@@ -200,6 +203,7 @@
     row.todo = cleanText(row.todo);
     row.full = cleanText(row.full || '');
     var period = row.from && row.to ? periodText(row.from, row.to, now) : null;
+    row.pointNames = row.pointNames || [];
     row.since = row.sinceText || (period ? period.text : '');
     row.durationMs = period ? period.durationMs : 0;
     delete row.sinceText;
@@ -248,6 +252,7 @@
             todo: words.todo,
             full: Vav.TREND_LABEL[proof] + ': ' + one.value + ' ' + Vav.TREND_RULE_TEXT[proof],
             rank: 100 + Vav.TREND_ORDER.indexOf(proof),
+            pointNames: Vav.proofPointNames(proof),
             from: one.from || 0,
             to: one.to || 0,
           }, now),
@@ -273,34 +278,22 @@
         todo: DEFAULT_TODO,
         full: result.sentence + (result.formula ? ' How it is worked out: ' + result.formula : ''),
         rank: 200 + index,
+        pointNames: (result.pointNames || []).slice(),
         from: from,
         to: to,
       };
       finishRow(unit, row, now);
       if (result.hours > 0 && (!row.durationMs || result.hours * HOUR < row.durationMs * 0.95)) {
-        row.since += (row.since ? ' ' : '') + '(' + durationText(result.hours * HOUR) + ' of it)';
+        row.since = (row.from && row.to ? periodText(row.from, row.to, now).range : row.since) + ', ' + durationText(result.hours * HOUR) + ' in total'; // the time of the problem inside the period
       }
       return row;
     });
   }
 
   // ---- the units ---------------------------------------------------------------------------------------------------------------------------------------
-  function sameText(a, b) {
-    return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-  }
   /** The path of a WebCTRL location as one comparable text (BasDiff.pathParts is the one reader of a path). */
   function pathText(location) {
     return Diff.pathParts(location).join('/').toLowerCase();
-  }
-  /**
-   * Does a matrix row belong to the building of a VAV Check report? A row with a WebCTRL path names the building as the report does. A row with no path
-   * holds the building name of the project: projectBuilding.holds(row) (btTzBuildingOfUnits) says which one it is.
-   * The ONE rule of the VAV Check page (app/vav-check-page.js) and of this page.
-   */
-  function rowInBuilding(row, building, projectBuilding) {
-    var name = row.bacnetLocation ? Diff.buildingOf(row.bacnetLocation) : row.building || '';
-    if (sameText(name, building)) return true;
-    return !row.bacnetLocation && !!projectBuilding && projectBuilding.holds(row);
   }
   function typeLabel(category, labels) {
     var text = (labels && labels[category]) || category || 'Other';
@@ -333,7 +326,7 @@
   }
   /**
    * Which unit each evaluated box is. evaluated: [{ building (the WebCTRL building of the report), evaluated (VavCheck.evaluate), holds (optional:
-   * btTzBuildingOfUnits result) }]. A box belongs to the ONE unit with its name whose path is the path of the box (rowInBuilding). A box that fits no unit,
+   * btTzBuildingOfUnits result) }]. A box belongs to the ONE unit with its name whose path is the path of the box (BasDiff.rowInBuilding). A box that fits no unit,
    * or several, becomes a unit of its own (extra 'box') so that it is listed and counted. -> { byUnit: { unit id: { box, building } }, extra: [unit] }
    */
   function linkBoxes(units, evaluated, labels) {
@@ -348,7 +341,7 @@
       one.evaluated.boxes.forEach(function (box) {
         var candidates = (byName[box.program] || []).filter(function (unit) {
           var row = { bacnetLocation: unit.path, building: unit.building };
-          if (!rowInBuilding(row, one.building, one.holds)) return false;
+          if (!Diff.rowInBuilding(row, one.building, one.holds)) return false;
           return !unit.path || !box.location || pathText(unit.path) === pathText(box.location);
         });
         if (candidates.length === 1 && !byUnit[candidates[0].id]) {
@@ -565,9 +558,30 @@
         (!s.area || row.area === s.area) &&
         (!s.unitId || row.unitId === s.unitId) &&
         (!f.type || f.type === 'All' || row.type === f.type) &&
-        (!f.kind || f.kind === 'All' || row.kind === f.kind)
+        (!f.kind || f.kind === 'All' || row.kind === f.kind) &&
+        airMatches(row, f)
       );
     });
+  }
+  var AIR_NOT_KNOWN = '__none'; // the value of the "Not known" choice of the air handler filter
+  /**
+   * The air handler filter. f.air: 'All' (or empty), AIR_NOT_KNOWN, or an air handler name. f.airOf(unitId): the air handler text of a box ('' = not known),
+   * null/undefined = the unit is not a box (it has no air handler to filter by, so a chosen air handler does not list it).
+   */
+  function airMatches(row, f) {
+    if (!f.air || f.air === 'All') return true;
+    var air = f.airOf ? f.airOf(row.unitId) : null;
+    if (air === null || air === undefined) return false;
+    return f.air === AIR_NOT_KNOWN ? air === '' : air === f.air;
+  }
+  /** The air handler names that the boxes of these rows have, sorted; [] when no box has one (the filter is not shown then). */
+  function airChoices(rows, airOf) {
+    var names = {};
+    rows.forEach(function (row) {
+      var air = airOf ? airOf(row.unitId) : null;
+      if (air) names[air] = true;
+    });
+    return Object.keys(names).sort(compareNames);
   }
   var NAME_ORDER = typeof Intl !== 'undefined' ? new Intl.Collator('en', { numeric: true, sensitivity: 'base' }) : null;
   function compareNames(a, b) {
@@ -647,7 +661,6 @@
     clockText: clockText,
     durationText: durationText,
     periodText: periodText,
-    rowInBuilding: rowInBuilding,
     pathText: pathText,
     unitsFromMatrix: unitsFromMatrix,
     linkBoxes: linkBoxes,
@@ -659,6 +672,8 @@
     notTestedGroups: notTestedGroups,
     workingUnits: workingUnits,
     filterRows: filterRows,
+    airChoices: airChoices,
+    AIR_NOT_KNOWN: AIR_NOT_KNOWN,
     groupRows: groupRows,
     filterChoices: filterChoices,
     treeUnits: treeUnits,

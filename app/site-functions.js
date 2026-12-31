@@ -2532,6 +2532,13 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.31.533', date: '2026-12-31', title: 'Equipment Check: the graph of each problem, one page for all equipment',
+    items: [
+      { type: 'new', text: 'Equipment Check: a click on a problem opens the graph with the points of that problem, at the time when it happened. The graph has ranges, averages, templates, an export, and the air handler of the unit.' },
+      { type: 'new', text: 'Equipment Check, Import: one place for point list reports, trend zip files, the program update date and the saved reports. A file that is not used is named with its reason.' },
+      { type: 'changed', text: 'The pages Trend Graphs and VAV Check are removed. Their functions are in Equipment Check. All saved reports, results and trends are kept.' },
+      { type: 'fix', text: 'Trend Graph tab of a project: the date and time of the program update is no longer drawn on the chart.' },
+    ] },
   { v: 'v2026.12.31.532', date: '2026-12-31', title: 'Faster clicks; Sync status names the item',
     items: [
       { type: 'changed', text: 'The Calendar, the Dashboard, the Cost Estimate and the Equipment Matrix show a change right after the click. A long calculation shows a note while it runs.' },

@@ -34,6 +34,7 @@ async function main(srv) {
   fs.writeFileSync(file, reportText());
   const backup = seed.buildBackup();
   backup['en_eqmatrix_' + PID] = matrix();
+  backup['en_bas_airsource_' + PID] = { links: { 'Test Building||R5 - VAV-5': { source: 'AHU-1', basis: 'confirmed' } } }; // the air handler of the box with the problem
   const S = await lib.openApp('equipment-check-page', REPO, srv.base);
   try {
     P(S).setDefaultTimeout(15000);
@@ -68,6 +69,16 @@ async function main(srv) {
     check(/Checked so far: 1 of 2 buildings/.test(await P(S).innerText('#ec-count')), 'checked so far: 1 of 2 buildings');
     const ntAfter = await P(S).innerText('#ec-notested summary');
     check(/\(6 units\)/.test(ntAfter), 'every unit without a problem stays counted as not tested (7 units - 1 with a problem): ' + ntAfter);
+
+    console.log('[air handler filter]');
+    check((await P(S).locator('#ec-air').count()) === 1, 'a box has an air handler: the filter "Air handler" is shown next to "Kind of problem"');
+    const airOptions = await P(S).evaluate(() => [...document.getElementById('ec-air').options].map((o) => o.textContent));
+    check(airOptions.join(',') === 'All,AHU-1,Not known', 'the filter lists the air handlers and Not known: ' + airOptions.join(','));
+    await P(S).selectOption('#ec-air', 'AHU-1');
+    check(/^[1-9]\d* problems? on 1 unit/.test(await P(S).innerText('#ec-count')), 'the air handler AHU-1 keeps the box it feeds');
+    await P(S).selectOption('#ec-air', '__none');
+    check(/^0 problems on 0 units/.test(await P(S).innerText('#ec-count')), 'Not known drops the box that has an air handler');
+    await P(S).selectOption('#ec-air', 'All');
 
     console.log('[filters]');
     await P(S).evaluate(() => ecSetSelection({ building: 'Annex' }));
@@ -104,15 +115,22 @@ async function main(srv) {
       check(side <= 0, w + 'x' + h + ': no sideways scroll');
       check(!(await P(S).innerText('#view-equipcheck')).includes('Program updated'), w + 'x' + h + ': no "Program updated" text');
     }
-    console.log('[each page reads its own data]');
-    const own = await P(S).evaluate(() => {
-      const key = 'p|b|Unit 1';
-      btTcEngine.use({ G: { points: [{ unitKey: key, t: [1, 2], y: [1, 2] }], remoteUnits: {} }, tree: { byKey: {} } });
-      const inEquipmentCheck = btTcEngine.unitState(key);
-      btTcMount(); // the Trend Graphs page draws
-      return [inEquipmentCheck, btTcEngine.unitState(key)];
+    console.log('[the old pages are gone, their names still work]');
+    const gone = await P(S).evaluate(() => {
+      const ids = () => [...document.querySelectorAll('#sidebarSortable [data-sidebar-id]')].map((x) => x.getAttribute('data-sidebar-id'));
+      const before = ids();
+      localStorage.setItem('ch_sidebarOrder', JSON.stringify(['trendgraphs', 'vavcheck'].concat(before.slice().reverse()))); // an order saved before part 2 names the old items
+      let error = '';
+      try { _applySidebarOrder(); } catch (e) { error = String(e); }
+      const after = ids();
+      localStorage.removeItem('ch_sidebarOrder');
+      _applySidebarOrder();
+      const open = (id) => { sv(id); const v = document.getElementById('view-equipcheck'); return !!v && v.classList.contains('active'); };
+      return { before, after, error, oldViews: !!document.getElementById('view-trendgraphs') || !!document.getElementById('view-vavcheck'), oldItems: before.filter((x) => x === 'trendgraphs' || x === 'vavcheck'), viaTrend: open('trendgraphs'), viaVav: open('vavcheck') };
     });
-    check(own[0] === 'loaded' && own[1] === 'missing', 'the Trend Graphs page takes its own data back when it draws: ' + own.join(', '));
+    check(!gone.error && gone.after.length === gone.before.length, 'a sidebar order saved before part 2 (it names the old items) is read without an error: ' + (gone.error || 'ok'));
+    check(gone.oldItems.length === 0 && !gone.oldViews, 'the sidebar has no Trend Graphs and no VAV Check item, and the page has no view of them');
+    check(gone.viaTrend && gone.viaVav, 'sv("trendgraphs") and sv("vavcheck") open Equipment Check');
     const errs = S.errors.concat(S.pageErrors);
     check(errs.length === 0, 'no console or page error (' + errs.slice(0, 2).join(' | ') + ')');
   } finally {

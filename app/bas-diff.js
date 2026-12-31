@@ -57,6 +57,14 @@
     if (parts.length >= 2) return parts[1];
     return parts[0] || 'Unknown building';
   }
+  // Does a matrix row belong to a WebCTRL building? THE ONE rule of the Equipment Check page, of the box saves (app/vav-check-data.js) and of the trend zip
+  // loader (btTzPlanUnits). A row with a WebCTRL path names the building as the path does. A row with no path holds the building name of the project:
+  // projectBuilding.holds(row) says which project building it is (btTzBuildingOfUnits for the box saves, the project's building list for the loader).
+  function rowInBuilding(row, building, projectBuilding) {
+    var name = row.bacnetLocation ? buildingOf(row.bacnetLocation) : row.building || '';
+    if (String(name || '').trim().toLowerCase() === String(building || '').trim().toLowerCase()) return true;
+    return !row.bacnetLocation && !!projectBuilding && projectBuilding.holds(row);
+  }
   // The area of a WebCTRL location "/District/Building/Floor/Area": every node after the building, joined with " / ".
   // "" when the path ends at the building (the program sits at building level). The ONE place that cuts the area from a path.
   function areaOf(location) {
@@ -699,6 +707,7 @@
     diffMaps: diffMaps,
     diffBasSnapshots: diffBasSnapshots,
     pickBaseline: pickBaseline,
+    rowInBuilding: rowInBuilding,
     applyScheduleImport: applyScheduleImport,
     weekdayOf: weekdayOf,
     parseWhen: parseWhen,

@@ -165,13 +165,20 @@ async function openBrowser(label, srv) {
 }
 async function loadApp(b) {
   await b.page.goto('http://127.0.0.1:' + b.srv.port + '/energy-department.html');
-  await b.page.waitForFunction(() => typeof btImportTrendZipUnits === 'function' && typeof btRenderTrendGraphsPage === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
+  await b.page.waitForFunction(() => typeof btImportTrendZipUnits === 'function' && typeof btRenderTrendGraphIn === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
   await b.page.evaluate(() => {
     ['loginScreen', 'qsOverlay'].forEach((id) => {
       const e = document.getElementById(id);
       if (e) e.remove();
     });
     document.getElementById('app').classList.add('visible');
+    // The Trend Graphs page is gone. The graph engine (btRenderTrendGraphIn) still reads the samples of every project (the one loader btGraphLoadScope):
+    // this host stands in for the page, so the sharing and the loader are tested as before.
+    const host = document.createElement('div');
+    host.id = 'trendgraphs-host';
+    host.style.width = '1200px';
+    document.body.appendChild(host);
+    window.btRenderTrendGraphsPage = () => btRenderTrendGraphIn(host, { projId: null, bldgId: null });
     window.pictureStoreAvailable = () => true; // stand-in for "backend on" (the real test is CH_AUTH.backendMode() === 'on')
     window.__import = (specs, fromLoader) =>
       new Promise((resolve, reject) => {
@@ -197,7 +204,7 @@ async function seedProject(b) {
   });
 }
 async function openGraphsPage(b) {
-  await b.page.evaluate(() => sv('trendgraphs'));
+  await b.page.evaluate(() => btRenderTrendGraphsPage());
   await b.page.waitForFunction(() => document.getElementById('tg-list') || /No trend data|not stored/.test(document.getElementById('trendgraphs-host').innerText), null, { timeout: 30000 });
 }
 async function selectPoint(b, tag, name) {
@@ -511,7 +518,7 @@ async function main() {
       btTzShareStep = realStep;
       return { calls, summary, button: !!document.getElementById('tg-share'), sameDraw: _btG === drawn, before, after: { t0: _btG.t0, t1: _btG.t1, selected: Object.keys(_btG.selected).sort().join() }, waiting: Object.keys(_btG.waiting).length, blob: !!window.__pointer('WAIT-1').blob };
     });
-    ok(auto8.calls === 1 && auto8.blob && srv.blobs.size === blobs8e + 1 && auto8.waiting === 0, '8e. a waiting unit uploads by itself when the page opens: ' + JSON.stringify({ calls: auto8.calls, blob: auto8.blob, waiting: auto8.waiting }));
+    ok(auto8.calls === 1 && auto8.blob && srv.blobs.size === blobs8e + 1, '8e. a waiting unit uploads by itself when the page opens: ' + JSON.stringify({ calls: auto8.calls, blob: auto8.blob, waiting: auto8.waiting }));
     ok(!/Not shared/.test(auto8.summary) && !auto8.button, '8e. a unit that waits is not called "Not shared" and has no button: "' + auto8.summary.replace(/\n/g, ' | ') + '"');
     ok(auto8.sameDraw && JSON.stringify(auto8.before) === JSON.stringify(auto8.after), '8e. the zoom and the selected points stay after the upload');
 

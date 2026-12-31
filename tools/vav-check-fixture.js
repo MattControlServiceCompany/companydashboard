@@ -1,6 +1,6 @@
 'use strict';
 // Synthetic WebCTRL point list report for the VAV Check tests (made-up district, building and box names; no client data).
-// Used by tools/test-vav-check.js and tools/test-vav-check-page.js.
+// Used by tools/test-vav-check.js and tools/test-equipment-check-import.js, tools/test-vav-check-folder.js.
 const HEADER = ['Location', 'Control Program', 'Name', 'Value', 'Type', 'Object ID', 'Device ID', 'Object Name', 'COV Increment', 'I/O Type', 'Sensor/Actuator Type', 'Min/Max', 'Locked', 'Path'];
 // [name, type, value] of a healthy VAV box in heating with the valve open; the first matching entry of an override replaces it
 function baseBox(over) {

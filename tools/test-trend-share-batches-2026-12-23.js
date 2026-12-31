@@ -58,7 +58,7 @@ function makeSandbox(timeline, uploads) {
   sb.__kv = kv;
   sb.__blobs = blobs;
   vm.createContext(sb);
-  ['lib/csv-parser.js', 'app/equipment-matrix.js', 'app/bas-trends.js'].forEach((file) => vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), sb));
+  ['lib/csv-parser.js', 'app/bas-diff.js', 'app/equipment-matrix.js', 'app/bas-trends.js'].forEach((file) => vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), sb));
   kv.en_projects = [{ id: 'projA', name: 'Project A', buildings: [{ id: 'bldgA', name: 'Building A' }] }];
   kv.en_eqmatrix_projA = { rows: [{ building: 'Building A', equipName: 'AHU-1' }, { building: 'Building A', equipName: 'AHU-2' }], importedAt: null, buildings: [] };
   // sharing on; the upload is a stand-in that logs the file (a failing mode for the retry check)

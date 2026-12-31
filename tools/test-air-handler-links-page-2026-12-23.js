@@ -168,49 +168,43 @@ async function vavCheckPart(srv, dir) {
   const link = (name, source) => ({ source, basis: 'confirmed', from: 'Test list', by: 'Tester', at: '2026-12-22T10:00:00.000Z' });
   const links = { v: 1, savedAt: 'x', links: { [rows[0].id]: link(0, 'AHU-1'), [rows[1].id]: link(1, 'AHU-1'), [rows[2].id]: link(2, 'AHU-2'), [rows[4].id]: link(4, 'AHU-1'), [rows[5].id]: link(5, 'AHU-2') } };
   const lines = [];
-  programs.forEach((program, i) => lines.push(...F.boxRows(locationOf(i), program, {}, [])));
+  // every box has an airflow problem (100 against a set point of 300 while its air handler runs): the Problems tab lists each box
+  programs.forEach((program, i) => lines.push(...F.boxRows(locationOf(i), program, { 'Air Flow|BAV': '100.0 ' }, [])));
   const report = path.join(dir, 'report1700000000000.csv');
   fs.writeFileSync(report, F.csvText(lines));
   const S = await openApp('air-vavcheck', (b) => { b[MX(PID)] = matrixOf(rows); b[KEY] = links; }, srv, 1920);
   const P = S.page;
   try {
-    await P.evaluate(() => localStorage.setItem('ch_vavcheck_tree', 'hidden'));
-    await P.click('[data-sidebar-id="vavcheck"]');
-    await P.waitForSelector('#vavcheck-host .vc');
-    await P.selectOption('#vc-project', String(PID));
-    await P.setInputFiles('#vc-file', report);
-    await P.waitForSelector('#vc-summary');
-    const lineOf = (tag) => P.evaluate((t) => { const r = [...document.querySelectorAll('#vc-table tbody tr.vc-row')].find((x) => x.querySelector('.vc-tag').textContent === t); return r ? r.querySelector('.vc-air').textContent : null; }, tag);
-    check((await lineOf('Room 1 - VAV-1')) === 'Fed by AHU-1' && (await lineOf('Room 3 - VAV-3')) === 'Fed by AHU-2', '4: the list shows the air handler of a box (' + (await lineOf('Room 1 - VAV-1')) + ', ' + (await lineOf('Room 3 - VAV-3')) + ')');
-    check((await lineOf('Room 4 - VAV-4')) === 'Air handler not known', '4: a box with no link says "Air handler not known"');
-    check((await lineOf('Room 6 - FPB-2')) === 'Fed by AHU-2', '4: a box whose unit has no WebCTRL path is found in the project building that the report building is');
-    check((await lineOf('Room 5 - FPB-1')) === 'Air handler not known', '4: a unit with the same name in another building is not this box');
-    const options = await P.evaluate(() => [...document.querySelectorAll('#vc-air option')].map((o) => o.textContent));
-    check(JSON.stringify(options) === JSON.stringify(['All air handlers', 'AHU-1', 'AHU-2', 'Not known']), '4: the filter lists all, each air handler of the building, Not known (' + options.join(' | ') + ')');
-    const shown = async () => P.evaluate(() => [...document.querySelectorAll('#vc-table tbody tr.vc-row .vc-tag')].map((e) => e.textContent).sort());
-    await P.selectOption('#vc-air', 'AHU-1');
-    check(JSON.stringify(await shown()) === JSON.stringify(['Room 1 - VAV-1', 'Room 2 - VAV-2']) && /Showing 2 of 6/.test(await P.innerText('#vc-shown')), '4: filter AHU-1 shows its 2 boxes (' + (await P.innerText('#vc-shown')) + ')');
-    await P.selectOption('#vc-air', '__none');
-    check((await shown()).length === 2 && /Showing 2 of 6/.test(await P.innerText('#vc-shown')), '4: filter Not known shows the 2 boxes with no link');
-    await P.selectOption('#vc-air', '');
-    check((await shown()).length === 6, '4: All air handlers shows all 6 boxes');
-    await P.click('#vc-table tbody tr.vc-row');
-    await P.waitForSelector('.vc-dtbl');
-    check(/Fed by AHU-|Air handler not known/.test(await P.innerText('.vc-detail:not([hidden]) div')), '4: the box detail names the air handler');
-    await shot(S, 'vavcheck', 1920);
-    check((await sideways(S, '#vavcheck-host')) <= 1, '5: VAV Check: no sideways scroll at 1920');
-    const dl = await c.download(S, () => P.click('#vc-export')).catch(() => null);
+    await P.click('[data-sidebar-id="equipcheck"]');
+    await P.waitForSelector('#ec-proj');
+    await P.selectOption('#ec-proj', String(PID));
+    await P.setInputFiles('#ec-file-points', report);
+    await P.waitForSelector('#ec-air');
+    const options = await P.evaluate(() => [...document.querySelectorAll('#ec-air option')].map((o) => o.textContent));
+    check(JSON.stringify(options) === JSON.stringify(['All', 'AHU-1', 'AHU-2', 'Not known']), '4: the filter lists all, each air handler of the building, Not known (' + options.join(' | ') + ')');
+    const count = () => P.innerText('#ec-count');
+    check(/ on 6 units/.test(await count()), '4: All shows all 6 boxes (' + (await count()) + ')');
+    await P.selectOption('#ec-air', 'AHU-1');
+    check(/ on 2 units/.test(await count()), '4: filter AHU-1 shows its 2 boxes (' + (await count()) + ')');
+    await P.selectOption('#ec-air', '__none');
+    check(/ on 2 units/.test(await count()), '4: filter Not known shows the 2 boxes with no link (' + (await count()) + ')');
+    await P.selectOption('#ec-air', 'All');
+    check(/ on 6 units/.test(await count()), '4: All shows all 6 boxes again (' + (await count()) + ')');
+    await shot(S, 'equipcheck', 1920);
+    check((await sideways(S, '#equipcheck-host')) <= 1, '5: Equipment Check: no sideways scroll at 1920');
+    await P.click('#ec-import');
+    const dl = await c.download(S, () => P.click('[data-ec-act="excel"]')).catch(() => null);
     if (dl) {
       const sheets = await c.readXlsx(dl.buf);
       const sheet = sheets['VAV Check'];
       const lastCol = Object.keys(sheet).filter((k) => /^[A-Z]+1$/.test(k)).pop();
       const values = Object.keys(sheet).filter((k) => k.replace(/\d+$/, '') === lastCol.replace(/\d+$/, '')).map((k) => sheet[k]);
       check(sheet[lastCol] === 'Air handler' && values.indexOf('AHU-1') >= 0 && values.indexOf('Not known') >= 0, '4: the Excel file has the Air handler column (' + values.join(', ') + ')');
-    } else console.log('  INFO the Excel library did not load in this run: the VAV Check Excel column is not verified here');
+    } else console.log('  INFO the Excel library did not load in this run: the Excel column is not verified here');
     await P.setViewportSize({ width: 1366, height: 768 });
     await sleep(400);
-    await shot(S, 'vavcheck', 1366);
-    check((await sideways(S, '#vavcheck-host')) <= 1, '5: VAV Check: no sideways scroll at 1366');
+    await shot(S, 'equipcheck', 1366);
+    check((await sideways(S, '#equipcheck-host')) <= 1, '5: Equipment Check: no sideways scroll at 1366');
   } finally { await S.close(); }
 }
 

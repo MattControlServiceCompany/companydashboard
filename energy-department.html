@@ -5974,7 +5974,7 @@
       #pdfBody[data-queue-busy] #pdfBillSection {
         display: none !important;
       }
-      /* Page title in the top bar row (same row as the user chip and bell): PDF / OCR, Trend Graphs, VAV Check and EMS Leads.
+      /* Page title in the top bar row (same row as the user chip and bell): PDF / OCR, Equipment Check and EMS Leads.
          One class (.top-page-hdr); each page shows its own title only while its view is active. */
       .top-page-hdr {
         display: none;
@@ -5983,8 +5983,6 @@
         padding: 6px 8px;
       }
       .app-col:has(#view-pdf.active) #pdfPageHdr,
-      .app-col:has(#view-trendgraphs.active) #trendGraphsPageHdr,
-      .app-col:has(#view-vavcheck.active) #vavCheckPageHdr,
       .app-col:has(#view-equipcheck.active) #equipCheckPageHdr,
       .app-col:has(#view-ems.active) #emsPageHdr {
         display: block;
@@ -9849,24 +9847,6 @@
                 </button>
                 <button data-sb-icon="chart"
                   class="s-item"
-                  data-sidebar-id="trendgraphs"
-                  data-fb="energy.sidebar.trendgraphs"
-                  onclick="sv('trendgraphs', this)"
-                  title="Trend graphs of every project"
-                >
-                  <span class="s-ico"></span>Trend Graphs
-                </button>
-                <button data-sb-icon="chart"
-                  class="s-item"
-                  data-sidebar-id="vavcheck"
-                  data-fb="energy.sidebar.vavcheck"
-                  onclick="sv('vavcheck', this)"
-                  title="Check the VAV boxes of a building from a WebCTRL point list report"
-                >
-                  <span class="s-ico"></span>VAV Check
-                </button>
-                <button data-sb-icon="chart"
-                  class="s-item"
                   data-sidebar-id="ems"
                   data-fb="energy.sidebar.ems"
                   onclick="sv('ems', this)"
@@ -9904,28 +9884,12 @@
         <header class="topbar" data-fb="energy.topbar">
           <div class="hdr-projbar" id="hdrProjBar" style="display: none"></div>
             <!-- PDF / OCR page title: lives in the top bar row; shown only while the PDF / OCR view is active (CSS below). -->
-            <!-- Trend Graphs, VAV Check and EMS Leads titles: same top bar row, shown only while their view is active. -->
-            <div id="trendGraphsPageHdr" class="top-page-hdr">
-              <div class="pg-hdr">
-                <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: nowrap">
-                  <h1 class="pg-title" style="white-space: nowrap">Trend <em>Graphs</em></h1>
-                  <p class="top-page-sub" style="font-size: 13px; color: var(--text2); margin: 0">Trend data of every project</p>
-                </div>
-              </div>
-            </div>
+            <!-- Equipment Check and EMS Leads titles: same top bar row, shown only while their view is active. -->
             <div id="equipCheckPageHdr" class="top-page-hdr">
               <div class="pg-hdr">
                 <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: nowrap">
                   <h1 class="pg-title" style="white-space: nowrap">Equipment <em>Check</em></h1>
                   <p class="top-page-sub" style="font-size: 13px; color: var(--text2); margin: 0">What is not working right, since when, and the graph that proves it</p>
-                </div>
-              </div>
-            </div>
-            <div id="vavCheckPageHdr" class="top-page-hdr">
-              <div class="pg-hdr">
-                <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: nowrap">
-                  <h1 class="pg-title" style="white-space: nowrap">VAV <em>Check</em></h1>
-                  <p class="top-page-sub" style="font-size: 13px; color: var(--text2); margin: 0">VAV boxes checked from point list reports and trend zips</p>
                 </div>
               </div>
             </div>
@@ -10865,19 +10829,9 @@
             </div>
           </div>
 
-          <!-- TREND GRAPHS: the PulseForge trend graph of every project (app/bas-trends.js btRenderTrendGraphsPage) -->
-          <div id="view-trendgraphs" class="view" data-fb="energy.trendgraphs">
-            <div id="trendgraphs-host" data-fb="energy.trendgraphs.host"></div>
-          </div>
-
           <!-- EQUIPMENT CHECK: every unit of a project, what is not working right in it (app/equipment-check.js, app/equipment-check-page.js) -->
           <div id="view-equipcheck" class="view view-flex" data-fb="energy.equipcheck">
             <div id="equipcheck-host" data-fb="energy.equipcheck.host" style="display: flex; flex: 1; min-height: 0"></div>
-          </div>
-
-          <!-- VAV CHECK: the boxes of a building checked from WebCTRL point list reports (app/vav-check.js, app/vav-check-page.js) -->
-          <div id="view-vavcheck" class="view" data-fb="energy.vavcheck">
-            <div id="vavcheck-host" data-fb="energy.vavcheck.host"></div>
           </div>
 
           <!-- -------------------------------------------
@@ -16834,14 +16788,14 @@
     <script src="app/sync-ui.js?v=ee9ab1d5"></script>
     <script src="app/ems-leads-csv.js?v=7f4d5a43"></script>
     <script src="app/ems-leads-store.js?v=4a3b2064"></script>
-    <script src="app/core.js?v=8cf4369c"></script>
+    <script src="app/core.js?v=824ef2eb"></script>
     <script src="app/energy-savings.js?v=8ce4e502"></script>
     <script src="app/bill-analysis.js?v=c21a198f"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
     <script src="app/district-calendar.js?v=abc85b75"></script>
     <script src="app/calendar-diff.js?v=2430e95c"></script>
     <script src="app/project-calendar.js?v=fcae1849"></script>
-    <script src="app/bas-diff.js?v=33e0eb77"></script>
+    <script src="app/bas-diff.js?v=675ee41c"></script>
     <script src="app/bas-tree.js?v=4f3f59dc"></script>
     <script src="app/bas-audit-log.js?v=f05a3636"></script>
     <script src="app/bas-baseline.js?v=5c26e7df"></script>
@@ -16912,13 +16866,14 @@
     <script src="app/hours.js?v=4159b77b"></script>
     <script src="app/scorecard.js?v=369aa74f"></script>
     <script src="app/trend-templates.js?v=a718fc12"></script>
-    <script src="app/bas-trends.js?v=9e98e60d"></script>
+    <script src="app/bas-trends.js?v=b8829a67"></script>
     <script src="app/trend-checks.js?v=f03268ad"></script>
-    <script src="app/trend-checks-page.js?v=5a7e4151"></script>
-    <script src="app/vav-check.js?v=9c985cca"></script>
-    <script src="app/vav-check-page.js?v=0d85ec26"></script>
-    <script src="app/equipment-check.js?v=56121562"></script>
-    <script src="app/equipment-check-page.js?v=b4e6a0c1"></script>
+    <script src="app/trend-checks-page.js?v=0526aea9"></script>
+    <script src="app/vav-check.js?v=ec246cfb"></script>
+    <script src="app/vav-check-data.js?v=b3912dad"></script>
+    <script src="app/equipment-check.js?v=244cf839"></script>
+    <script src="app/equipment-check-graph.js?v=08ebff0c"></script>
+    <script src="app/equipment-check-page.js?v=79ba3bb6"></script>
     <script src="app/bas-alarms.js?v=316ba28a"></script>
     <script src="app/audit-sequences.js?v=8cf31b52"></script>
     <script src="app/facility-audit.js?v=f16d66a7"></script>
@@ -16929,7 +16884,7 @@
     <script src="app/agreement-engine.js?v=160f0777"></script>
 
     <script src="app/restore-merge.js?v=f9ebc489"></script>
-    <script src="app/site-functions.js?v=c0e218cb"></script>
+    <script src="app/site-functions.js?v=48aa95e1"></script>
     <script src="app/user-works.js?v=0aca72c6"></script>
     <script>
       /* -- DRAG-TO-RESIZE PANELS -- */
