@@ -348,7 +348,6 @@
             "btParsePulseForge(text)",
             "btImportPulseForge(parsed, projId, bldgId, bldgName, cb)",
             "btRenderTrendGraph(projId)",
-            "btRenderTrendGraphsPage()",
             "btTreeUnits()",
             "btTreeApply()",
             "btRenderTrendGraphIn(host, scope)",
@@ -364,14 +363,14 @@
             "app/core.js",
             "energy-department.html",
             "tools/test-bas-trend-graph-2026-12-17.js",
-            "tools/test-trend-graphs-page-2026-12-17.js"
+            "tools/test-trend-lines-2026-12-23.js"
           ],
           "formula": "display only: no calculation of savings, baseline or rate"
         },
         {
           "id": "trend-checks",
-          "name": "Trend Graphs: Faults and energy list",
-          "description": "The Trend Graphs page has a switch Graph | Faults and energy. The list reads the samples already in this browser, runs the rules of app/trend-checks.js (pure; one table of limits) in small slices (app/trend-checks-page.js) and lists energy Opportunities and Checks for the units under the tree choice. A row opens the graph with the points and the time window of the result, the sentence and the formula. Nothing is stored or synced: results live in memory with the sample version of each unit. Units not in this browser are counted and downloaded only by the button Load these units. No dollar value, no savings, rate or baseline.",
+          "name": "Equipment Check: trend checks of the units that are not boxes",
+          "description": "The Equipment Check page asks the engine btTcEngine (app/trend-checks-page.js) for the results of the units that are not boxes. The engine reads the samples through the page data, runs the rules of app/trend-checks.js (pure; one table of limits) in small slices and gives energy Opportunities and Checks. The Problems tab lists them; a problem line on the Graph tab shows its points and its period. Nothing is stored or synced: results live in memory with the sample version of each unit. Units not in this browser are counted and downloaded only by the button Load these units. No dollar value, no savings, rate or baseline.",
           "functions": [
             "TrendChecks.runUnit(unit)",
             "TrendChecks.steps(unit)",
@@ -379,9 +378,7 @@
             "TrendChecks.peerSummary(unit)",
             "VavCheck.trendEvidence(series, opts)",
             "btAirLinkOf(rows, airCtx, tag, buildingNames)",
-            "btTcMount()",
-            "btTcTreeChanged()",
-            "btTcUnitStatus(key)",
+            "btTcEngine.analyze(keys, progress)",
             "btGraphLoadUnit(key)"
           ],
           "files": [
@@ -390,14 +387,14 @@
             "app/bas-trends.js",
             "energy-department.html",
             "tools/test-trend-checks-2026-12-23.js",
-            "tools/test-trend-checks-page-2026-12-23.js"
+            "tools/test-equipment-check-page.js"
           ],
           "formula": "display only: hours = cells of the grid where the condition holds x the grid step; no dollar value, no savings, baseline or rate"
         },
         {
           "id": "equipment-check",
           "name": "Equipment Check: every unit of a project, what is not working right",
-          "description": "The Equipment Check sidebar page (part 1, 2026-12-30) lists every unit of a project from the Equipment Matrix in one tree and one Problems list. It decides no check. Boxes with a point list report and saved trend proofs are judged by VavCheck.evaluate; other units with trend samples are judged by TrendChecks (through btTcEngine, with TrendChecks.classify and isListed). EquipmentCheck (app/equipment-check.js, pure) links each result to a unit (a result with no matrix row gets a unit of its own), gives each unit one status (problems, working, not tested with a reason, checking), words each problem (what, measured, it should be, since when and how long, what to do), and counts the units that were not tested by reason. Periods always run from the earlier to the later end and print the year on both ends when the years differ. The Graph tab shows the unit and opens the existing graph (btOpenGraphOfUnit). The old VAV Check and Trend Graphs pages stay in part 1. Opening the page writes nothing; the import menu calls the same reads and saves as the old pages (vcImportFilesFor, vcImportTrendZipsFor, btOpenImportModal, vcLoadFromFolderFor). No savings, rate or baseline.",
+          "description": "The Equipment Check sidebar page (part 1, 2026-12-30) lists every unit of a project from the Equipment Matrix in one tree and one Problems list. It decides no check. Boxes with a point list report and saved trend proofs are judged by VavCheck.evaluate; other units with trend samples are judged by TrendChecks (through btTcEngine, with TrendChecks.classify and isListed). EquipmentCheck (app/equipment-check.js, pure) links each result to a unit (a result with no matrix row gets a unit of its own), gives each unit one status (problems, working, not tested with a reason, checking), words each problem (what, measured, it should be, since when and how long, what to do), and counts the units that were not tested by reason. Periods always run from the earlier to the later end and print the year on both ends when the years differ. The Graph tab (part 2, 2026-12-31) draws the points of the unit with its own code (app/equipment-check-graph.js, pure plus draw). The old VAV Check and Trend Graphs pages are removed: sv(vavcheck) and sv(trendgraphs) open this page. Opening the page writes nothing; the Import menu calls the saves of app/vav-check-data.js (vcImportFilesFor, vcImportZipsFor, vcSetProgramUpdatedFor, vcRemoveReportFor, vcLoadFromFolderFor) and btOpenImportModal. No savings, rate or baseline.",
           "functions": [
             "ecOpenPage()",
             "ecRefresh()",
@@ -410,7 +407,6 @@
             "EquipmentCheck.notTestedGroups(result)",
             "EquipmentCheck.periodText(from, to, now)",
             "btGraphLoadScope(scope)",
-            "btOpenGraphOfUnit(unitKey)",
             "btTcEngine.analyze(keys, progress)",
             "TrendChecks.classify(found)",
             "TrendChecks.isListed(result)",
@@ -421,12 +417,16 @@
             "app/equipment-check-page.js",
             "app/trend-checks.js",
             "app/trend-checks-page.js",
-            "app/vav-check-page.js",
+            "app/vav-check-data.js",
             "app/bas-trends.js",
             "app/core.js",
             "energy-department.html",
             "tools/test-equipment-check.js",
-            "tools/test-equipment-check-page.js"
+            "tools/test-equipment-check-page.js",
+            "app/equipment-check-graph.js",
+            "tools/test-equipment-check-graph.js",
+            "tools/test-equipment-check-graph-page.js",
+            "tools/test-equipment-check-import.js"
           ],
           "storageKeys": ["en_bas_vavcheck_<pid>"],
           "formula": "no savings, rate or baseline; no check formula or limit of its own: VavCheck.RULES and TrendChecks.LIMITS are read, never copied"
@@ -434,9 +434,11 @@
         {
           "id": "vav-check",
           "name": "VAV Check: point list report, one result per box",
-          "description": "The user imports a WebCTRL point list report (CSV) of one building on the VAV Check sidebar page. csvParseText splits it, emDetectColMap reads the header, VavCheck.readReport finds the boxes (a program with Air Flow and Air Flow Set Point) and keeps only the points the checks read (name and type, never the name alone). The report is saved in en_bas_vavcheck_<projectId> with its time (the epoch in the file name, else the file modified time) and the same report twice is kept once. VavCheck.evaluate runs ten checks per box (PASS, FAIL, CHECK, NO DATA, NOT TESTED; a box is judged only while its air handler runs, VavCheck.airHandler reads Air Source Status) The page lists failing boxes first, filters by location and result, and downloads Excel. Round 3: the Box is the room and tag as WebCTRL has it, the table is grouped by area (VavCheck.evaluate owns the order), a new first check Room temperature, a valve in volts is NOT TESTED (VavCheck.valvePercent), and Import trend zips: btReadTrendZip reads each WebCTRL trend zip, VavCheck.planTrendUnits matches each unit to a box by the building, area and program of the path, VavCheck.trendEvidence works out seven proofs (airflow control, heating, no hot air without a call, room, damper, airflow sensor zero, CO2) from the samples since the Program updated on date and compares each proof with the samples before the update (also before, new since, not tested before, was FAIL or CHECK before); only the results are saved (buildings[b].trends). Round 4: movesAir (airflow setpoint above 0 and airflow above 25 cfm) decides when heating and no hot air are judged, supply air is judged from 30 minutes after the start of a no-call period, heating passes only when the supply air goes above 85 F in a call for heat, one reading of airflow or hot air is CHECK and a trend proof that is PASS at the time of the report settles it, the three snapshot modes are removed, the list shows five trend columns under a two-level header, the import message is one line with a closed list, and the last point list report can be deleted while the trend results and the update date stay. Opening the page writes nothing.",
+          "description": "The user imports a WebCTRL point list report (CSV) of one building in the Import menu of the Equipment Check page. csvParseText splits it, emDetectColMap reads the header, VavCheck.readReport finds the boxes (a program with Air Flow and Air Flow Set Point) and keeps only the points the checks read (name and type, never the name alone). The report is saved in en_bas_vavcheck_<projectId> with its time (the epoch in the file name, else the file modified time) and the same report twice is kept once. VavCheck.evaluate runs ten checks per box (PASS, FAIL, CHECK, NO DATA, NOT TESTED; a box is judged only while its air handler runs, VavCheck.airHandler reads Air Source Status) The Equipment Check page lists the problems of the boxes (the Problems tab, filters, Download Excel with the sheets Problems, VAV Check and Trends). Round 3: the Box is the room and tag as WebCTRL has it, the table is grouped by area (VavCheck.evaluate owns the order), a new first check Room temperature, a valve in volts is NOT TESTED (VavCheck.valvePercent), and Import trend zips: btReadTrendZip reads each WebCTRL trend zip, VavCheck.planTrendUnits matches each unit to a box by the building, area and program of the path, VavCheck.trendEvidence works out seven proofs (airflow control, heating, no hot air without a call, room, damper, airflow sensor zero, CO2) from the samples since the Program updated on date and compares each proof with the samples before the update (also before, new since, not tested before, was FAIL or CHECK before); only the results are saved (buildings[b].trends). Round 4: movesAir (airflow setpoint above 0 and airflow above 25 cfm) decides when heating and no hot air are judged, supply air is judged from 30 minutes after the start of a no-call period, heating passes only when the supply air goes above 85 F in a call for heat, one reading of airflow or hot air is CHECK and a trend proof that is PASS at the time of the report settles it, the three snapshot modes are removed, the list shows five trend columns under a two-level header, the import message is one line with a closed list, and the last point list report can be deleted while the trend results and the update date stay. Opening the page writes nothing. Part 2 (2026-12-31): the page is removed; its saves live in app/vav-check-data.js (no page code) and the Import menu of Equipment Check calls them.",
           "functions": [
-            "vcRenderPage()",
+            "vcImportFilesFor(pid, files)",
+            "vcSetProgramUpdatedFor(pid, building, value)",
+            "vcRemoveReportFor(pid, building, reportId)",
             "VavCheck.readReport(rows2d, colMap)",
             "VavCheck.finishReport(read, fileName, lastModifiedMs, importedBy, nowMs)",
             "VavCheck.addReport(store, building, report)",
@@ -451,13 +453,13 @@
             "VavCheck.addTrend(store, building, boxKey, record)",
             "VavCheck.setProgramUpdated(store, building, at)",
             "VavCheck.valvePercent(valveRead)",
-            "vcImportTrendZips(files)",
-            "vcLoadFromFolder(options)",
+            "vcImportZipsFor(pid, files)",
+            "vcLoadFromFolderFor(pid, options)",
             "BasTree.mount(host, options)"
           ],
           "files": [
             "app/vav-check.js",
-            "app/vav-check-page.js",
+            "app/vav-check-data.js",
             "app/bas-tree.js",
             "tools/trend-zip-reader.js",
             "tools/test-bas-tree.js",
@@ -465,7 +467,8 @@
             "app/sync-ui.js",
             "energy-department.html",
             "tools/test-vav-check.js",
-            "tools/test-vav-check-page.js",
+            "tools/test-vav-check-folder.js",
+            "tools/test-equipment-check-import.js",
             "tools/vav-check-fixture.js"
           ],
           "storageKeys": ["en_bas_vavcheck_<pid>"],

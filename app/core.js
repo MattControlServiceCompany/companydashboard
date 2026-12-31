@@ -849,6 +849,11 @@ function updateHomeStats() {
 
 /* ── VIEW SWITCH ── */
 function sv(id, btn) {
+  // The two old pages, Trend Graphs and VAV Check, are the Equipment Check page now: a caller of sv('trendgraphs') or sv('vavcheck') gets that page.
+  if (id === 'trendgraphs' || id === 'vavcheck') {
+    id = 'equipcheck';
+    btn = document.querySelector('.sidebar .s-item[data-sidebar-id="equipcheck"]') || btn;
+  }
   // Dismiss What's New popup on any navigation so it does not intercept
   // wheel events in the destination view (scroll bug confirmed 2026-06-30).
   // closeReleaseNotes(true) saves ch_seen_version so the popup won't reopen
@@ -940,12 +945,6 @@ function sv(id, btn) {
   }
   if (id === 'ems' && typeof emsRenderAll === 'function') {
     emsRenderAll();
-  }
-  if (id === 'trendgraphs' && typeof btOpenTrendGraphsPage === 'function') {
-    btOpenTrendGraphsPage();
-  }
-  if (id === 'vavcheck' && typeof vcOpenPage === 'function') {
-    vcOpenPage();
   }
   if (id === 'equipcheck' && typeof ecOpenPage === 'function') {
     ecOpenPage();

@@ -153,12 +153,39 @@ t('a same-day period prints the day once; the duration is in hours and minutes',
   const a = Date.UTC(2026, 11, 22, 12, 35, 0);
   const b = Date.UTC(2026, 11, 22, 17, 31, 0);
   const text = EC.periodText(a, b, NOW).text;
-  assert(/4 h 56 min/.test(text), text);
-  assert.strictEqual(EC.durationText(40 * 60000), '40 min');
+  assert(/4 hours 56 minutes/.test(text), text);
+  assert.strictEqual(EC.durationText(40 * 60000), '40 minutes');
+  assert.strictEqual(EC.durationText(60000), '1 minute');
+  assert.strictEqual(EC.durationText(8 * 24 * 3600000), '8 days');
+  assert.strictEqual(EC.durationText((2 * 24 + 1) * 3600000), '2 days 1 hour');
+  assert(!/\b(?:min|h|d)\b/.test(EC.durationText((3 * 24 + 4) * 3600000)), 'no short form');
 });
 t('the program-update marks of the owners are not shown', () => {
   assert.strictEqual(EC.cleanText('It failed. Also before the update.'), 'It failed.');
   assert(!/setpoint/i.test(EC.cleanText('Heating setpoint 70')));
+});
+t('a trend problem names the points its check read, and says the time in total in full words', () => {
+  const unit = { id: 'u', building: 'B', area: 'A', name: 'N', type: 'Air Handler' };
+  const from = new Date(2026, 1, 27, 6, 0).getTime();
+  const to = new Date(2026, 2, 7, 6, 0).getTime();
+  const rows = EC.trendRows(unit, [{ id: 'x', title: 'T', state: 'fault', group: 'fault', sentence: 'S.', showFrom: from, showTo: to, hours: 49, pointNames: ['Zone Temp', 'Heating Stage 1'] }], new Date(2026, 5, 1).getTime());
+  assert.deepStrictEqual(rows[0].pointNames, ['Zone Temp', 'Heating Stage 1']);
+  assert.strictEqual(rows[0].since, 'Feb 27, 6:00 AM to Mar 7, 6:00 AM, 2 days 1 hour in total');
+});
+t('a box proof names the points it reads from the owner (VavCheck), not from a name guess', () => {
+  assert.deepStrictEqual(Vav.proofPointNames('airflow'), ['Flow Input', 'Airflow Input', 'Zone Airflow', 'Zone Airflow Set Point', 'Flow Set Point'].sort((a, b) => Vav.proofPointNames('airflow').indexOf(a) - Vav.proofPointNames('airflow').indexOf(b)));
+  assert(Vav.proofPointNames('room').indexOf('Zone Temp') >= 0 && Vav.proofPointNames('room').indexOf('Scheduled Occupied') >= 0);
+});
+t('air handler filter: a name, "Not known", and a unit that is not a box', () => {
+  const rows = [{ unitId: 'a', type: 'T', kind: 'Fault' }, { unitId: 'b', type: 'T', kind: 'Fault' }, { unitId: 'c', type: 'T', kind: 'Fault' }, { unitId: 'd', type: 'T', kind: 'Fault' }];
+  const airOf = (id) => ({ a: 'AHU-1', b: 'AHU-1', c: '' })[id] === undefined ? null : ({ a: 'AHU-1', b: 'AHU-1', c: '' })[id];
+  const ids = (air) => EC.filterRows(rows, {}, { air, airOf }).map((r) => r.unitId).join(',');
+  assert.strictEqual(ids('All'), 'a,b,c,d');
+  assert.strictEqual(ids('AHU-1'), 'a,b');
+  assert.strictEqual(ids(EC.AIR_NOT_KNOWN), 'c');
+  assert.deepStrictEqual(EC.airChoices(rows, airOf), ['AHU-1']);
+  assert.deepStrictEqual(EC.airChoices(rows, () => ''), [], 'no box has an air handler: the filter is not shown');
+  assert.strictEqual(EC.filterRows(rows, {}, { type: 'All', kind: 'All' }).length, 4, 'no air filter given: nothing is dropped');
 });
 t('page files: no client name and no hardcoded colour in the page and the pure file', () => {
   ['app/equipment-check.js', 'app/equipment-check-page.js'].forEach((f) => {

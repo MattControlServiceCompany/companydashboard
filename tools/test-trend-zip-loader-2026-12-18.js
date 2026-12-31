@@ -80,6 +80,7 @@ function makeSandbox(hostname) {
   sb.__ls = ls;
   vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'lib', 'csv-parser.js'), 'utf8'), sb);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'app', 'bas-diff.js'), 'utf8'), sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8'), sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'app', 'bas-trends.js'), 'utf8'), sb);
   // the project: one building; the Equipment Matrix names AHU-1 and AHU-2 of it
@@ -179,26 +180,23 @@ t('reader: never writes: the folder is the same after the requests', async () =>
   names.forEach((n) => assert.strictEqual(fs.statSync(path.join(ctx.folder, n)).mtimeMs, ctx.mtimesAtStart[n]));
 });
 
-t('button: only on localhost / 127.0.0.1; a non-local host gets no box and loses an old one', () => {
+t('button: only on localhost / 127.0.0.1; a non-local host gets no box and the old one is emptied', () => {
   const sb = makeSandbox('dashboard.example.net');
   ['localhost', '127.0.0.1'].forEach((h) => assert.strictEqual(sb.btTzLoaderAvailable(h), true));
   ['dashboard.example.net', 'example.com', '127.0.0.1.evil.com', 'localhost.evil.com', '', undefined].forEach((h) => assert.strictEqual(sb.btTzLoaderAvailable(h === undefined ? 'x' : h), false));
   assert.strictEqual(sb.btTzLoaderAvailable(), false); // reads window.location.hostname = the non-local host
-  let inserted = 0;
-  let removed = 0;
-  const box = { id: 'tz-loader', parentNode: { removeChild() { removed++; } } };
-  const parent = { insertBefore() { inserted++; } };
-  sb.document.getElementById = (id) => (id === 'trendgraphs-host' ? { parentNode: parent } : id === 'tz-loader' ? box : null);
-  sb.btTzMountLoader();
-  assert.strictEqual(inserted, 0, 'no box inserted on a non-local host');
-  assert.strictEqual(removed, 1, 'a box left over is removed');
+  // the box of the Equipment Check page (btTzMountLoader(ownBox)): on a non-local host it is emptied, nothing is drawn
+  const away = makeSandbox('dashboard.example.net');
+  const ownAway = { innerHTML: 'old box', parentNode: {} };
+  away.btTzMountLoader(ownAway);
+  assert.strictEqual(ownAway.innerHTML, '', 'a box left over is emptied on a non-local host');
   const local = makeSandbox('localhost');
   let made = 0;
-  local.document.getElementById = (id) => (id === 'trendgraphs-host' ? { parentNode: { insertBefore() { made++; } } } : null);
-  local.document.createElement = () => ({ style: {}, set innerHTML(v) {}, get innerHTML() { return ''; } });
-  local._escHtml = (s) => s;
-  local.btTzMountLoader();
-  assert.strictEqual(made, 1, 'the box is inserted on localhost');
+  const ownLocal = { id: 'tz-loader', parentNode: {}, set innerHTML(v) { made++; }, get innerHTML() { return ''; }, style: {}, querySelector() { return null; }, querySelectorAll() { return []; }, addEventListener() {} };
+  local.document.getElementById = (id) => (id === 'tz-loader' ? ownLocal : null);
+  local._escHtml = (x) => x;
+  local.btTzMountLoader(ownLocal);
+  assert.ok(made >= 1, 'the box is drawn on localhost');
 });
 
 t('multi-unit zip: every matched unit is stored (own key), the unmatched path is listed and not stored, no building is created, ONE write', async () => {
@@ -859,15 +857,6 @@ t('reload with the reader down removes nothing', async () => {
   assert.strictEqual(Object.keys(sb.__blobs['trendzipledger'].zips).length, 1);
 });
 
-t('page refresh: the tree and the point list are refreshed after every zip that stored units (not after one that stored none)', () => {
-  const sb = makeSandbox();
-  let draws = 0;
-  sb.btGraphRefreshUnits = () => draws++;
-  sb.btTzOnEvent({ type: 'zip-done', result: { name: 'a', units: 1, points: 2, samples: 3, badCells: 0, unmatched: [], loaded: [{ unitPath: ROOM, projId: 'projA', projName: 'Project A' }], syncedBytes: 10 } });
-  sb.btTzOnEvent({ type: 'zip-done', result: { name: 'b', units: 0, points: 0, samples: 0, badCells: 0, unmatched: [{ unitPath: UX, reason: 'x' }], loaded: [], syncedBytes: 0 } });
-  assert.strictEqual(draws, 1);
-});
-
 t('reload: "Reload all zips" empties the ONE ledger and starts a run; stored samples are kept', async () => {
   const sb = makeSandbox();
   sb.__blobs['trendzipledger'] = { v: 1, zips: { 'Acme A1 CSV.zip': { size: 1, mtime: 1 } } };
@@ -954,16 +943,17 @@ async function browserPart() {
 
     console.log('[automatic load]');
     await P.evaluate(() => { window.btFolderAutoAllowed = () => true; }); // the test page is not on port 8888: the seam of the automatic run
-    await P.click('[data-sidebar-id="trendgraphs"]');
+    await P.click('[data-sidebar-id="equipcheck"]');
     await P.waitForFunction(() => /new zips? loaded/.test((document.getElementById('tz-line') || {}).innerText || ''), null, { timeout: 30000 }).catch(async (e) => {
       console.log('    line: ' + (await P.innerText('#tz-line')) + ' | rows: ' + JSON.stringify(await P.evaluate(() => _btTz.rows)));
       throw e;
     });
-    check((await P.locator('#tz-open').count()) === 1, 'on 127.0.0.1 the page has the folder button');
+    check((await P.locator('#ec-zip-panel').count()) === 1, 'on 127.0.0.1 the page has the zip folder panel entry in the Import menu');
     check((await P.locator('#tz-start').count()) === 0 && (await P.locator('#tz-continue').count()) === 0, 'no "Load new zips" and no "Continue" button: the zips load by themselves');
     const line1 = await P.innerText('#tz-line');
     check(/^3 new zips loaded\. Newest sample [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M\./.test(line1), 'the line says what was loaded: "' + line1 + '"');
-    await P.click('#tz-open');
+    await P.click('#ec-import');
+    await P.click('#ec-zip-panel');
     check((await P.locator('#tz-proj').count()) === 0, 'the loader has no project select');
     check((await P.inputValue('#tz-gap')) === '0', 'the pause setting is visible (set to 0 for this test)');
     const rows1 = await P.evaluate(() => [...document.querySelectorAll('#tz-table tbody tr')].map((r) => [...r.cells].map((c) => c.innerText)));
@@ -984,16 +974,13 @@ async function browserPart() {
     if (SHOT_DIR) await P.screenshot({ path: path.join(SHOT_DIR, '2026-12-18-trend-zip-loader-first-1920.png') });
     const led = await P.evaluate((pid) => btGraphGet('trendzipledger').then((r) => Object.keys(r.zips).sort()));
     check(led.join() === 'Acme P1 CSV.zip,Acme P2 CSV.zip,Acme P3 CSV.zip', 'the ledger holds the 3 zips: ' + led.join());
-    await P.waitForSelector('#tg-charts canvas.tg-cv', { timeout: 20000 });
-    check(true, 'the Trend Graph shows the loaded points');
-    const sumTxt = await P.evaluate(() => document.getElementById('tg-sum').textContent);
     const storedPoints = await P.evaluate((pid) => {
       const bas = sget('en_bas_' + pid, { buildings: {} });
       let n = 0;
       Object.keys(bas.buildings).forEach((b) => Object.keys(bas.buildings[b].equipment).forEach((tg) => (n += ((bas.buildings[b].equipment[tg].graph || { points: [] }).points || []).length)));
       return n;
     }, PID);
-    check(new RegExp('^Data: ' + storedPoints + ' points').test(sumTxt) && storedPoints >= 3, 'the page summary counts every loaded point (' + storedPoints + '): "' + sumTxt + '"');
+    check(storedPoints >= 3, 'every loaded point is stored (' + storedPoints + ')');
     // a second open loads nothing new
     await P.evaluate(() => { window.__zipRequests = 0; const real = window.fetch; window.fetch = function (u) { if (/trend-zips\/file/.test(String(u))) window.__zipRequests++; return real.apply(this, arguments); }; });
     await P.evaluate(() => btFolderLoad({}));
@@ -1002,7 +989,7 @@ async function browserPart() {
     await P.waitForFunction(() => /Every zip of the folder is loaded/.test((document.getElementById('tz-progress') || {}).innerText || ''), null, { timeout: 20000 }).catch(() => {});
     const progTxt = await P.evaluate(() => (document.getElementById('tz-progress') || {}).innerText || '');
     check(/^Folder: \d+ zips?\. Loaded: \d+\. Not loaded yet: 0\./.test(progTxt) && /Every zip of the folder is loaded/.test(progTxt), 'the progress line says every zip is loaded: "' + progTxt + '"');
-    const ov = await P.evaluate(() => ({ doc: document.documentElement.scrollWidth > window.innerWidth + 1, view: document.getElementById('view-trendgraphs').scrollWidth > document.getElementById('view-trendgraphs').clientWidth + 1 }));
+    const ov = await P.evaluate(() => ({ doc: document.documentElement.scrollWidth > window.innerWidth + 1, view: document.getElementById('view-equipcheck').scrollWidth > document.getElementById('view-equipcheck').clientWidth + 1 }));
     check(!ov.doc && !ov.view, 'no sideways scroll at 1920');
     if (SHOT_DIR) await P.screenshot({ path: path.join(SHOT_DIR, '2026-12-18-trend-zip-loader-done-1920.png') });
     await P.setViewportSize({ width: 1366, height: 768 });
@@ -1049,9 +1036,6 @@ async function browserPart() {
     check(/AHU-1/.test(stored[0]) && stored[1] === 'AHU-7', 'each unit is stored in its own project: A=' + stored[0] + ' B=' + stored[1]);
     await P.click('#bt-modal .modal-ftr button:has-text("Done")');
     await sleep(400);
-    const pageSum = await P.evaluate(() => document.getElementById('tg-sum').textContent);
-    check(/in 2 facilities, 2 projects/.test(pageSum), 'the Trend Graphs page shows both projects: "' + pageSum + '"');
-
     // a PulseForge file whose unit names carry a path: routed the same way
     const SEP = '_\u2014_';
     const pfPath = path.join(importDir, '2026-12-18-pf-path.csv');

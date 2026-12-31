@@ -698,7 +698,7 @@ t('trend damper: setpoint above 0 for 30 minutes with the damper at 0 % and the 
   const dam = (flow, damper) => ev1([sp, ser('Flow Input', () => flow, 0, 300), ser('Damper Position', () => damper, 0, 300)]).proofs.damper;
   const low = dam(100, 0);
   assert.strictEqual(low.state, S.FAIL);
-  assert(/^Damper at 0% while airflow is called for from Dec 22, 1:00 AM to Dec 22, 5:00 AM \(240 min\): airflow 100 to 100 cfm, setpoint 600 cfm/.test(low.value), low.value);
+  assert(/^Damper at 0% while airflow is called for from Dec 22, 1:00 AM to Dec 22, 5:00 AM \(240 minutes\): airflow 100 to 100 cfm, setpoint 600 cfm/.test(low.value), low.value);
   const high = dam(900, 0);
   assert.strictEqual(high.state, S.FAIL);
   assert(/^Airflow above setpoint with the damper at 0%/.test(high.value), high.value);

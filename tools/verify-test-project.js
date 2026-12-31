@@ -89,7 +89,7 @@ async function partSavings(S, srv) {
   rec('boot.load', S.loadErrors.length === 0, S.loadErrors.slice(0, 2).join(' | ') || 'no console or page error during load');
 
   // ---- opening pages: every sidebar view, project tab, section, Utility Data building and meter tab; nothing is written, no error ----
-  const VIEWS = ['home', 'projects', 'utility', 'pdf', 'drawings', 'specs', 'webctrl', 'trendgraphs', 'vavcheck', 'ems'];
+  const VIEWS = ['home', 'projects', 'utility', 'pdf', 'drawings', 'specs', 'webctrl', 'equipcheck', 'ems'];
   const SECTIONS = ['matrix', 'facility-audit', 'setpoints', 'bas-trends', 'bas-alarms', 'overview', 'contacts', 'hours', 'docs', 'estimate', 'budget'];
   const METER_TABS = ['bills', 'norm', 'baseline', 'stats', 'perf', 'pipeline'];
   const opens = [];
@@ -123,7 +123,7 @@ async function partSavings(S, srv) {
   if (WRONG_ANSWERS) await P.evaluate(() => clearInterval(window.__plantedFault));
   const okOf = (r) => r.ok;
   const failsOf = (map) => Object.entries(map).filter(([, r]) => !r.ok).map(([k, r]) => lib.describe(r)).slice(0, 3).join(' ; ');
-  const FEAT_VIEW = { home: 'page.home', projects: 'page.projects', utility: 'page.utility-data', pdf: 'page.pdf-bills', drawings: 'page.drawings', specs: 'page.specs', webctrl: 'page.webctrl', trendgraphs: 'page.trend-graphs', vavcheck: 'page.vav-check', ems: 'page.ems-leads' };
+  const FEAT_VIEW = { home: 'page.home', projects: 'page.projects', utility: 'page.utility-data', pdf: 'page.pdf-bills', drawings: 'page.drawings', specs: 'page.specs', webctrl: 'page.webctrl', equipcheck: 'page.equipment-check', ems: 'page.ems-leads' };
   VIEWS.forEach((v) => rec(FEAT_VIEW[v], okOf(viewRec[v]), okOf(viewRec[v]) ? 'opens, no error, no write' : lib.describe(viewRec[v])));
   const FEAT_TAB = { dashboard: 'tab.dashboard', utility: 'tab.utility', 'eq-matrix': 'tab.eq-matrix', hvacload: 'tab.hvacload', savings: 'tab.savings', energygfx: 'tab.energygfx', district: 'tab.calendar', 'cost-estimate': 'tab.cost-estimate', settings: 'tab.settings' };
   tabs.forEach((t) => { if (FEAT_TAB[t]) rec(FEAT_TAB[t], okOf(tabRec[t]), okOf(tabRec[t]) ? 'opens, no error, no write' : lib.describe(tabRec[t])); });

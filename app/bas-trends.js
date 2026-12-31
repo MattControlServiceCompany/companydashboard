@@ -3180,7 +3180,7 @@ function btImportOtherProjectNote(parsed, zipResult) {
     });
   });
   if (!lines.length) return;
-  noteEl.textContent = 'Check the project: ' + lines.join('; ') + ' (Equipment Matrix). Import it from the Trend Graphs page to store it there.';
+  noteEl.textContent = 'Check the project: ' + lines.join('; ') + ' (Equipment Matrix). Import it from the Equipment Check page to store it there.';
   noteEl.style.display = '';
 }
 
@@ -3367,7 +3367,7 @@ function btRunRoutedImport() {
           '<div style="font-size:14px;font-weight:600;color:var(--green);margin-bottom:8px;">&#10003; Import Complete</div>' +
           '<div style="font-size:13px;color:var(--text2);margin-bottom:4px;"><strong>' + stored.units + '</strong> units, <strong>' + stored.points + '</strong> points, ' +
           stored.samples.toLocaleString() + ' values</div>' +
-          '<div style="font-size:12px;color:var(--text3);">' + perProject + '. The Trend Graphs page shows it.</div>' +
+          '<div style="font-size:12px;color:var(--text3);">' + perProject + '. The Equipment Check page shows it.</div>' +
           (plan.unmatched.length ? '<div style="font-size:12px;color:var(--amber);margin-top:6px;">Not loaded: ' + plan.unmatched.length + (plan.unmatched.length === 1 ? ' unit' : ' units') + ', listed above.</div>' : '') +
           '</div>';
       }
@@ -3377,7 +3377,7 @@ function btRunRoutedImport() {
         btCloseImportModal();
       };
       showToast(stored.points + ' trend points imported for the Trend Graph', 'success');
-      btRenderTrendGraphsPage();
+      if (typeof ecRefresh === 'function') ecRefresh(); // the Equipment Check page shows the new samples
     },
     function (e) {
       showToast('Import failed: ' + (e && e.message ? e.message : String(e)), 'error');
@@ -3445,7 +3445,7 @@ function btRunImport() {
             '<div style="font-size:13px;color:var(--text2);margin-bottom:4px;"><strong>' + result.units + '</strong> units, <strong>' + result.points +
             '</strong> points, ' + result.samples.toLocaleString() + ' values</div>' +
             '<div style="font-size:12px;color:var(--text3);">Data range: ' + btGMdy(result.first) + ' - ' + btGMdy(result.last) +
-            (_btImportFromMainPage ? '. The Trend Graphs page shows it.' : '. Open the Trend Graph tab to see it.') + '</div>' +
+            (_btImportFromMainPage ? '. The Equipment Check page shows it.' : '. Open the Trend Graph tab to see it.') + '</div>' +
             (result.badCells || result.emptyPoints
               ? '<div style="font-size:12px;color:var(--warn);margin-top:6px;">Not drawn: ' + (result.badCells || 0).toLocaleString() +
                 ' values that are not numbers' + (result.emptyPoints ? ', and ' + result.emptyPoints + ' point(s) with no number' : '') +
@@ -3467,7 +3467,7 @@ function btRunImport() {
         }
         showToast(result.points + ' trend points imported for the Trend Graph', 'success');
         if (_btImportFromMainPage) {
-          btRenderTrendGraphsPage();
+          if (typeof ecRefresh === 'function') ecRefresh(); // the Equipment Check page shows the new samples
           return;
         }
         _btSubtab = 'graph';
@@ -8239,9 +8239,9 @@ function btGraphDayEdge(ms) {
 }
 
 /** The series of one point as the chosen period draws it. raw: the samples; hour / day: averages; week: the average week by hour over [t0,t1]. */
-function btGraphSeriesFor(pt, period, t0, t1) {
+function btGraphSeriesFor(pt, period, t0, t1, ownCache) {
   if (period === 'raw') return { t: pt.t, y: pt.y, gap: pt.gap };
-  var cache = _btG.derived;
+  var cache = ownCache || _btG.derived; // ownCache: the cache of another page (Equipment Check), so the Trend Graphs state is not read
   var ck = period === 'week' ? 'week|' + pt.key + '|' + t0 + '|' + t1 : period + '|' + pt.key;
   if (cache[ck]) return cache[ck];
   var r;
@@ -8342,7 +8342,7 @@ function btGraphPresetList(ext) {
 /**
  * The program update time of the building of a unit, epoch ms, 0 = none. VAV Check keeps it (en_bas_vavcheck_<project>, read by vcProgramUpdates), under the WebCTRL
  * building name; that name is matched to the building of the unit as the zip loader matches a path building (btTzOwnedBuilding: the name, then the saved alias).
- * No match, or two different times for the building: 0 (no line, never a guess).
+ * No match, or two different times for the building: 0 (no range "Since the update", never a guess).
  */
 function btGraphProgramUpdatedAt(projId, bldgId) {
   if (typeof vcProgramUpdates !== 'function') return 0;
@@ -8369,11 +8369,6 @@ function btGraphUpdateTimes(points) {
     if (at) times[at] = true;
   });
   return Object.keys(times).map(Number).sort(function (a, b) { return a - b; });
-}
-
-/** "Program updated 12/22/2026 02:26": the date and clock form of the range text and the time axis. */
-function btGraphUpdateText(at) {
-  return 'Program updated ' + btGMdy(at) + ' ' + btGHm(at);
 }
 
 /** Set the window, kept inside the data of the selected points (never before the first or after the last sample). */
@@ -8418,6 +8413,14 @@ function btGraphResetWindow() {
 }
 
 /* ---- view ---- */
+
+/** The colors of the lines of a graph (12 line colors and the plot color), dark and light: the one place that holds them. The Trend Graph and the Equipment Check page use it. */
+function btGraphLineVarsCss() {
+  return (
+    ':root{--tg-series-1:#338ced;--tg-series-2:#e76624;--tg-series-3:#00a888;--tg-plot-bg:#2a3252;--tg-lane-4:#c47be0;--tg-lane-5:#5ad19a;--tg-lane-6:#9a9cf5;--tg-lane-7:#d9a066;--tg-lane-8:#4fd0e0;--tg-lane-9:#9bd44e;--tg-lane-10:#b8c4d6;--tg-lane-11:#e8c23a;--tg-lane-12:#ee7fae;}' +
+    "[data-theme='light']{--tg-series-1:#257de0;--tg-series-2:#f47230;--tg-series-3:#00b894;--tg-plot-bg:#f5f7fc;--tg-lane-4:#a24bc4;--tg-lane-5:#0f9462;--tg-lane-6:#5a5cdb;--tg-lane-7:#a8672a;--tg-lane-8:#0894aa;--tg-lane-9:#5f9a14;--tg-lane-10:#5d6b82;--tg-lane-11:#a88400;--tg-lane-12:#d4487f;}"
+  );
+}
 
 function btGraphCss() {
   return [
@@ -8474,8 +8477,7 @@ function btGraphCss() {
     '.tg-showall{font-size:11px;color:var(--text);background:none;border:1px solid var(--border2);border-radius:4px;cursor:pointer;padding:0 6px;justify-self:start;}',
     '.tg-legname{overflow:hidden;text-overflow:ellipsis;min-width:0;}',
     '.tg-leg small,.tg-title small,.tg-unitline small{color:var(--text3);font-weight:400;margin-left:4px;flex-shrink:0;}',
-    ':root{--tg-series-1:#338ced;--tg-series-2:#e76624;--tg-series-3:#00a888;--tg-plot-bg:#2a3252;--tg-lane-4:#c47be0;--tg-lane-5:#5ad19a;--tg-lane-6:#9a9cf5;--tg-lane-7:#d9a066;--tg-lane-8:#4fd0e0;--tg-lane-9:#9bd44e;--tg-lane-10:#b8c4d6;--tg-lane-11:#e8c23a;--tg-lane-12:#ee7fae;}',
-    "[data-theme='light']{--tg-series-1:#257de0;--tg-series-2:#f47230;--tg-series-3:#00b894;--tg-plot-bg:#f5f7fc;--tg-lane-4:#a24bc4;--tg-lane-5:#0f9462;--tg-lane-6:#5a5cdb;--tg-lane-7:#a8672a;--tg-lane-8:#0894aa;--tg-lane-9:#5f9a14;--tg-lane-10:#5d6b82;--tg-lane-11:#a88400;--tg-lane-12:#d4487f;}",
+    btGraphLineVarsCss(),
     '.tg-sw{display:inline-block;margin-right:5px;vertical-align:middle;flex-shrink:0;}',
     '.tg-cv{display:block;width:100%;cursor:grab;}',
     '.tg-cv.tg-drag{cursor:grabbing;}',
@@ -8705,26 +8707,6 @@ function btRenderTrendGraph(projId) {
   btRenderTrendGraphIn(document.getElementById('bt-subtab-body'), { projId: projId, bldgId: _btSelBldg });
 }
 
-/** The Trend Graphs page (sidebar): the trend data of every project in this browser. */
-function btRenderTrendGraphsPage() {
-  var host = document.getElementById('trendgraphs-host');
-  if (!host) return;
-  if (!document.getElementById('tgt-main')) {
-    host.innerHTML = BT_TREE_CSS + '<div class="tgt-split"><div class="tgt-tree" id="tgt-tree" hidden></div><div class="tgt-main" id="tgt-main"></div></div>';
-  }
-  if (!_btG || _btG.scope.projId !== null) btTreeClear(); // the graph was another one: no tree row stands for it
-  btTreeDraw();
-  if (typeof btTcMount === 'function') btTcMount(); // the switch "Graph | Faults and energy" above the graph (app/trend-checks-page.js)
-  btRenderTrendGraphIn(typeof btTcGraphHost === 'function' && btTcGraphHost() ? btTcGraphHost() : document.getElementById('tgt-main'), { projId: null, bldgId: null });
-  btTzMountLoader();
-}
-
-/** The Trend Graphs page is opened (the sidebar): the page is drawn, then new zips of the folder of this PC load by themselves (localhost:8888 only). */
-function btOpenTrendGraphsPage() {
-  btRenderTrendGraphsPage();
-  return btFolderAutoLoad();
-}
-
 /** unit key -> the time its graph data was last stored: tells btGraphRefreshUnits which units changed. */
 function btGraphStamps(units) {
   var stamps = {};
@@ -8732,58 +8714,6 @@ function btGraphStamps(units) {
     stamps[u.projId + '|' + u.bldgId + '|' + u.tag] = u.updatedAt;
   });
   return stamps;
-}
-
-/**
- * The loader stored a zip: the tree and the point list get its new or changed units, and nothing else moves (the graph, the selected points,
- * the zoom, the tree row and the open branches stay). The graph is drawn again only when a unit that is on it got new samples.
- * When no graph is drawn yet (the page had no unit), the page is drawn in full.
- */
-function btGraphRefreshUnits() {
-  if (!document.getElementById('trendgraphs-host')) return Promise.resolve();
-  var ctx = _btG;
-  if (!ctx || ctx.scope.projId !== null || !document.getElementById('tg-list')) {
-    btRenderTrendGraphsPage();
-    return Promise.resolve();
-  }
-  var units = btGraphScopeUnits(ctx.scope);
-  var changed = units.filter(function (u) {
-    return ctx.stamps[u.projId + '|' + u.bldgId + '|' + u.tag] !== u.updatedAt;
-  });
-  if (!changed.length) return Promise.resolve();
-  var sharing = btShareAvailable();
-  return Promise.all(
-    changed.map(function (u) {
-      return btGraphGet(btGraphKey(u.projId, u.bldgId, u.tag));
-    }),
-  ).then(function (recs) {
-    if (_btG !== ctx) return; // a full draw came in between: it holds the new units
-    var redraw = false;
-    changed.forEach(function (u, i) {
-      var unitKey = u.projId + '|' + u.bldgId + '|' + u.tag;
-      var label = u.projName + ' / ' + u.bldgName + ' / ' + u.label;
-      if (
-        ctx.points.some(function (p) {
-          return p.unitKey === unitKey && ctx.selected[p.key];
-        })
-      )
-        redraw = true;
-      ctx.points = ctx.points.filter(function (p) {
-        return p.unitKey !== unitKey;
-      });
-      ctx.missing = ctx.missing.filter(function (name) {
-        return name !== label;
-      });
-      delete ctx.unitFlags[unitKey];
-      delete ctx.remoteUnits[unitKey];
-      delete ctx.waiting[unitKey];
-      btGraphAddUnit(ctx, u, recs[i], sharing, true);
-      ctx.stamps[unitKey] = u.updatedAt;
-    });
-    btTreeDraw();
-    btGraphRefreshPanel();
-    if (redraw) btGraphBuildCharts();
-  });
 }
 
 /* ── TREND GRAPHS TREE (backlog 789041bb) ────────────────────────────────────────
@@ -8965,13 +8895,6 @@ function btTreeSelectUnit(unitKey) {
   if (!_btTree.sel || !_btTree.view) return;
   _btTree.view.update(_btTree.units, _btTree.sel.id);
   _btTree.view.reveal(_btTree.sel.id);
-}
-
-/** Opens the Trend Graphs page on the graph of one unit (unit key "project|building|tag"). "Open graph" of the Equipment Check page. */
-function btOpenGraphOfUnit(unitKey) {
-  if (typeof btTcSetMode === 'function') btTcSetMode('graph');
-  _btTree.openUnit = unitKey;
-  if (typeof sv === 'function') sv('trendgraphs', document.querySelector('.sidebar .s-item[data-sidebar-id="trendgraphs"]'));
 }
 
 /** A measured zone temperature (the pane kind of the point: the zone pane, and not a set point). */
@@ -9788,8 +9711,13 @@ function btTzPlanUnits(units, contexts) {
       if (own) {
         identityCtx.inBuildingNames = [pathBuilding, own.name];
         // the row's building is the path's building when the project's building list resolves it to the SAME building (exact name first: "A" is not "A2")
+        // ONE rule for "this row is in that building": BasDiff.rowInBuilding (app/bas-diff.js); the project's building list decides the names that differ
         identityCtx.rowInBuilding = function (rowBuilding) {
-          return btMatchBuildingName(rowBuilding, ctx.buildings) === own.id;
+          return BasDiff.rowInBuilding({ building: rowBuilding }, pathBuilding, {
+            holds: function (row) {
+              return btMatchBuildingName(row.building, ctx.buildings) === own.id;
+            },
+          });
         };
       }
       var id = btDeriveTrendIdentity({ meta: { path: unit.unitPath }, columns: [] }, '', identityCtx);
@@ -10539,42 +10467,16 @@ function btTzMakeReader(baseUrl) {
 }
 
 /** Put the loader box above the graph on the Trend Graphs page, and its button beside "Import Trend Data". Only on localhost; on any other host both are removed. */
-function btTzMountLoader() {
-  var host = document.getElementById('trendgraphs-host');
-  if (!host || !host.parentNode) return;
-  var box = document.getElementById('tz-loader');
-  var buttonPlace = document.getElementById('tz-button'); // in the top row of the page (app/trend-checks-page.js)
-  if (buttonPlace) buttonPlace.innerHTML = btTzLoaderAvailable() ? '<button class="tg-btn" id="tz-open" type="button" onclick="btTzTogglePanel()">Trend zip folder</button>' : '';
+/**
+ * The folder panel (the line, the items that need a person, Reload all zips, the list of each zip) of the Equipment Check page, in its own box (#tz-loader).
+ */
+function btTzMountLoader(ownBox) {
+  if (!ownBox || !ownBox.parentNode) return;
   if (!btTzLoaderAvailable()) {
-    if (box) box.parentNode.removeChild(box);
+    ownBox.innerHTML = '';
     return;
   }
-  if (!box) {
-    box = document.createElement('div');
-    box.id = 'tz-loader';
-    host.parentNode.insertBefore(box, host);
-  }
-  btTzWireTriggers();
   btTzRenderLoader();
-}
-
-/** The Trend Graphs page is on screen: the loader looks at the folder when the window gets the focus again or the shared data arrives (once). */
-function btTzWireTriggers() {
-  if (_btTz.wired || typeof window.addEventListener !== 'function') return;
-  _btTz.wired = true;
-  function pageVisible() {
-    var host = document.getElementById('trendgraphs-host');
-    return !!host && host.getClientRects().length > 0;
-  }
-  window.addEventListener('focus', function () {
-    if (pageVisible()) btFolderAutoLoad();
-  });
-  window.addEventListener('dbFullPull', function () {
-    if (pageVisible()) btFolderAutoLoad();
-  });
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && pageVisible()) btFolderAutoLoad();
-  });
 }
 
 function btTzTogglePanel() {
@@ -10813,7 +10715,6 @@ function btTzOnEvent(e) {
     });
     _btTz.rows = group.concat(_btTz.rows);
     _btTz.base = btTzLoadingText(e.number + 1, e.total) + '.';
-    if (r.loaded.length) btGraphRefreshUnits(); // the tree and the point list get the new units; the graph stays
     paintOnly = false;
   } else if (e.type === 'zip-failed') {
     _btTz.rows.unshift({ zip: e.name, unit: '', project: '', text: 'Not loaded: ' + e.reason, flag: true });
@@ -11004,10 +10905,7 @@ function btFolderRunOnce(options) {
     waitIdle: options.waitIdle,
     onEvent: btTzOnEvent,
   }).then(function (summary) {
-    return btGraphRefreshUnits()
-      .then(function () {
-        return btTzFinish(summary);
-      })
+    return btTzFinish(summary)
       .then(btTzLedgerGet)
       .then(function (ledger) {
         // a building that the units of this run proved: its zips that were read before the proof load now
@@ -11030,7 +10928,7 @@ function btTzFinish(summary) {
   if (usable) parts.push(usable === 1 ? '1 new zip loaded.' : usable + ' new zips loaded.');
   else if (summary.loaded.length) parts.push(btTzCount(summary.loaded.length, 'new zip') + ' read. No samples were stored.');
   if (summary.newest) parts.push('Newest sample ' + btTzClock(summary.newest) + '.');
-  if (summary.consumerOnly) parts.push(btTzCount(summary.consumerOnly, 'zip') + ' read again for the VAV Check results.');
+  if (summary.consumerOnly) parts.push(btTzCount(summary.consumerOnly, 'zip') + ' read again for the box results.');
   if (summary.shared && summary.shared.failed) parts.push(_btTz.shareText);
   _btTz.transient = summary.failed.map(function (one) {
     return { zip: one.zip, unit: '', reason: one.reason, action: 'The zip is tried again at the next check.' };
@@ -11177,8 +11075,7 @@ function btGraphShareClick() {
   btTzShareStep(waitIdle, emit).then(function () {
     _btGraphSharing = false;
     if (scope.projId !== null) return btRenderTrendGraphIn(host, scope);
-    // the page of all units: only the flags change; the graph, the zoom and the tree row stay (the upload can start by itself while a person looks at the graph)
-    return btGraphRefreshUnits().then(btGraphRenderSummary);
+    btGraphRenderSummary(); // the button and the line show the result of the step; the graph, the zoom and the selection stay
   });
 }
 
@@ -12417,35 +12314,6 @@ function btGraphDrawPane(cv, pane, ticks, w0, w1, v0, v1) {
     ctx.fillText(laneName, L + 7, middle);
   });
   ctx.globalAlpha = 1;
-  pane.updateMarks = [];
-  (_btG.period === 'week' ? [] : _btG.updateTimes || []).forEach(function (at) {
-    if (at < v0 || at > v1) return; // only when the update is inside the window
-    var markX = Math.round(X(at)) + 0.5;
-    var label = btGraphUpdateText(at);
-    ctx.strokeStyle = th.text;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    ctx.moveTo(markX, top);
-    ctx.lineTo(markX, bot);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = '11px sans-serif';
-    var labelW = ctx.measureText(label).width;
-    var onLeft = markX + 4 + labelW > L + plotW; // no room on the right: the label stands left of the line
-    var labelX = onLeft ? markX - 4 : markX + 4;
-    ctx.textAlign = onLeft ? 'right' : 'left';
-    ctx.textBaseline = 'top';
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = th.bg;
-    ctx.fillRect(onLeft ? labelX - labelW - 2 : labelX - 2, top + 1, labelW + 4, 15);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = th.text;
-    ctx.fillText(label, labelX, top + 3);
-    ctx.textBaseline = 'middle';
-    ctx.font = '10px sans-serif';
-    pane.updateMarks.push({ at: at, x: markX, label: label });
-  });
   ctx.globalAlpha = 0.3;
   ctx.strokeStyle = th.text;
   ctx.strokeRect(L + 0.5, top + 0.5, plotW, bot - top);
@@ -12700,44 +12568,6 @@ function btGraphDragEnd(e) {
   btGraphDraw(false);
 }
 
-/** What the graph shows now (for the test and for support): window, y ranges, where each line was drawn. */
-function btGraphState() {
-  if (!_btG) return null;
-  var cv = document.querySelector('#tg-charts canvas.tg-cv');
-  return {
-    t0: _btG.t0,
-    t1: _btG.t1,
-    v0: _btG.v0,
-    v1: _btG.v1,
-    period: _btG.period,
-    preset: _btG.preset,
-    scope: _btG.scope,
-    summary: (document.getElementById('tg-sum') || { innerText: '' }).innerText,
-    selected: Object.keys(_btG.selected),
-    points: _btG.points.map(function (p) {
-      return { key: p.key, name: p.name, unit: p.unit, projId: p.projId, bldgId: p.bldgId, n: p.n, first: p.first, last: p.last, kind: p.kind.id, group: p.kind.group, setpoint: !!p.kind.setpoint, remote: !!p.remote };
-    }),
-    panes: (_btG.panes || []).map(function (pn) {
-      return {
-        label: pn.label,
-        common: !!pn.common,
-        mixed: !!pn.mixed,
-        scales: (pn.scales || []).map(function (scale) { return { id: scale.id, name: scale.name, yr: scale.yr, keys: scale.points.map(function (p) { return p.key; }) }; }),
-        series: pn.points.map(function (p) {
-          var sp = (pn.spans || {})[p.key] || {};
-          return { key: p.key, xMin: sp.min, xMax: sp.max, color: p.color, dash: p.dashCss || '', lane: !!p.kind.binary, hidden: !!_btG.hidden[p.key] };
-        }),
-      };
-    }),
-    axes: _btG.axisCount,
-    plot: cv ? { left: _btG.plotLeft, width: cv.getBoundingClientRect().width - _btG.plotLeft - _btG.plotRight } : null,
-    lastDrawMs: _btG.lastDrawMs,
-    frames: _btG.frames.slice(),
-    loadMs: _btG.loadMs,
-    rangeText: btGraphRangeText(),
-  };
-}
-
 var _btGraphResizeTimer = null;
 if (typeof window.addEventListener === 'function') window.addEventListener('resize', function () {
   clearTimeout(_btGraphResizeTimer);
@@ -12803,3 +12633,41 @@ if (typeof window.addEventListener === 'function') window.addEventListener('resi
     if (typeof btPhase4RegisterTab === 'function') btPhase4RegisterTab();
   };
 })();
+
+/** What the graph shows now (for the test and for support): window, y ranges, where each line was drawn. */
+function btGraphState() {
+  if (!_btG) return null;
+  var cv = document.querySelector('#tg-charts canvas.tg-cv');
+  return {
+    t0: _btG.t0,
+    t1: _btG.t1,
+    v0: _btG.v0,
+    v1: _btG.v1,
+    period: _btG.period,
+    preset: _btG.preset,
+    scope: _btG.scope,
+    summary: (document.getElementById('tg-sum') || { innerText: '' }).innerText,
+    selected: Object.keys(_btG.selected),
+    points: _btG.points.map(function (p) {
+      return { key: p.key, name: p.name, unit: p.unit, projId: p.projId, bldgId: p.bldgId, n: p.n, first: p.first, last: p.last, kind: p.kind.id, group: p.kind.group, setpoint: !!p.kind.setpoint, remote: !!p.remote };
+    }),
+    panes: (_btG.panes || []).map(function (pn) {
+      return {
+        label: pn.label,
+        common: !!pn.common,
+        mixed: !!pn.mixed,
+        scales: (pn.scales || []).map(function (scale) { return { id: scale.id, name: scale.name, yr: scale.yr, keys: scale.points.map(function (p) { return p.key; }) }; }),
+        series: pn.points.map(function (p) {
+          var sp = (pn.spans || {})[p.key] || {};
+          return { key: p.key, xMin: sp.min, xMax: sp.max, color: p.color, dash: p.dashCss || '', lane: !!p.kind.binary, hidden: !!_btG.hidden[p.key] };
+        }),
+      };
+    }),
+    axes: _btG.axisCount,
+    plot: cv ? { left: _btG.plotLeft, width: cv.getBoundingClientRect().width - _btG.plotLeft - _btG.plotRight } : null,
+    lastDrawMs: _btG.lastDrawMs,
+    frames: _btG.frames.slice(),
+    loadMs: _btG.loadMs,
+    rangeText: btGraphRangeText(),
+  };
+}

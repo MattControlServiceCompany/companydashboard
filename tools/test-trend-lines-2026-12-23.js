@@ -1,7 +1,7 @@
-// tools/test-trend-lines-2026-12-23.js - Trend Graphs: no limit of lines (backlog 09110e97). Real headless Chromium, the real site files.
+// tools/test-trend-lines-2026-12-23.js - the graph engine of the project tab Trend Graph: no limit of lines (backlog 09110e97). Real headless Chromium, the real site files.
 // SYNTHETIC units made in the page (made-up names): a plant with 16 points (5 water temperatures), a building with 40 zones, and 80 long series for the speed check.
 // Checks: all points of a unit drawn; all water temperatures on one chart; 40 zones on one chart with 36 different color + line style pairs; the look follows the point;
-// highlight (pointer and click); tooltip limit; chart heights; speed of a redraw; page titles in the top bar (Trend Graphs, VAV Check, PDF / OCR) and the top bar height.
+// highlight (pointer and click); tooltip limit; chart heights; speed of a redraw. The Trend Graphs page is gone: the units are shown in the project tab, one building at a time.
 // Every check has a planted-fault proof (proof(): the same test on a wrong input must fail).
 // Run: CH_TMP_ROOT=<short scratch dir> NODE_PATH=<playwright node_modules> node tools/test-trend-lines-2026-12-23.js
 // Optional: TL_SHOT_DIR=<dir> saves screenshots (963x918, 1366x768, 1920x1080, dark and light).
@@ -68,16 +68,27 @@ async function main(srv) {
       window.sset('en_bas_' + sp.pid, data);
     }, { pid: PID, start: START, step: STEP });
 
-    await page.click('[data-sidebar-id="trendgraphs"]');
-    await page.evaluate(() => { localStorage.removeItem('ch_trendgraphs_tree'); localStorage.removeItem('ch_trendgraphs_tree_open'); _btG = null; btRenderTrendGraphsPage(); });
-    await page.waitForSelector('#tgt-tree .bt-row');
-    await page.waitForSelector('#tg-charts canvas.tg-cv');
-    const rows = () => page.evaluate(() => [...document.querySelectorAll('#tgt-tree [role=treeitem]')].map((r) => ({ t: r.querySelector('.bt-label').textContent, id: r.getAttribute('data-id') })));
+    await c.openProject(S, PID);
+    await c.gotoSection(S, 'bas-trends');
+    await page.locator('#ptab-bas-trends .bt-stab[data-tab="graph"]').click();
+    await page.waitForSelector('#bt-subtab-body #tg-charts canvas.tg-cv');
+    // the project tab stays on its own project (moved from the test of the removed page): its scope, its points and its summary line
+    const own = await page.evaluate((pid) => ({ scope: _btG.scope.projId, projects: [...new Set(_btG.points.map((p) => p.projId))], sum: document.getElementById('tg-sum').textContent, graphs: document.querySelectorAll('#tg-charts').length, importButton: !!document.querySelector('#ptab-bas-trends #tg-import') }), PID);
+    check(String(own.scope) === String(PID) && own.projects.length === 1 && String(own.projects[0]) === String(PID), 'the project tab shows only its own project: ' + own.projects.join(','));
+    check(/^Data: \d+ points, /.test(own.sum) && own.sum.indexOf('project') < 0, 'its summary line has no project count: "' + own.sum + '"');
+    check(own.graphs === 1 && !own.importButton, 'one graph on the page, and the project tab has no import button of the main page');
+    // one building at a time (the project tab): every point of its units is selected, as the unit view of the old page did
     const clickRow = async (label) => {
-      const found = (await rows()).find((r) => r.t === label);
-      if (!found) throw new Error('no tree row "' + label + '"');
-      await page.click('#tgt-tree [data-id="' + found.id.replace(/"/g, '\\"') + '"] .bt-label');
-      await sleep(900);
+      const bk = label === 'PLANT-1' || label === 'Test Hall' ? 'b1' : 'b2';
+      await page.evaluate(async (b) => {
+        btChangeBldg(b);
+        await new Promise((resolve) => { const timer = setInterval(() => { if (_btG && _btG.scope.bldgId === b && document.querySelector('#bt-subtab-body #tg-charts canvas.tg-cv')) { clearInterval(timer); resolve(); } }, 50); });
+        _btG.selected = {};
+        _btG.points.forEach((p) => { if (!p.remote) _btG.selected[p.key] = true; });
+        btGraphResetWindow();
+        btGraphBuildCharts();
+      }, bk);
+      await sleep(400);
     };
     const state = () => page.evaluate(() => btGraphState());
     const noteText = () => page.evaluate(() => { const e = document.getElementById('tg-tree-text'); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; });
@@ -328,116 +339,8 @@ async function main(srv) {
     console.log('   redraw times (ms) of ' + perf.lines + ' lines: ' + perf.times.map((x) => x.toFixed(0)).join(' '));
     check(perf.lines === 80 && perf.worst < PERF_LIMIT_MS, 'one redraw of 80 lines of 105120 samples takes ' + perf.worst.toFixed(0) + ' ms (limit ' + PERF_LIMIT_MS + ' ms)');
     proof('the speed limit is not 1 ms', perf.worst < 1);
-    await page.evaluate(() => { _btG.points = _btG.points.filter((p) => !/^perf\|/.test(p.key)); btGraphRefreshUnits && 0; });
+    await page.evaluate(() => { _btG.points = _btG.points.filter((p) => !/^perf\|/.test(p.key)); });
 
-    // ---- 7: titles in the top bar ----
-    console.log('[top bar]');
-    const views = ['home', 'projects', 'utility', 'pdf', 'drawings', 'specs', 'webctrl', 'trendgraphs', 'vavcheck', 'ems'];
-    const topBar = async (width, height) => {
-      await page.setViewportSize({ width: width, height: height });
-      const out = {};
-      for (const v of views) {
-        await page.evaluate((id) => sv(id), v);
-        await sleep(250);
-        out[v] = await page.evaluate((id) => {
-          const bar = document.querySelector('header.topbar').getBoundingClientRect();
-          const hdrs = { pdf: 'pdfPageHdr', trendgraphs: 'trendGraphsPageHdr', vavcheck: 'vavCheckPageHdr' };
-          const own = hdrs[id] ? document.getElementById(hdrs[id]) : null;
-          const ownRect = own ? own.getBoundingClientRect() : null;
-          const view = document.getElementById('view-' + id);
-          const bodyTitle = view ? [...view.querySelectorAll('.pg-title')].filter((e) => e.getClientRects().length).map((e) => e.textContent) : [];
-          const visibleHdrs = Object.values(hdrs).filter((h) => document.getElementById(h).getClientRects().length);
-          const sub = own ? own.querySelector('.top-page-sub') : null;
-          return {
-            barHeight: Math.round(bar.height * 10) / 10,
-            inBar: !!ownRect && ownRect.width > 0 && ownRect.top >= bar.top - 0.5 && ownRect.bottom <= bar.bottom + 0.5,
-            title: own ? own.querySelector('.pg-title').textContent : '',
-            visibleHdrs: visibleHdrs,
-            bodyTitle: bodyTitle,
-            subOneLine: sub ? sub.getBoundingClientRect().height <= 20 : true,
-            sideways: document.documentElement.scrollWidth > innerWidth,
-          };
-        }, v);
-      }
-      return out;
-    };
-    for (const [w, h] of [[963, 918], [1366, 768], [1920, 1080]]) {
-      const r = await topBar(w, h);
-      const heightsAll = Object.values(r).map((x) => x.barHeight);
-      check(new Set(heightsAll).size === 1, w + ' px: the top bar has the same height on all ' + views.length + ' views (' + heightsAll.join(' ') + ')');
-      check(r.trendgraphs.inBar && /Trend\s*Graphs/.test(r.trendgraphs.title) && r.trendgraphs.visibleHdrs.length === 1 && r.trendgraphs.bodyTitle.length === 0 && r.trendgraphs.subOneLine, w + ' px: Trend Graphs: the title is in the top bar, none in the page body, one subtitle line');
-      check(r.vavcheck.inBar && /VAV\s*Check/.test(r.vavcheck.title) && r.vavcheck.visibleHdrs.length === 1 && r.vavcheck.bodyTitle.length === 0 && r.vavcheck.subOneLine, w + ' px: VAV Check: the title is in the top bar, none in the page body, one subtitle line');
-      check(r.pdf.inBar && r.pdf.visibleHdrs.length === 1, w + ' px: PDF / OCR title still in the top bar');
-      check(Object.keys(r).filter((v) => !['pdf', 'trendgraphs', 'vavcheck'].includes(v)).every((v) => r[v].visibleHdrs.length === 0), w + ' px: the other views show no top bar title');
-      console.log('   views with a title still in the page body (not changed): ' + Object.keys(r).filter((v) => r[v].bodyTitle.length).map((v) => v + ' ("' + r[v].bodyTitle.join(' / ') + '")').join(', '));
-      check(Object.values(r).every((x) => !x.sideways), w + ' px: no sideways scroll on any view');
-      if (w === 963) proof('a title that is not in the bar', r.home.inBar);
-    }
-    // planted fault: a long subtitle that may wrap makes the top bar higher; the height check must see it
-    await page.setViewportSize({ width: 963, height: 918 });
-    await page.evaluate(() => sv('trendgraphs'));
-    const plantedBar = await page.evaluate(() => {
-      const before = document.querySelector('header.topbar').getBoundingClientRect().height;
-      const sub = document.querySelector('#trendGraphsPageHdr .top-page-sub');
-      sub.style.whiteSpace = 'normal';
-      sub.style.overflow = 'visible';
-      sub.textContent = 'A very long subtitle that wraps to a second line because it is allowed to wrap here, and then a third line as well, and more words follow to fill it';
-      const after = document.querySelector('header.topbar').getBoundingClientRect().height;
-      const planted = { same: before === after, before: before, after: after, subHeight: sub.getBoundingClientRect().height, subWidth: sub.getBoundingClientRect().width };
-      sub.style.whiteSpace = '';
-      sub.style.overflow = '';
-      sub.textContent = 'Trend data of every project';
-      return planted;
-    });
-    console.log('   planted wrapping subtitle: ' + JSON.stringify(plantedBar));
-    proof('a wrapping subtitle makes the sub line higher than one line (the one-line check sees it)', plantedBar.subHeight <= 20);
-
-    // ---- 8: space above the first chart ----
-    console.log('[space above the first chart]');
-    await page.setViewportSize({ width: 963, height: 1030 });
-    // The state of the screenshot is an active zip run. In that state the page starts no upload of its own; without it the upload of the test page
-    // fails after a moment (the test server has none) and adds a line above the chart, before or after the measurement.
-    await page.evaluate(() => { _btFolder.running = true; window.btShareAvailable = () => true; sv('trendgraphs'); _btTz.base = 'Loading 30 of 123 new zips.'; _btTz.detail = 'Pause of 10 seconds before the next zip.'; btTzRenderLoader(); });
-    await clickRow('PLANT-1').catch(() => {});
-    await page.evaluate(() => {
-      _btG.unitFlags['x|y|z'] = { kind: 'Not shared', reason: 'waiting for the end of the zip run', label: 'Unit 1' };
-      btGraphRenderSummary();
-    });
-    await sleep(2500); // longer than a failed upload takes: a second line would be on the page now
-    const top963 = await page.evaluate(() => Math.round(document.querySelector('#tg-charts .tg-card').getBoundingClientRect().top));
-    console.log('   963 px: the first chart card starts at y=' + top963 + ' (Matt screenshot: about 500 with the title in the body)');
-    check(top963 <= 278, 'the first chart starts at least 110 px higher than before (y=' + top963 + ' in the window; Matt screenshot: 500 in the window of the browser with 112 px of browser bar = 388 in the page; limit 278)');
-    proof('y=388 is not high enough', 388 <= 278);
-    await page.evaluate(() => { _btFolder.running = false; });
-
-    // ---- pictures ----
-    if (SHOT_DIR) {
-      const modes = [['dark', null], ['light', 'light']];
-      for (const [mode, attr] of modes) {
-        await page.evaluate((a) => { if (a) document.documentElement.setAttribute('data-theme', a); else document.documentElement.removeAttribute('data-theme'); }, attr);
-        for (const [w, h] of [[963, 918], [1366, 768], [1920, 1080]]) {
-          await page.setViewportSize({ width: 1920, height: 1080 });
-          await page.evaluate(() => sv('trendgraphs'));
-          await clickRow('PLANT-1');
-          await page.setViewportSize({ width: w, height: h });
-          await sleep(800);
-          await page.evaluate(() => { _btTz.base = 'Loading 30 of 123 new zips.'; _btTz.detail = 'Pause of 10 seconds before the next zip.'; btTzRenderLoader(); });
-          await page.screenshot({ path: path.join(SHOT_DIR, '2026-12-23-trend-lines-plant16-' + mode + '-' + w + '.png') });
-          await page.setViewportSize({ width: 1920, height: 1080 });
-          await sleep(600);
-          await clickRow('Wide Hall');
-          await page.setViewportSize({ width: w, height: h });
-          await sleep(800);
-          await page.screenshot({ path: path.join(SHOT_DIR, '2026-12-23-trend-lines-zones40-' + mode + '-' + w + '.png') });
-          await page.evaluate(() => sv('vavcheck'));
-          await sleep(500);
-          await page.screenshot({ path: path.join(SHOT_DIR, '2026-12-23-trend-lines-vavcheck-' + mode + '-' + w + '.png') });
-          await page.evaluate(() => sv('pdf'));
-          await sleep(500);
-          await page.screenshot({ path: path.join(SHOT_DIR, '2026-12-23-trend-lines-pdf-' + mode + '-' + w + '.png') });
-        }
-      }
-    }
     check(S.pageErrors.length === 0 && S.errors.length === 0, 'no console or page error (' + S.pageErrors.concat(S.errors).slice(0, 3).join(' | ') + ')');
   } finally {
     await S.close();
