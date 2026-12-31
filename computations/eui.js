@@ -58,19 +58,6 @@ var ENERGY_STAR_REF_LIBRARY = {
     { pct: 90, sourceEUI: 200.6 },
   ],
 };
-var ENERGY_STAR_REF_COURTHOUSE = {
-  typeName: 'courthouses',
-  sampleBuildings: 26,
-  epaMedian: 211.4, // EPA median source EUI, August 2024 table
-  codes: 'PBAPLUS 52', // CBECS 2012 PBAPLUS (or PBA) codes of the survey group
-  table: [
-    { pct: 10, sourceEUI: 119.4 },
-    { pct: 25, sourceEUI: 140.8 },
-    { pct: 50, sourceEUI: 198.8 },
-    { pct: 75, sourceEUI: 219.4 },
-    { pct: 90, sourceEUI: 287.0 },
-  ],
-};
 var ENERGY_STAR_REF_COLLEGE = {
   typeName: 'colleges and universities',
   sampleBuildings: 104,
@@ -82,19 +69,6 @@ var ENERGY_STAR_REF_COLLEGE = {
     { pct: 50, sourceEUI: 191.0 },
     { pct: 75, sourceEUI: 233.4 },
     { pct: 90, sourceEUI: 342.5 },
-  ],
-};
-var ENERGY_STAR_REF_BANK = {
-  typeName: 'bank branches',
-  sampleBuildings: 79,
-  epaMedian: 209.9, // EPA median source EUI, August 2024 table
-  codes: 'PBAPLUS 3', // CBECS 2012 PBAPLUS (or PBA) codes of the survey group
-  table: [
-    { pct: 10, sourceEUI: 101.8 },
-    { pct: 25, sourceEUI: 133.1 },
-    { pct: 50, sourceEUI: 209.9 },
-    { pct: 75, sourceEUI: 266.0 },
-    { pct: 90, sourceEUI: 328.3 },
   ],
 };
 var ENERGY_STAR_REF_EDUCATION = {
@@ -313,9 +287,9 @@ var ENERGY_STAR_REFERENCE = {
   'Office Building': ENERGY_STAR_REF_OFFICE,
   'Financial Office': ENERGY_STAR_REF_OFFICE,
   'Library': ENERGY_STAR_REF_LIBRARY,
-  'Courthouse': ENERGY_STAR_REF_COURTHOUSE,
+  'Courthouse': ENERGY_STAR_REF_OFFICE, // EPA: the office score applies to office, bank branch, financial office and courthouse
   'College / University': ENERGY_STAR_REF_COLLEGE,
-  'Bank Branch': ENERGY_STAR_REF_BANK,
+  'Bank Branch': ENERGY_STAR_REF_OFFICE,
   'Adult Education': ENERGY_STAR_REF_EDUCATION,
   'Vocational School': ENERGY_STAR_REF_EDUCATION,
   'Other - Education': ENERGY_STAR_REF_EDUCATION,

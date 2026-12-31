@@ -59,6 +59,7 @@ const sSchool = est(same, 'K-12 School'), sOffice = est(same, 'Office Building')
 check(sSchool.score !== sOffice.score && sLib.score !== sSchool.score && sLib.score !== sOffice.score && sLib.kind === 'score', 'same use: school ' + sSchool.score + ', office ' + sOffice.score + ', library ' + sLib.score + ' all differ');
 check(/libraries, based on 37 surveyed buildings/.test(sLib.sub), 'library sub line names the 37 surveyed buildings');
 check(est(104.2, 'Courthouse').kind === 'score' && est(104.2, 'College / University').kind === 'score', 'courthouse and college are ranked too');
+['Courthouse', 'Bank Branch', 'Financial Office'].forEach((t) => check(est(116.4, t).score === 50 && /offices/.test(est(116.4, t).sub), t + ' uses the office table (EPA: the office score applies to office, bank branch, financial office and courthouse)'));
 
 // 4. no electricity in the window: no estimate (the source energy would be only fuel, too good)
 const noElec = ctx.energyStarEstimate({ kwh: 0, therms: 60000, propaneGal: 0, sqft: SQFT }, 'College / University');

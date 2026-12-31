@@ -2523,6 +2523,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.31.530', date: '2026-12-31', title: 'Building comparison shows the use of every building',
+    items: [
+      { type: 'fix', text: 'Utility Data, building comparison: a building shows its Energy Use Intensity and cost also when its meters are not in the savings baseline. Savings % still uses only the meters of the baseline.' },
+      { type: 'fix', text: 'ENERGY STAR estimate: a courthouse and a bank branch are ranked against offices, as the EPA score does.' },
+    ] },
   { v: 'v2026.12.30.529', date: '2026-12-30', title: 'Bill reader: wrong values are held, not saved',
     items: [
       { type: 'fix', text: 'PDF / OCR: an electric bill is held for review when its meter reads, difference, multiplier and kWh do not agree with each other. The message names the printed numbers.' },

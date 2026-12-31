@@ -3165,7 +3165,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
   // ── Gather raw metrics per building ──────────────────────────────────────
   const rawMetrics = bldgs.map((b) => {
     const sqft = parseFloat(b.sqft || 0);
-    const meters = (b.meters || []).filter((m) => !isBaselineExcluded(projId, m.id));
+    const meters = b.meters || []; // use, cost, load factor and demand: every meter (the exclusion is for the savings baseline only, as in buildingAnnualUse)
 
     // Collect trailing-12-month bills per commodity
     let totalCost = 0,
@@ -3232,6 +3232,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
     let totalBlCost = 0;
     const _radarSavByYM = {};
     meters.forEach((m) => {
+      if (isBaselineExcluded(projId, m.id)) return; // savings: only the meters of the baseline
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
       const incl = m.inclusive !== false;
       const bl = m.baseline;
