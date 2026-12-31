@@ -267,15 +267,13 @@ async function partB() {
 
     console.log('[B4] Done removes the notice and the count; Open again brings them back');
     await S.page.evaluate((pid) => pcalToday(pid), PID);
-    const weekEnd = CD.periodRange('week', today, '').to;
-    const linesThisWeek = [1, 4].filter((n) => CD.addDays(today, n) <= weekEnd).length;
-    const laterThisWeek = /Later: /.test(await cardText());
-    check(laterThisWeek, 'the current week: the events after it are the line "Later"');
-    if (linesThisWeek) eq(await cardLines(), linesThisWeek, 'the current week (to ' + weekEnd + ') lists ' + linesThisWeek + ' of the 2 lines');
+    // the default period is today and the next 7 days (CD.defaultPeriod): the events 1 and 4 days out are in it on every weekday
+    check(/Later: /.test(await cardText()), 'the default period: the event after it is the line "Later"');
+    eq(await cardLines(), 2, 'today and the next 7 days list both lines');
     await S.page.evaluate((a) => pcalShowWeekOf(a.pid, a.day), { pid: PID, day: CD.addDays(today, 4) });
     await S.page.setViewportSize({ width: 1920, height: 1200 });
     await S.page.waitForSelector('#sact-panel-' + PID + ' button.btn-em');
-    eq(await cardLines(), CD.periodRange('week', CD.addDays(today, 4), '').from <= CD.addDays(today, 1) ? 2 : 1, 'the week of the Alpha event lists each change of that week (the event 20 days out is not in it)');
+    eq(await cardLines(), 2, 'the day of the Alpha event is in that period, so the same two lines stay (the event 20 days out is not in it)');
     const alphaIdx = await S.page.evaluate((pid) => [...document.querySelectorAll('#sact-panel-' + pid + ' table')][0] && [...[...document.querySelectorAll('#sact-panel-' + pid + ' table')][0].querySelectorAll('tbody tr')].findIndex((tr) => /Alpha Room/.test(tr.textContent)), PID);
     await S.takeWrites();
     await S.page.evaluate((i) => document.querySelectorAll('#sact-panel-900201 button.btn-em')[i].click(), alphaIdx);

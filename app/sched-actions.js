@@ -437,6 +437,7 @@
   // 1. Another person changed the calendar, the BAS copy, a Done mark or a manual event (stored on the project).
   var NOTICE_KEY = /^en_(?:cal_cfg|cal_snap|space_map|bas_snap|bas_groups|bas_auditevents|sched_actions)_(.+)$/;
   window.addEventListener('dbRemoteApplied', function (e) {
+    _inputKept = {}; // data of another person came in: the next read builds the input again
     var keys = (e.detail && e.detail.keys) || [];
     var pids = keys.map(function (k) { return (NOTICE_KEY.exec(k) || [])[1]; }).filter(Boolean);
     if (keys.indexOf('en_projects') >= 0) queueRefresh();

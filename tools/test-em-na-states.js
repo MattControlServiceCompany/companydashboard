@@ -55,7 +55,7 @@ const vavOcc = mkRow('v4', 'Office 102 | VAV-4', 'vav', { 'Occupancy Sensor': 'O
 const allRows = [ahu, rtu, doas, vavCorridor, vavCorridorCo2, vavOffice, vavOcc];
 sandbox.window._emActivePid = 'synthetic';
 
-const defs = sandbox.emGetAuditColDefs(allRows).filter((d) => d.isAuditCat);
+const defs = sandbox.emGetAuditColDefs(allRows, 'synthetic', []).filter((d) => d.isAuditCat);
 const defOf = (k) => defs.find((d) => d.catKey === k);
 function cell(row, catKey, flags) {
   const c = sandbox.emComputeCompliance(row, flags || {}, []);

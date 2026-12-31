@@ -67,7 +67,7 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
       emUpdateStatsPillsForAudit(store.rows, store.rows, { building: '', type: '', search: '' });
       out.pillsNoSeq = pillsText();
       out.footNoSeq = (function () {
-        const d = emGetAuditColDefs(store.rows);
+        const d = emGetAuditColDefs(store.rows, PID, []);
         const html = buildAuditFooterRow(emComputeAuditFooterTotals(store.rows, d, { building: '' }), d, 'Total', true);
         const tb = document.createElement('table');
         tb.innerHTML = '<tbody>' + html + '</tbody>';
@@ -78,7 +78,7 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
       store.rows = keep;
       out.statsFnGone = typeof emComputeAuditStats === 'undefined';
       // Column footer (Total row) and row cells
-      const defs = emGetAuditColDefs(store.rows);
+      const defs = emGetAuditColDefs(store.rows, PID, []);
       const foot = (rows, building) => {
         const html = buildAuditFooterRow(emComputeAuditFooterTotals(rows, defs, { building: building || '' }), defs, 'Total', true);
         const t = document.createElement('table');

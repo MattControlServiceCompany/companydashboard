@@ -30,11 +30,22 @@
   var SUGGEST_MAX = 8; // a name that matches more programs than this is too vague to suggest
   var GENERIC = { main: 1, area: 1, room: 1, rm: 1, the: 1, and: 1, of: 1 };
 
+  // One result for each text: the same few hundred place and program names are normalized thousands of times in one render. A pure function of the text; the table is cleared when large.
+  var _normMemo = new Map();
   function norm(s) {
-    return String(s == null ? '' : s)
+    if (typeof s === 'string') {
+      var kept = _normMemo.get(s);
+      if (kept !== undefined) return kept;
+    }
+    var out = String(s == null ? '' : s)
       .toLowerCase()
       .replace(/\s+/g, ' ')
       .trim();
+    if (typeof s === 'string') {
+      if (_normMemo.size >= 50000) _normMemo.clear();
+      _normMemo.set(s, out);
+    }
+    return out;
   }
   // "/District/Building /Roof" -> "/district/building/roof"
   function normLoc(s) {
@@ -212,10 +223,16 @@
       if (isUnchecked(p)) return false;
       var low = p.toLowerCase();
       return tokens.every(function (t) {
-        return /^\d+$/.test(t) ? new RegExp('(^|[^0-9])' + t + '([^0-9]|$)').test(low) : low.indexOf(t) !== -1;
+        return /^\d+$/.test(t) ? numberWordRe(t).test(low) : low.indexOf(t) !== -1;
       });
     });
     return out.length && out.length <= SUGGEST_MAX ? out : [];
+  }
+
+  // The regular expression of a number token, built once for each token (it was built for every program and token of every call).
+  var _numberWordRe = {};
+  function numberWordRe(t) {
+    return _numberWordRe[t] || (_numberWordRe[t] = new RegExp('(^|[^0-9])' + t + '([^0-9]|$)'));
   }
 
   // --- suggestions CSV ------------------------------------------------------------------------
@@ -312,14 +329,30 @@
 
   // Minutes since midnight of a stored time in the calendar time zone.
   var _fmt = {};
+  // One result for each (time zone, stored time): the same event times are read many times in one render (see CD.calendarDay). Numbers only.
+  var _minMemo = {};
+  var _minMemoSize = 0;
   function minuteOfDay(iso, tz) {
+    var byTz = _minMemo[tz] || (_minMemo[tz] = new Map());
+    var kept = byTz.get(iso);
+    if (kept !== undefined) return kept;
     var f = (_fmt[tz] =
       _fmt[tz] || new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
     var o = {};
     f.formatToParts(new Date(iso)).forEach(function (x) {
       o[x.type] = x.value;
     });
-    return (+o.hour % 24) * 60 + +o.minute;
+    var minutes = (+o.hour % 24) * 60 + +o.minute;
+    if (typeof iso === 'string') {
+      if (_minMemoSize >= 50000) {
+        _minMemo = {};
+        _minMemoSize = 0;
+        byTz = _minMemo[tz] = new Map();
+      }
+      byTz.set(iso, minutes);
+      _minMemoSize++;
+    }
+    return minutes;
   }
   // The stretches of [from,to] (minutes) that the occupied blocks do not cover: [[start,end]] in order.
   function gapsOf(blocks, from, to) {
@@ -672,7 +705,22 @@
 //   groups (en_bas_groups) is optional: the occupied periods of the schedules of a program's scheduling group that run on the event date (weekdays, a date, a date range, a yearly date) count as occupied.
   //   short = minutes the worst mapped program is unoccupied during the event; program = its row key; gaps = those stretches.
 //   fromMin/toMin = the event as minutes of that day.
+  // One result for each event row and each state of the inputs (map, snaps, groups, locations, time zone) in the memo of ONE build of the page input (ctx.effectCache, which the caller makes for one input and
+  // drops with it): the To do view, the period view, the opportunities and the notice read the same events again. Each caller gets its own shallow copy, because coverageOf and describe add fields to the result;
+  // the lists inside (gaps, keys, blocks) are never changed by a reader. Without ctx.effectCache nothing is kept.
   function eventCoverage(row, ctx) {
+    var cache = ctx.effectCache;
+    if (!cache || !row || typeof WeakMap !== 'function') return eventCoverageBuild(row, ctx);
+    var byRow = cache.__coverage || (cache.__coverage = new WeakMap());
+    var kept = byRow.get(row);
+    if (kept && kept.map === ctx.map && kept.snaps === ctx.snaps && kept.groups === ctx.groups && kept.locations === ctx.locations && kept.tz === ctx.tz) {
+      return Object.assign({}, kept.res);
+    }
+    var res = eventCoverageBuild(row, ctx);
+    byRow.set(row, { map: ctx.map, snaps: ctx.snaps, groups: ctx.groups, locations: ctx.locations, tz: ctx.tz, res: res });
+    return Object.assign({}, res);
+  }
+  function eventCoverageBuild(row, ctx) {
     var place = CD.eventPlace({ title: row[0], location: row[4] }).text;
     var res = { status: '', label: '', space: place, mapKey: '', pendingOffsite: false, title: row[0], short: 0, program: '', from: '', exact: true, source: '', fromMin: 0, toMin: 0, gaps: [], keys: [], blocks: [], blocksByKey: {} };
     var done = function (status, label) {
