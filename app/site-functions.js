@@ -2532,6 +2532,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.31.532', date: '2026-12-31', title: 'Faster clicks; Sync status names the item',
+    items: [
+      { type: 'changed', text: 'The Calendar, the Dashboard, the Cost Estimate and the Equipment Matrix show a change right after the click. A long calculation shows a note while it runs.' },
+      { type: 'fix', text: 'Sync status: a value that the server already has is no longer counted as "not sent". An item that is only in this browser is shown with its project, its cause and its time.' },
+      { type: 'fix', text: 'Building Comparison: the table and the names of the chart fit on a small screen.' },
+    ] },
   { v: 'v2026.12.31.531', date: '2026-12-31', title: 'Owner-only actions, contractor prices, 2027 targets',
     items: [
       { type: 'new', text: 'Owners: only an owner can delete a project, clear a whole page, restore a backup, change contract fields, remove a presented mark or replace a contract baseline. The rule starts when the owner list is set up.' },

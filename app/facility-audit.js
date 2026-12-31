@@ -746,7 +746,7 @@ function _faCovTally(list, total, label) {
 
 // The Checklist (app/equipment-checklist.js) is the one list by unit; the Coverage view never lists units one by one (Matt 2026-10-29).
 function faOpenChecklist() {
-  sPTab('matrix');
+  sPTab('matrix', null, null, true);
   setTimeout(emSetChecklistView, 150); // the tab draws first, as in a36PointCheckJump
 }
 

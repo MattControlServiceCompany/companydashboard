@@ -186,8 +186,17 @@
   // One line = one BAS unit (its scheduling group, else its program) x one set of uncovered spans, over every date and event
   // that needs it. Events in one unit on one day merge: overlapping or touching uncovered spans become one span. Days with the
   // same merged spans join into one line.
+  // o.memo (optional): a plain object that the page makes for ONE build of the input (app/sched-actions.js input) and drops when any stored value
+  // changes. It keeps the list of actions and the group schedule effect of each date, so one render works them out once, not once for each part of the card.
+  // Without o.memo nothing is kept (tests and one-off callers).
+  function effectOf(o) {
+    if (!o.memo) return {};
+    return o.memo.effect || (o.memo.effect = {});
+  }
   function computeActions(o) {
-    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, effectCache: {} };
+    var memo = o.memo;
+    if (memo && memo.acts && memo.actsEvents === o.events) return memo.acts;
+    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, effectCache: effectOf(o) };
     var units = {};
     Object.keys(o.events || {}).forEach(function (id) {
       var row = o.events[id];
@@ -255,9 +264,14 @@
         });
       });
     });
-    return out.sort(function (a, b) {
+    out.sort(function (a, b) {
       return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1;
     });
+    if (memo) {
+      memo.acts = out;
+      memo.actsEvents = o.events;
+    }
+    return out;
   }
 
   // A schedule of the event's scheduling group that is saved but has no day selected (not active) and whose occupied periods span every
@@ -372,7 +386,7 @@
   }
   // o = computeActions input + { from, to }. -> [{ id, title, schedule, hours, weekly, dates, text }] by title.
   function periodOpportunities(o) {
-    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, effectCache: {} };
+    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, effectCache: effectOf(o) };
     // Only events within REPEAT_DAYS of the shown period matter: repeats() and used() never look farther.
     var lo = CD.addDays(o.from, -REPEAT_DAYS);
     var hi = CD.addDays(o.to, REPEAT_DAYS);
@@ -468,7 +482,7 @@
   // (BC.eventCoverage status 'unknown'). Not a to-do, no Done button. Upcoming events only. One line per title and text; dates joined.
   // o = computeActions input + { from, to }. -> [{ id, title, group, dates, rooms, text }] by title.
   function periodUnknown(o) {
-    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, effectCache: {} };
+    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, effectCache: effectOf(o) };
     var by = {};
     Object.keys(o.events || {}).forEach(function (id) {
       var row = o.events[id];
@@ -499,7 +513,7 @@
       needs: periodNeeds(o),
       opportunities: periodOpportunities(o),
       unknown: periodUnknown(o),
-      status: BC.checkStatus(o.rows, { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits }), // the same data as the covered list of todoView
+      status: BC.checkStatus(o.rows, { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, effectCache: effectOf(o) }), // the same data as the covered list of todoView
     };
   }
 
@@ -582,7 +596,7 @@
   //   status    BC.checkStatus of the period's events (counts, reasons)
   //   coveredOld { 'YYYY-MM-DD': n } covered events judged from data older than 7 days, by that data day ; todoOld [day] one for each to-do line that uses an old group copy
   function todoView(o) {
-    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, dataDays: o.dataDays, today: o.today, effectCache: {} };
+    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, dataDays: o.dataDays, today: o.today, effectCache: effectOf(o) };
     var pv = periodView(o);
     var stored = reconcile(o).stored.actions;
     var out = { todo: [], done: [], covered: [], optional: [], later: null, status: pv.status, coveredOld: {}, todoOld: [] };
@@ -707,9 +721,9 @@
       var day = row && row[1] ? CD.calendarDay(row[1], o.tz) : '';
       if (day >= o.today && day <= to) near[id] = row;
     });
-    var all = computeActions(Object.assign({}, o, { events: near })).length ? computeActions(o) : [];
+    var all = computeActions(Object.assign({}, o, { events: near, memo: { effect: effectOf(o) } })).length ? computeActions(o) : [];
     var stored = reconcile(o, all).stored.actions;
-    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, effectCache: {} };
+    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, effectCache: effectOf(o) };
     var entries = [];
     periodNeeds(win, all).forEach(function (n) {
       var s = stored[n.id];
@@ -724,7 +738,7 @@
     return {
       entries: entries,
       age: dataAge(o),
-      uncheckedCount: BC.checkStatus(rows, { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations }).notmapped,
+      uncheckedCount: BC.checkStatus(rows, { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, effectCache: effectOf(o) }).notmapped,
       days: days,
     };
   }

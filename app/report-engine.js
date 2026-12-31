@@ -32995,7 +32995,7 @@ window.a36PointCheckListHtml = a36PointCheckListHtml;
 function a36PointCheckJump(projId, rowId) {
   var modal = document.getElementById('ashrae36ReportModal');
   if (modal) modal.classList.remove('open');
-  if (typeof sPTab === 'function') sPTab('matrix');
+  if (typeof sPTab === 'function') sPTab('matrix', null, null, true);
   setTimeout(function () {
     var matData = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
     var row = matData && matData.rows ? matData.rows.filter(function (r) { return String(r.id) === String(rowId); })[0] : null;

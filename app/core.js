@@ -16,9 +16,9 @@ async function claudePDF(prompt, b64, sys) {
 //
 // sget() already follows this same priority order (DB first). sset() must match.
 // `cause` (optional): the name of a save that can come long after the last click ("auto: ..."), see DB.set.
-function sset(k, v, cause) {
+function sset(k, v, cause, why) {
   if (window.DB && window.DB.isReady()) {
-    return window.DB.set(k, v, cause); // IDB — unlimited storage, returns a Promise
+    return window.DB.set(k, v, cause, why); // IDB — unlimited storage, returns a Promise
   }
   try {
     localStorage.setItem(k, JSON.stringify(v));
@@ -1420,7 +1420,7 @@ function openDetail(id) {
   } else {
     window._activeProjTab = _dfltTab;
   }
-  renderDetail(p); // renderDetail also activates the current tab pane
+  renderDetail(p, true); // renderDetail also activates the current tab pane
   document.querySelectorAll('.spfi').forEach((c) => c.classList.remove('active'));
   document.querySelectorAll(`.spfi[data-pid="${id}"]`).forEach((c) => c.classList.add('active'));
   document.querySelector('.ptab.active')?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1428,7 +1428,8 @@ function openDetail(id) {
   chViewChanged();
 }
 
-function renderDetail(p) {
+// opening = true: a person opens the project (openDetail); else a rebuild of the open page, which draws its section at once.
+function renderDetail(p, opening) {
   const SC = {
     active: 'ps-active',
     planning: 'ps-planning',
@@ -1959,7 +1960,7 @@ function renderDetail(p) {
     (_rebuildTab !== 'dashboard' || projSubCurrent(p.id, 'dashboard') !== PROJ_SUBTABS.dashboard[0].id)
   ) {
     const _tabBtn = document.querySelector(`.pdt[data-tab="${window._activeProjTab}"]`);
-    if (_tabBtn) sPTab(window._activeProjTab, _tabBtn);
+    if (_tabBtn) sPTab(window._activeProjTab, _tabBtn, undefined, !opening);
   }
 }
 
@@ -3834,7 +3835,12 @@ const PROJ_SUB_INIT = {
   estimate: (id) => typeof initCostEstimateTab === 'function' && initCostEstimateTab(id),
   budget: (id) => initBudgetTab(id),
 };
-function _projSubShow(tab, sub, p) {
+// Sections that need more than 100 ms for their first draw (measured 2026-12-31 on the real data: Cost Estimate 0.8 to 5 s, Equipment Matrix 0.3 to 3 s)
+// start after the browser has painted the new tab, so a click shows its result at once and the draw follows. A click on another tab before the draw starts
+// cancels it (token). drawNow = true draws at once: a rebuild of the page that is open (no flash of the note), and code that needs the rows right after the call. The caches that make the second open fast are in the draw itself (pricing-estimator.js, equipment-matrix.js).
+const PROJ_SUB_PAINT_FIRST = { estimate: 'Calculating the estimate...', matrix: 'Loading the equipment matrix...' };
+let _projSubToken = 0;
+function _projSubShow(tab, sub, p, drawNow) {
   const root = document.getElementById('ptab-' + tab);
   if (!root) return;
   PROJ_SUBTABS[tab].forEach((s) => {
@@ -3846,11 +3852,34 @@ function _projSubShow(tab, sub, p) {
     b.classList.toggle('sel', on);
     b.setAttribute('aria-selected', String(on));
   });
-  if (PROJ_SUB_INIT[sub]) PROJ_SUB_INIT[sub](p.id);
+  const init = PROJ_SUB_INIT[sub];
+  const token = ++_projSubToken;
+  if (!init) return;
+  const note = PROJ_SUB_PAINT_FIRST[sub];
+  if (!note || drawNow) {
+    init(p.id);
+    return;
+  }
+  const pane = document.getElementById(projSubPaneId(tab, sub));
+  const mark = document.createElement('div');
+  mark.className = 'paint-first-note';
+  mark.setAttribute('role', 'status');
+  mark.style.cssText = 'padding:10px 14px;font-size:12px;color:var(--text2)';
+  mark.textContent = note;
+  if (pane) pane.insertBefore(mark, pane.firstChild);
+  requestAnimationFrame(() =>
+    setTimeout(() => {
+      try {
+        if (token === _projSubToken && window._activeProjId === p.id && window._activeProjTab === tab) init(p.id);
+      } finally {
+        mark.remove();
+      }
+    }, 0),
+  );
 }
 // Open a project tab. `sub` (optional) picks a section inside it. A tab id that is now a section of another
-// tab (see PROJ_SUBTABS) opens that section.
-function sPTab(tab, el, sub) {
+// tab (see PROJ_SUBTABS) opens that section. `drawNow` (optional): see PROJ_SUB_PAINT_FIRST.
+function sPTab(tab, el, sub, drawNow) {
   const _res = projTabResolve(tab);
   tab = _res.tab;
   sub = sub || _res.sub;
@@ -3900,7 +3929,7 @@ function sPTab(tab, el, sub) {
     const _cur = projSubCurrent(p.id, tab, sub);
     localStorage.setItem(_projSubKey(p.id, tab), _cur);
     window._activeProjTab = tab; // set before the section starts: section code asks projSubIsActive()
-    _projSubShow(tab, _cur, p);
+    _projSubShow(tab, _cur, p, drawNow);
   }
   window._activeProjTab = tab;
   // Persist per-project last-used tab so it survives page reloads.

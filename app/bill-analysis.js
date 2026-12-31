@@ -9214,7 +9214,7 @@ async function _pdfBillsSelfHealMissingKeys() {
 
   if (dirty) {
     try {
-      await sset('en_pdf_bills', pdfBills);
+      await sset('en_pdf_bills', pdfBills, undefined, 'a repair at page load: a PDF bill record repaired');
     } catch (e) {
       console.warn('[pdfBillsSelfHeal] failed to persist recovered pdfKey(s):', e);
     }

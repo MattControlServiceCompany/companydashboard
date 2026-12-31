@@ -234,7 +234,7 @@ function loadUtilityData(readOnly) {
     }
   }
   if (_commodityHealed > 0) {
-    saveUtilityData(SAVE_ALL_PROJECTS); // heal touches multiple projects' meters
+    saveUtilityData(SAVE_ALL_PROJECTS, 'a repair at page load: a blank meter commodity filled from its bills'); // heal touches multiple projects' meters
     console.log('[commodity heal] Restored commodity on ' + _commodityHealed + ' meter(s) from bill row evidence');
   }
   // Read-chain correction (2026-10-14): repair start/end reads the PDF reader misread, by the one rule
@@ -247,7 +247,7 @@ function loadUtilityData(readOnly) {
     }
   }
   if (_readChainFixed > 0) {
-    saveUtilityData(SAVE_ALL_PROJECTS); // only customers whose bills changed are rewritten (dirty check)
+    saveUtilityData(SAVE_ALL_PROJECTS, 'a repair at page load: meter reads corrected by the read chain'); // only customers whose bills changed are rewritten (dirty check)
     console.log('[read-chain correction] Repaired the meter reads of ' + _readChainFixed + ' bill(s)');
   }
   // Stored-bill repair from the bill's own PDF page (app/auto-repair.js, 2026-10-15). Never inline: it starts after the
@@ -298,7 +298,7 @@ function loadUtilityData(readOnly) {
       }
     }
     if (facKWFilled > 0) {
-      saveUtilityData(SAVE_ALL_PROJECTS); // touches every loaded project; dirty-checked per project
+      saveUtilityData(SAVE_ALL_PROJECTS, 'a repair at page load: Facilities kW filled on bills'); // touches every loaded project; dirty-checked per project
       console.log('[Facilities kW backfill] Filled facKW on ' + facKWFilled + ' bill(s)');
     }
   }
@@ -333,7 +333,8 @@ function loadUtilityData(readOnly) {
   }
   // Contract baseline freeze (computations/savings.js freezeContractBaselines): every meter of a contracted project
   // gets its baseline stored once; bill edits never move it. Saved only when something was written.
-  if (typeof freezeContractBaselines === 'function' && freezeContractBaselines() > 0) saveUtilityData(SAVE_ALL_PROJECTS);
+  if (typeof freezeContractBaselines === 'function' && freezeContractBaselines() > 0)
+    saveUtilityData(SAVE_ALL_PROJECTS, 'a repair at page load: contract baseline stored');
   // Self-heal (app/bill-analysis.js _pdfBillsSelfHealMissingKeys): repair any
   // en_pdf_bills record left with hasPDF:true but no pdfKey by the
   // confirmMultiBuildingSave review-diversion bug — utilityData is fully
@@ -352,7 +353,7 @@ function loadUtilityData(readOnly) {
   if (typeof wddRefreshAllProjectsWeather === 'function') wddRefreshAllProjectsWeather();
 }
 
-function saveUtilityData(pid) {
+function saveUtilityData(pid, why) {
   // Write each project to its own localStorage key — but only projects whose
   // serialized content actually changed since the last save (Phase 0.1,
   // 2026-07-19: this used to unconditionally rewrite EVERY loaded project on
@@ -368,6 +369,7 @@ function saveUtilityData(pid) {
   //   saveUtilityData()               -> only the active project (udSelProjId)
   //   saveUtilityData(pid)             -> only that one project
   //   saveUtilityData([pid1, pid2])    -> only those specific projects
+  //   saveUtilityData(pid, why) -> `why` is a label for the Sync status panel when the save has no person behind it (a repair at page load): see DB.set.
   //   saveUtilityData(SAVE_ALL_PROJECTS) -> every loaded project (repairs at page load only). A record that a read made
   //     in memory (getUDProj of an unknown id) and that holds no building is not written.
   // Customer/Multi-Project: utilityData is now keyed by customerId, not projId — this
@@ -397,7 +399,7 @@ function saveUtilityData(pid) {
     const _serialized = JSON.stringify(utilityData[pid]);
     // No snapshot entry (new project) OR content changed — write it. Otherwise skip.
     if (_lastSavedSnapshot[pid] === _serialized) return;
-    sset(_utilityStorageKey(pid), utilityData[pid]);
+    sset(_utilityStorageKey(pid), utilityData[pid], undefined, why);
     _lastSavedSnapshot[pid] = _serialized;
   });
   if (_dupLines.length) console.info('[duplicate check] ' + _dupLines.join('; ') + ' (nothing merged or deleted)');
@@ -3351,7 +3353,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       const titleES = _escHtml(r.estar.hover || r.estar.sub);
       const fmtDem = r.demandIntensity != null ? r.demandIntensity.toFixed(4) + ' kW/sf' : '—';
       return `<tr>
-      <td style="padding:5px 8px;white-space:nowrap">
+      <td style="padding:5px 8px">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
           <input type="checkbox" data-bldg-idx="${i}" checked
             style="accent-color:${color};width:14px;height:14px">
@@ -3359,18 +3361,18 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
           <span style="font-size:12px;font-weight:600;color:var(--text)">${_escHtml(r.name)}</span>
         </label>
       </td>
-      <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtEui}</td>
-      <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtCost}</td>
-      <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:${r.savingsPct != null ? savingsSignColor(r.savingsPct, 1, 'var(--em)', 'var(--danger)', 'var(--text)') : 'var(--danger)'};text-align:right">${fmtSav}</td>
-      <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtLF}</td>
-      <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right" title="${titleES}">${fmtES}</td>
-      <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtDem}</td>
+      <td style="padding:5px 5px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtEui}</td>
+      <td style="padding:5px 5px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtCost}</td>
+      <td style="padding:5px 5px;font-size:11px;font-family:var(--mono);color:${r.savingsPct != null ? savingsSignColor(r.savingsPct, 1, 'var(--em)', 'var(--danger)', 'var(--text)') : 'var(--danger)'};text-align:right">${fmtSav}</td>
+      <td style="padding:5px 5px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtLF}</td>
+      <td style="padding:5px 5px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right" title="${titleES}">${fmtES}</td>
+      <td style="padding:5px 5px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtDem}</td>
     </tr>`;
     })
     .join('');
 
   const thS2 =
-    'padding:5px 8px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);background:var(--s1);border-bottom:1px solid var(--border);text-align:right;white-space:nowrap';
+    'padding:5px 5px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;color:var(--text2);background:var(--s1);border-bottom:1px solid var(--border);text-align:right;white-space:normal;line-height:1.25;vertical-align:bottom';
 
   content.innerHTML = `
     <div style="padding:14px 18px 10px;background:var(--s2);border-bottom:1px solid var(--border)">
@@ -3378,12 +3380,12 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       <div style="font-size:11px;color:var(--text3)">Radar chart — all axes normalised 0–100 (100 = best). Hover for actual values.</div>
     </div>
     <div style="display:flex;gap:0;flex-wrap:wrap">
-      <div style="flex:1;min-width:320px;padding:18px 22px 18px 18px">
+      <div style="flex:1 1 280px;min-width:280px;padding:18px 14px 18px 18px">
         <div style="position:relative;height:380px"><canvas id="bldgCompareRadarChart"></canvas></div>
       </div>
-      <div style="flex:0 0 auto;padding:14px 18px;border-left:1px solid var(--border);overflow-x:auto">
+      <div style="flex:2 1 560px;min-width:0;padding:14px 12px;border-left:1px solid var(--border);overflow-x:auto">
         <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);margin-bottom:8px">Select / Deselect Buildings</div>
-        <table style="border-collapse:collapse;min-width:480px">
+        <table style="border-collapse:collapse;width:100%">
           <thead><tr>
             <th style="${thS2.replace('text-align:right', 'text-align:left')}">Building</th>
             <th style="${thS2}">Energy Use Intensity</th>
@@ -3402,6 +3404,11 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       </div>
     </div>`;
 
+  const _radarLabelLines = (name) => {
+    const w = name.split(' ');
+    const half = Math.ceil(w.length / 2);
+    return w.length < 3 ? name : [w.slice(0, half).join(' '), w.slice(half).join(' ')];
+  };
   // ── Render radar chart ────────────────────────────────────────────────────
   requestAnimationFrame(() => {
     const cv = document.getElementById('bldgCompareRadarChart');
@@ -3413,6 +3420,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        layout: { padding: { left: 22, right: 22 } }, // the names at the sides need this space in a narrow box
         animation: { duration: 400 },
         scales: {
           r: {
@@ -3426,20 +3434,12 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
             },
             grid: { color: 'rgba(255,255,255,.1)' },
             angleLines: { color: 'rgba(255,255,255,.15)' },
-            pointLabels: { color: SharedCharts.textColor(), font: { size: 12, weight: '600' } },
+            // two lines for a long name ("Demand per" / "Square Foot"), so no label is cut at the side of the box
+            pointLabels: { color: SharedCharts.textColor(), font: { size: 12, weight: '600' }, callback: _radarLabelLines },
           },
         },
         plugins: {
-          legend: {
-            display: true,
-            position: 'bottom',
-            labels: {
-              color: SharedCharts.textColor(),
-              font: { size: 11 },
-              boxWidth: 14,
-              padding: 14,
-            },
-          },
+          legend: { display: false }, // the table beside the chart shows the color of each building
           tooltip: {
             callbacks: {
               label(ctx) {
