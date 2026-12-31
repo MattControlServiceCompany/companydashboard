@@ -2405,30 +2405,35 @@
     });
     return rows;
   }
-  // The vote on one meter table cell. current = the value the reader holds, reads = the texts of the independent crop reads of the cell.
-  // A reading counts only in the printed format of the cell (digits, a point, 4 decimals). The reader's value is one vote. A rival value
-  // that two or more crop reads give, and that has at least as many votes as the reader's value, is a conflict. When every valid crop
-  // read gives it (measured: three crop recipes of one cell read the same pixels, so they are not three independent witnesses; one cell they all
-  // misread, 348.5760 as 348.5750, was right on the page read), the cell is held (status 'hold') and the value is never replaced. No rival: 'ok'.
+  // The vote on one meter table cell. current = the value the reader holds, reads = the texts of the crop reads of the cell.
+  // A crop read counts in the printed format of the cell (digits, a point, 4 decimals); a stray mark before or after the number (an
+  // OCR "(c)" or a dot) is dropped. The value is never replaced. The status:
+  //   'hold'  every crop read is valid and all give the same value, and it is not the reader's value: the bill is held.
+  //   'doubt' two or more crop reads (not all) give another value, and no more reads give the reader's value: this alone holds no bill,
+  //           but a bill that is held for another reason names the value too.
+  //   'ok'    no such rival.
+  // Measured on 292 bills: with a split vote the reader's value was wrong 4 times and right 3 times (printed 19.0000 with crops 18.0000, 18.0000, 19.0000). A
+  // unanimous rival can be wrong too (printed 348.5760, all crops 348.5750): the crop recipes read the same pixels, so a person decides.
   function voteMeterCell(current, reads) {
     var norm = function (t) {
-      var s = String(t == null ? '' : t).replace(/[\s,]/g, '');
+      var s = String(t == null ? '' : t).replace(/[\s,]/g, '').replace(/^[^0-9]+/, '').replace(/[^0-9]+$/, '');
       return /^\d{1,6}\.\d{4}$/.test(s) ? s : null;
     };
     var cur = norm(current);
-    var valid = (reads || []).map(norm).filter(Boolean);
+    var all = (reads || []).map(norm);
+    var valid = all.filter(Boolean);
     var counts = {};
     if (cur) counts[cur] = 1;
     valid.forEach(function (v) {
       counts[v] = (counts[v] || 0) + 1;
     });
-    var curN = cur ? counts[cur] : 0;
     var rival = null;
     Object.keys(counts).forEach(function (k) {
-      if (k !== cur && counts[k] >= 2 && counts[k] >= curN && (!rival || counts[k] > counts[rival])) rival = k;
+      if (k !== cur && counts[k] >= 2 && counts[k] >= counts[cur] && (!rival || counts[k] > counts[rival])) rival = k;
     });
     if (!cur || !rival) return { status: 'ok', current: cur, counts: counts, valid: valid };
-    return { status: 'hold', current: cur, value: rival, counts: counts, valid: valid };
+    var unanimous = all.length >= 3 && counts[rival] === all.length;
+    return { status: unanimous ? 'hold' : 'doubt', current: cur, value: rival, counts: counts, valid: valid };
   }
   // The crop of one value cell from the page render for the box re-read (app/bill-analysis.js). box is in
   // the winning pass's pixels (pass.w x pass.h); oriented is the page render turned as that pass was
