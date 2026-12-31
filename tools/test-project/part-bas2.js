@@ -434,6 +434,23 @@ async function run(context) {
   });
 
   // ======================= Equipment Check page (boxes) and Excel =======================
+  /** The problems as a person reads them: each building of the first view, each unit of the building, the text of the unit view. Ends on the first view. */
+  async function readEquipmentProblems() {
+    const texts = [];
+    const buildings = await page.evaluate(() => [...document.querySelectorAll('#ec-table tr[data-ec-building]')].map((tr) => tr.dataset.ecBuilding));
+    for (const building of buildings) {
+      await page.locator('#ec-table tr[data-ec-building]').nth(buildings.indexOf(building)).click();
+      const units = await page.locator('#ec-table tr[data-ec-unit]').count();
+      for (let at = 0; at < units; at++) {
+        await page.locator('#ec-table tr[data-ec-unit]').nth(at).click();
+        await page.waitForSelector('#ec-problems .ec-gh');
+        texts.push((await page.innerText('#ec-problems .ec-gh') + ' ' + await page.innerText('#ec-table')).replace(/\s+/g, ' ').trim());
+        await page.locator('#ec-crumb [data-ec-building]').click();
+      }
+      await page.click('#ec-crumb [data-ec-act="clear"]');
+    }
+    return texts;
+  }
   const vavState = { rows: [], summary: '' };
   await feature(context, 'bas.vav-check-page', async () => {
     const problems = [];
@@ -453,13 +470,14 @@ async function run(context) {
     await page.waitForSelector('#ec-proj');
     await page.selectOption('#ec-proj', pid);
     await page.setInputFiles('#ec-file-points', { name: 'report1700000000000.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
-    await page.waitForSelector('tbody.ec-ug', { timeout: 30000 });
+    await page.waitForSelector('#ec-table tr[data-ec-building]', { timeout: 30000 });
     const wantAttention = answers.VAV_BOXES.filter((box) => box.result === 'Needs attention');
     const count = await page.innerText('#ec-count');
-    if (!new RegExp(' on ' + wantAttention.length + ' units').test(count)) problems.push('count "' + count + '" expected problems on ' + wantAttention.length + ' units');
-    const groups = await page.evaluate(() => [...document.querySelectorAll('tbody.ec-ug')].map((g) => g.innerText.replace(/\s+/g, ' ').trim()));
-    save('vav-table.json', JSON.stringify(groups, null, 1));
+    if (!new RegExp('^' + wantAttention.length + ' units need a look, in 1 building').test(count)) problems.push('count "' + count + '" expected ' + wantAttention.length + ' units in 1 building');
     await shot('vav-check');
+    const groups = await readEquipmentProblems();
+    save('vav-table.json', JSON.stringify(groups, null, 1));
+    if (groups.length !== wantAttention.length) problems.push(groups.length + ' units listed, expected ' + wantAttention.length);
     vavState.rows = groups; vavState.summary = count;
     // a box needs attention exactly when the answers say so: it has a problem line; a healthy box, a warm room inside its setpoints and a box whose air handler is off have none
     answers.VAV_BOXES.forEach((want) => {
@@ -629,15 +647,15 @@ async function run(context) {
     await page.click('[data-sidebar-id="equipcheck"]');
     await page.waitForSelector('#ec-proj');
     await page.selectOption('#ec-proj', pid);
-    await page.waitForSelector('tbody.ec-ug', { timeout: 60000 });
+    await page.waitForSelector('#ec-table tr[data-ec-building]', { timeout: 60000 });
     let last = '';
     for (let tries = 0; tries < 60; tries++) { // the checks run in small slices: wait until the list stands still
       await sleep(700);
-      const now = await page.innerText('#ec-count');
-      if (now === last && !/check/i.test(now)) break;
+      const now = await page.innerText('#ec-count') + ' ' + await page.innerText('#ec-status');
+      if (now === last && !/Checking/.test(now)) break;
       last = now;
     }
-    const groups = await page.evaluate(() => [...document.querySelectorAll('tbody.ec-ug')].map((g) => g.innerText.replace(/\s+/g, ' ').trim()));
+    const groups = await readEquipmentProblems();
     save('trend-faults.json', JSON.stringify(groups, null, 1));
     await shot('trend-faults');
     const hasHours = (text, hours) => new RegExp('(^|[^\\d,.])' + String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ',?') + '\\s?(hours|hour|h)\\b').test(text);

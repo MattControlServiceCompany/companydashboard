@@ -179,17 +179,22 @@ async function vavCheckPart(srv, dir) {
     await P.waitForSelector('#ec-proj');
     await P.selectOption('#ec-proj', String(PID));
     await P.setInputFiles('#ec-file-points', report);
+    // 5 of the 6 boxes are in Synth Hall. The matrix has the sixth in Far Annex, so the report box is listed apart under its WebCTRL building name, never in Synth Hall
+    await P.waitForSelector('#ec-table tr[data-ec-building]');
+    const first = await P.evaluate(() => ({ count: document.getElementById('ec-count').innerText, rows: [...document.querySelectorAll('#ec-table tr[data-ec-building]')].map((tr) => tr.dataset.ecBuilding + '=' + tr.cells[1].innerText) }));
+    check(/^6 units need a look, in 2 buildings/.test(first.count) && first.rows.indexOf('Synth Hall=5') >= 0, '4: the first view counts all 6 boxes (' + first.count + ' ' + first.rows.join(', ') + ')');
+    await P.click('#ec-table tr[data-ec-building="Synth Hall"]'); // the filters are in the view of one building
     await P.waitForSelector('#ec-air');
     const options = await P.evaluate(() => [...document.querySelectorAll('#ec-air option')].map((o) => o.textContent));
     check(JSON.stringify(options) === JSON.stringify(['All', 'AHU-1', 'AHU-2', 'Not known']), '4: the filter lists all, each air handler of the building, Not known (' + options.join(' | ') + ')');
     const count = () => P.innerText('#ec-count');
-    check(/ on 6 units/.test(await count()), '4: All shows all 6 boxes (' + (await count()) + ')');
+    check(/^5 units to check/.test(await count()), '4: All shows the 5 boxes of the building (' + (await count()) + ')');
     await P.selectOption('#ec-air', 'AHU-1');
-    check(/ on 2 units/.test(await count()), '4: filter AHU-1 shows its 2 boxes (' + (await count()) + ')');
+    check(/^2 units to check/.test(await count()), '4: filter AHU-1 shows its 2 boxes (' + (await count()) + ')');
     await P.selectOption('#ec-air', '__none');
-    check(/ on 2 units/.test(await count()), '4: filter Not known shows the 2 boxes with no link (' + (await count()) + ')');
+    check(/^1 unit to check/.test(await count()), '4: filter Not known shows the box with no link (' + (await count()) + ')');
     await P.selectOption('#ec-air', 'All');
-    check(/ on 6 units/.test(await count()), '4: All shows all 6 boxes again (' + (await count()) + ')');
+    check(/^5 units to check/.test(await count()), '4: All shows the 5 boxes again (' + (await count()) + ')');
     await shot(S, 'equipcheck', 1920);
     check((await sideways(S, '#equipcheck-host')) <= 1, '5: Equipment Check: no sideways scroll at 1920');
     await P.click('#ec-import');
