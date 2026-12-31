@@ -26,9 +26,9 @@ const JAN = 'rS42026-01';
 const TMP = require('./tmp-root.js');
 
 const fileA = [C.billPage(C.SYN_ACCT, '01/01/2026', '01/31/2026', '200.00'), C.billPage(C.SYN_ACCT, '02/01/2026', '02/28/2026', '200.00'), C.billPage(C.SYN_ACCT, '03/01/2026', '03/31/2026', '200.00')];
-const fileMulti = [C.billPage(C.SYN_ACCT, '02/01/2026', '02/28/2026', '210.00'), C.billPage('2000002', '01/01/2026', '01/31/2026', '230.00', '303 TEST ST')];
+const fileMulti = [C.billPage(C.SYN_ACCT, '02/01/2026', '02/28/2026', '210.00'), C.billPage('2000000002', '01/01/2026', '01/31/2026', '230.00', '303 TEST ST')];
 const fileQ1 = [C.billPage(C.SYN_ACCT, '02/01/2026', '02/28/2026', '220.00')];
-const fileQ2 = [C.billPage('2000002', '02/01/2026', '02/28/2026', '240.00', '303 TEST ST')];
+const fileQ2 = [C.billPage('2000000002', '02/01/2026', '02/28/2026', '240.00', '303 TEST ST')];
 
 const snap = (S) => S.page.evaluate(() => JSON.parse(JSON.stringify(window._pdfMultiBills.map((b) => ({ a: b.AccountNumber, s: b.BillingPeriodStart, e: b.BillingPeriodEnd })))));
 // In the page: the row the ONE row builder makes for each extracted bill (the expected stored values), for the S4 meter.
@@ -197,7 +197,7 @@ const rowOf = (r, bid) => r.ka[C.S4.bldg].meters[MID].bills[bid];
       check(a1.length === 1 && otherAdded.length === 1, '4 confirmMultiBuildingSave ("' + mbTxt + '"): one bill lands on each of the 2 meters (' + a1.length + ' + ' + otherAdded.length + '), changed: ' + fmtList(r.util));
       check(r.writes.filter((w) => /^(.*::)?en_utility_/.test(w.k)).length <= 2, 'the save writes the customer data at most twice (' + r.writes.length + ' data writes: ' + fmtList(r.writes.map((w) => w.k.replace(/^.*::/, ''))) + ')');
       const newA = a1.length ? rowOf(r, a1[0]) : null;
-      check(!!newA && Math.abs(Number(newA.totalCost) - 210) < 0.005 && newA.account !== '2000002', '2 NUMBERS: the first meter row has the page-1 total 210.00 (' + (newA && newA.totalCost) + ')');
+      check(!!newA && Math.abs(Number(newA.totalCost) - 210) < 0.005 && newA.account !== '2000000002', '2 NUMBERS: the first meter row has the page-1 total 210.00 (' + (newA && newA.totalCost) + ')');
       const newO = otherAdded.length ? r.ka[S4.otherBldg].meters[S4.otherElec].bills[otherAdded[0].split('.bills.')[1]] : null;
       check(!!newO && Math.abs(Number(newO.totalCost) - 230) < 0.005, '2 NUMBERS: the second meter row has the page-2 total 230.00 (' + (newO && newO.totalCost) + ')');
       await closeSummary(S);

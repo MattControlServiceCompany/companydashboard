@@ -9,7 +9,7 @@ const path = require('path');
 const base = require('./section-s3-common.js');
 const { lib, seed, sleep, clone, A, UTIL, enter } = base;
 
-const SYN_ACCT = '1000001'; // account on the synthetic PDF and on the S4 meter
+const SYN_ACCT = '1000000001'; // account on the synthetic PDF and on the S4 meter
 const S4 = { bldg: 'bS4Hall', elec: 'mS4Elec', otherBldg: 'bS4Other', otherElec: 'mS4ElecOther' };
 
 // One PDF page per entry; each entry is an array of text lines (same maker as tools/test-pdf-view-after-reload.js).
@@ -42,10 +42,13 @@ function makePdf(pageLines, fontSize = 14) {
   s += 'trailer\n<< /Size ' + (N + 1) + ' /Root 1 0 R >>\nstartxref\n' + x + '\n%%EOF';
   return Buffer.from(s, 'latin1');
 }
+// A complete page: the account number has 10 digits and the meter row proves the kWh and the kW (the reader holds a page without them).
 const billPage = (acct, from, to, amt, addr) => [
   'SYNTHETIC UTILITY BILL TEST', 'Account Number ' + acct, 'Service Address ' + (addr || '202 TEST ST'),
   'Billing Details - service from ' + from + ' to ' + to, 'Customer Chg $25.00', 'Energy Chg 1000.00 kWh $80.00',
   'Demand Chg 10.00 kW $90.00', 'TDC Chg $' + (Number(amt) - 195).toFixed(2), 'Current Charges $' + amt, 'Total Amount Due $' + amt,
+  'Read Date Read Date Days Read End Read Start Read Difference Multiplier kWh Used KW Used RKVA Used',
+  from.slice(0, 5) + ' ' + to.slice(0, 5) + ' ' + Math.round((new Date(to) - new Date(from)) / 864e5) + ' 2,000.0000 1,000.0000 1,000.0000 1.0000 1,000.0000 10.0000 2.0000',
 ];
 
 // Stored bill rows of the S4 electric meter: December 2025 and January 2026 (the January period is the one a PDF page repeats).
@@ -58,7 +61,7 @@ function buildBackup() {
   const util = b[UTIL];
   const mk = (id, bills) => ({ id, commodity: 'Electric', provider: 'Synth Power Co', account: SYN_ACCT, meter: '', maddr: '202 TEST ST', billUnit: 'kWh', displayUnit: 'kWh', inclusive: true, bills });
   util.buildings.push({ id: S4.bldg, name: 'Synth S4 Hall', addr: '202 TEST ST, Test City, TS 66000', zip: '66000', sqft: 10000, meters: [mk(S4.elec, [s4Row('2025-12', 1000, 200), s4Row('2026-01', 900, 190)])] });
-  util.buildings.push({ id: S4.otherBldg, name: 'Synth S4 Other', addr: '303 TEST ST, Test City, TS 66000', zip: '66000', sqft: 5000, meters: [Object.assign(mk(S4.otherElec, [Object.assign(s4Row('2025-12', 500, 100), { id: 'rS4o2025-12', accountNumber: '2000002' })]), { account: '2000002', maddr: '303 TEST ST' })] });
+  util.buildings.push({ id: S4.otherBldg, name: 'Synth S4 Other', addr: '303 TEST ST, Test City, TS 66000', zip: '66000', sqft: 5000, meters: [Object.assign(mk(S4.otherElec, [Object.assign(s4Row('2025-12', 500, 100), { id: 'rS4o2025-12', accountNumber: '2000000002' })]), { account: '2000000002', maddr: '303 TEST ST' })] });
   b.en_projects[0].scope.buildingIds.push(S4.bldg, S4.otherBldg);
   return b;
 }
@@ -108,7 +111,7 @@ const saved = (S) => S.page.evaluate(() => JSON.parse(JSON.stringify(DB.get('en_
 // account (Mar 2026 = a new period; Jan 2026 = a period the meter already has).
 const POOL = { A: 'sbS4A', B: 'sbS4B', C: 'sbS4C', D: 'sbS4D', E: 'sbS4E', ORPHAN: 'sbS4Orph', ASSIGNED: 'sbS4Asg' };
 const POOL_SHARED = 'en_pdf_shared_s4pool';
-const POOL_ACCT = '9000009';
+const POOL_ACCT = '9000000009';
 async function poolRecords(S, dir) {
   const f = path.join(dir, 'pool.pdf');
   fs.writeFileSync(f, makePdf([

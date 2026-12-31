@@ -66,14 +66,17 @@ function makePdf(pageLines) {
   s += `trailer\n<< /Size ${N + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
   return Buffer.from(s, 'latin1');
 }
+// A complete page (10-digit account, meter row): the reader holds a page without them, and then the save summary window stays open.
 const billPage = (acct, from, to, amt) => [
   'SYNTHETIC UTILITY BILL TEST', 'Account Number ' + acct, 'Service Address 202 TEST ST',
-  'Billing Details - service from ' + from + ' to ' + to, 'Customer Chg 25.00', 'Energy Chg 1000 kWh 80.00',
-  'Demand Chg 10 kW 90.00', 'TDC Chg 5.00', 'Current Charges ' + amt, 'Total Amount Due ' + amt,
+  'Billing Details - service from ' + from + ' to ' + to, 'Customer Chg $25.00', 'Energy Chg 1000.00 kWh $80.00',
+  'Demand Chg 10.00 kW $90.00', 'TDC Chg $' + (Number(amt) - 195).toFixed(2), 'Current Charges $' + amt, 'Total Amount Due $' + amt,
+  'Read Date Read Date Days Read End Read Start Read Difference Multiplier kWh Used KW Used RKVA Used',
+  from.slice(0, 5) + ' ' + to.slice(0, 5) + ' ' + Math.round((new Date(to) - new Date(from)) / 864e5) + ' 2,000.0000 1,000.0000 1,000.0000 1.0000 1,000.0000 10.0000 2.0000',
 ];
 const pdfA = makePdf(
   ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((m, i) =>
-    billPage('1000001', m + '/01/2025', m + (i === 1 ? '/28' : '/28') + '/2025', (200 + i).toFixed(2)),
+    billPage('1000000001', m + '/01/2025', m + (i === 1 ? '/28' : '/28') + '/2025', (200 + i).toFixed(2)),
   ),
 );
 

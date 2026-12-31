@@ -69,10 +69,10 @@ const rowOf = (r, bid, mid, rid) => r.ka[bid].meters[mid].bills[rid];
     });
     check(view.cards === view.n && view.badge === String(view.n), '2 NUMBERS: the window lists one card per stored unassigned record and the badge shows the count (' + view.cards + ' cards, badge ' + view.badge + ', stored ' + view.n + ')');
     check(view.totals.every((s) => view.t.includes(s)), '2 NUMBERS: every record total is shown with the stored value (' + view.totals.join(', ') + ')');
-    check(/#9000009/.test(view.t) && /3 periods/.test(view.t) && /2 periods/.test(view.t), 'the window groups the records by account (3 periods and 2 periods)');
+    check(/#9000000009/.test(view.t) && /3 periods/.test(view.t) && /2 periods/.test(view.t), 'the window groups the records by account (3 periods and 2 periods)');
     r = await act(S, derivedRe, async () => { await cardBtn(S, POOL.B, 'viewSavedBill').click(); }, 400);
     check(r.util.length === 0 && r.others.length === 0 && r.writes.length === 0, '3 NO-EDIT: Data on a record writes nothing (' + fmtList(r.others.map((d) => d.key)) + ')');
-    const shown = await S.page.evaluate(() => ({ open: document.getElementById('savedBillsModal').classList.contains('open'), vals: (document.getElementById('pdfFields') || document.body).innerText.replace(/\s+/g, ' ').includes('9000009') }));
+    const shown = await S.page.evaluate(() => ({ open: document.getElementById('savedBillsModal').classList.contains('open'), vals: (document.getElementById('pdfFields') || document.body).innerText.replace(/\s+/g, ' ').includes('9000000009') }));
     check(!shown.open && shown.vals, 'Data closes the window and loads the record into the extracted values (' + JSON.stringify(shown) + ')');
 
     // The window with a record that is already assigned (projId set): the window hides it and does not touch the store
@@ -120,7 +120,7 @@ const rowOf = (r, bid, mid, rid) => r.ka[bid].meters[mid].bills[rid];
     check((await C.savedIds(S)).length === 0 && r.util.length === 0, '4 deleteAllSavedBills: every unassigned record is removed, no meter data changes (' + (await C.savedIds(S)).length + ' left, meter paths ' + r.util.length + ')');
     check(C.gone(k0, k3).join() === 'en_pdf_file_' + POOL.A && C.added(k0, k3).length === 0, '7 UNDO SCOPE: Delete All removes the own file keys of the records and no other file key (removed ' + C.gone(k0, k3).join() + ')');
 
-    // ================ Assign: existing meter, new period (record D, 1000001 Mar)
+    // ================ Assign: existing meter, new period (record D, 1000000001 Mar)
     console.log('[S4b] assign');
     await C.freshPool(S, recs);
     await openSaved(S);
@@ -147,7 +147,7 @@ const rowOf = (r, bid, mid, rid) => r.ka[bid].meters[mid].bills[rid];
     const m5 = C.pick(dump5, C.UTIL).buildings.find((b) => b.id === S4.bldg).meters.find((m) => m.id === MID);
     check(m5.bills.some((b) => b.id === newD[0]) && !(await C.savedIds(S)).includes(POOL.D), '5 RELOAD: the assigned bill is on the meter and not in Saved Bills');
 
-    // Assign: a period the meter already has (record E, 1000001 Jan): the row is merged, no second January row
+    // Assign: a period the meter already has (record E, 1000000001 Jan): the row is merged, no second January row
     await C.freshPool(S, recs);
     await openSaved(S);
     await assignVia(S, POOL.E, S4.elec);
@@ -158,7 +158,7 @@ const rowOf = (r, bid, mid, rid) => r.ka[bid].meters[mid].bills[rid];
     console.log('  INFO January after assign: kWh ' + janE.kwh + ' total ' + janE.totalCost + ' (was 900 / 190; the record says ' + expE.kwh + ' / ' + expE.totalCost + ')');
     check(Number(janE.kwh) === Number(expE.kwh) && Math.abs(Number(janE.totalCost) - Number(expE.totalCost)) < 0.005, '2 NUMBERS: the merged January row shows the record values (kWh ' + janE.kwh + ' / ' + expE.kwh + ', total ' + janE.totalCost + ' / ' + expE.totalCost + ')');
 
-    // Assign: create a new meter (record A, account 9000009)
+    // Assign: create a new meter (record A, account 9000000009)
     await C.freshPool(S, recs);
     await openSaved(S);
     await assignVia(S, POOL.A, '__CREATE_NEW__');
