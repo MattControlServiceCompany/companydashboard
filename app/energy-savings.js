@@ -15658,48 +15658,17 @@ const UTILITY_RULES = [
       });
       if (_unmatchedPages.length) bills._unmatchedPages = _unmatchedPages;
 
-      // Backfill missing billing periods from neighbor bills sharing the
-      // same BillDate — same strategy as City of Client A.
-      const byBillDate = {};
+      // 2026-12-30 (item 2ec9cb32 C6): billing dates are never copied from another bill of the file. A bill whose dates
+      // did not read keeps no dates and is held, the same rule as the other City reader.
       for (const b of bills) {
-        if (b.BillDate && b.BillingPeriodStart && b.BillingPeriodEnd) {
-          byBillDate[b.BillDate] = { start: b.BillingPeriodStart, end: b.BillingPeriodEnd };
-        }
-      }
-      for (const b of bills) {
-        if ((!b.BillingPeriodStart || !b.BillingPeriodEnd) && b.BillDate && byBillDate[b.BillDate]) {
-          b.BillingPeriodStart = b.BillingPeriodStart || byBillDate[b.BillDate].start;
-          b.BillingPeriodEnd = b.BillingPeriodEnd || byBillDate[b.BillDate].end;
-          b._periodFromNeighbor = true;
-        }
-      }
-
-      // ── Cross-page year backstop for bills with null BillDate ──
-      // FIX(2026-06-11): Pages 5, 6, 26 had BillDate=null because the top-right
-      // date line ended with a trailing OCR artifact char ("i"/"t") that P2 could
-      // not match.  P2b now catches those, but as a further safety net: if a bill
-      // still has no BillDate but the rest of the PDF has a single consistent
-      // BillDate (all Baldwin PDFs cover one billing cycle), infer the BillDate
-      // and billing period from the PDF-wide consensus.
-      // Only applies when byBillDate has exactly ONE key (one billing cycle in the
-      // PDF), so we don't risk cross-period contamination.
-      const _knownBillDates = Object.keys(byBillDate);
-      if (_knownBillDates.length === 1) {
-        const _canonicalBillDate = _knownBillDates[0];
-        const _canonicalPeriod = byBillDate[_canonicalBillDate];
-        for (const b of bills) {
-          if (!b.BillDate && !b.BillingPeriodStart) {
-            b.BillDate = _canonicalBillDate;
-            b.BillingPeriodStart = _canonicalPeriod.start;
-            b.BillingPeriodEnd = _canonicalPeriod.end;
-            if (!b._date_reconstructed) b._date_reconstructed = [];
-            b._date_reconstructed.push({
-              field: 'BillDate',
-              original: null,
-              corrected: _canonicalBillDate,
-              reason: 'BillDate null (OCR trailing-artifact); inferred from PDF-wide consensus (single billing cycle)',
-            });
-          }
+        if (b.BillingPeriodStart && b.BillingPeriodEnd) continue;
+        b._gateTripped = true;
+        b._gateReasons = (b._gateReasons || []).concat([
+          'The billing period dates did not read from this page. The dates are not copied from another bill. Verify against the bill.',
+        ]);
+        if (!b._manualReview) {
+          b._manualReview = true;
+          b._manualReviewLabel = 'Billing period dates look wrong - held for manual confirmation';
         }
       }
 

@@ -303,6 +303,28 @@ async function open(context, theme, width) {
         await v.page.close();
       }
     }
+    // Printed facts of one bill that differ and do not hold it are shown as warnings, never hidden (item 2ec9cb32).
+    {
+      const v = await open(context, 'light', 1536);
+      const f = await v.page.evaluate(() => {
+        const b = Object.assign({}, window._pdfMultiBills[0], {
+          _kwhChargeLinesDiffer: { rows: '1000.0000', chargeLines: '900.0000', note: 'The meter rows prove 1000.0000 kWh; the charge lines print 900.0000 kWh. The rows are kept.' },
+          _readDifferenceColumnDiffers: { note: 'The printed read difference is not end minus start.' },
+          _batchDisagreements: [{ field: 'ServiceAddress', values: '"A"x1, "B"x1' }],
+        });
+        window._pdfMultiBills[0] = b;
+        window._pdfMultiIdx = 0;
+        renderPDFFields(b, []);
+        return { warn: window._pdfBillChips.warn.join(' '), review: window._pdfBillChips.review.length, bar: (document.querySelector('.ef-bar') || {}).textContent || '' };
+      });
+      ok(/charge lines print 900\.0000 kWh/.test(f.warn), 'fact: kWh of the charge lines shown ' + f.warn.slice(0, 200));
+      ok(/not end minus start/.test(f.warn), 'fact: read difference column shown');
+      ok(/is not the same on all bills of this file/.test(f.warn), 'fact: other spelling on another bill shown');
+      ok(f.review === 0 && /3 warnings/.test(f.bar), 'facts are warnings, not holds ' + JSON.stringify([f.review, f.bar]));
+      if (SHOTS) await v.page.screenshot({ path: path.join(SHOTS, '2026-12-30-facts.png') });
+      ok(!v.errs.length, 'facts: no page errors ' + v.errs.slice(0, 2).join(' | '));
+      await v.page.close();
+    }
   } catch (e) {
     failures.push('SCRIPT ERROR ' + e.message);
   } finally {

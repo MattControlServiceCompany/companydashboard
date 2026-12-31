@@ -20616,6 +20616,7 @@ function renderPDFFields(parsed, warnings) {
     const out = [];
     e.keys.forEach((key) => {
       if (key.startsWith('f:')) out.push(key.slice(2));
+      else if (key.startsWith('fact:')) out.push(key.slice(5));
       else if (key === 'total-sum' || key === 'cet') out.push('TotalCurrentCharges');
       else if (key === 'period') {
         const per = ['BillingPeriodStart', 'BillingPeriodEnd', 'NumberOfDays'];
