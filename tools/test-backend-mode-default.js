@@ -107,7 +107,13 @@ function makeServer(seed) {
     opts = opts || {};
     const method = (opts.method || 'GET').toUpperCase();
     srv.calls.push(method + ' ' + url);
-    const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+    // The manifest answer carries the owner header like netlify/functions/kv-sync.js (srv.isOwner = false answers "not an owner").
+    const res = (status, body) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: (h) => (/manifest=1/.test(url) && String(h).toLowerCase() === 'x-ch-is-owner' ? (srv.isOwner === false ? '0' : '1') : null) },
+      json: async () => body,
+    });
     if (!/kv-sync/.test(url)) return res(404, {});
     if (method === 'GET' && srv.unauthorized) return res(401, { error: 'unauthorized' });
     if (method === 'GET' && /manifest=1/.test(url)) {
@@ -1518,7 +1524,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       // The real server sends copies over the wire; the shared in-memory rows must not alias the client cache.
       const r = await origFetch(url, opts);
       const body = await r.json();
-      return { ok: r.ok, status: r.status, json: async () => JSON.parse(JSON.stringify(body)) };
+      return { ok: r.ok, status: r.status, headers: r.headers, json: async () => JSON.parse(JSON.stringify(body)) };
     };
     const before = new Map(Array.from(srv.rows, ([k, r]) => [k, JSON.parse(JSON.stringify(r))]));
     const backup = gapBackup();

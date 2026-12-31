@@ -54,7 +54,7 @@ ok(/_warnDetail/.test(CSV) && /Object\.values\(_fieldWarningsEarly\)/.test(CSV),
 ok(/title="Meter change: this bill has more than one meter line/.test(UTIL), 'D17 meter change icon tooltip');
 
 // D29: Set Points buttons explain themselves; Delete All confirms; empty schedule field says why
-ok(/id="sp-delete-all-btn-\$\{projId\}" title="Delete every zone row/.test(SP), 'D29 Delete All tooltip');
+ok(/id="sp-delete-all-btn-\$\{projId\}"\$\{window\.CH_AUTH \? CH_AUTH\.ownerOnlyAttrs\(\) : ''\} title="Delete every zone row/.test(SP), 'D29 Delete All tooltip (owner-only button, tooltip kept)');
 ok(/title="Save the zone rows you see now/.test(SP) && /title="Save your edits, then keep a dated copy/.test(SP), 'D29 Save and Save As tooltips');
 ok(/confirm\('Delete all ' \+ count/.test(fnSource(SP, 'spDeleteAllZones')), 'D29 Delete All confirms');
 ok(/'No schedule imported'/.test(SP) && !/e\.g\. Monday/.test(SP), 'D29 schedule placeholder is honest');

@@ -356,6 +356,7 @@ async function main(srv) {
     check(errs.length === 0, 'no console or page error (' + errs.slice(0, 2).join(' | ') + ')');
   } finally {
     await S.close();
+    TMP.rmTmp(dir);
   }
   console.log('[equipment check graph page] ' + st.passed + ' passed, ' + st.failed + ' failed, ' + Math.round((Date.now() - T0) / 1000) + ' s');
   process.exit(st.failed ? 1 : 0);

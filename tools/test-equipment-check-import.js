@@ -97,6 +97,7 @@ async function main(srv) {
     await P(S).evaluate(() => { const el = document.getElementById('ec-since-0'); el.value = '2026-12-22T00:30'; el.dispatchEvent(new Event('change', { bubbles: true })); });
     await P(S).waitForFunction((k) => ((DB.get(k, null).buildings['Synth Hall'] || {}).programUpdatedAt || 0) > 0, KEY);
     check((await stored()).buildings[HALL].programUpdatedAt === new Date(2026, 11, 22, 0, 30).getTime() && (await stored()).buildings[HALL].reports.length === 2, 'the date is saved with the building and the reports stay');
+    await P(S).waitForFunction(() => /Program update date of Synth Hall: Dec 22/.test((document.getElementById('ec-msg') || {}).textContent || '')).catch(() => {}); // the line is drawn after the save and the redraw: under load it comes later than the stored value
     check(/Program update date of Synth Hall: Dec 22/.test(await msg()), 'the page says what was saved: ' + (await msg()));
     await P(S).evaluate(() => { const el = document.getElementById('ec-since-0'); el.value = '0002-12-22T01:00'; el.dispatchEvent(new Event('change', { bubbles: true })); });
     await sleep(300);

@@ -126,7 +126,7 @@ check(
   '(c) check block has no sset/DB.set/saveUtilityData/splice/delete',
   !/sset\(|DB\.set|saveUtilityData|\.splice\(|\bdelete\b/.test(blk[0].replace(/^\s*\/\/.*$/gm, '')),
 );
-const saveFn = src.match(/function saveUtilityData\(pid\) \{[\s\S]*?\n}\n/)[0];
+const saveFn = src.match(/function saveUtilityData\(pid(?:, why)?\) \{[\s\S]*?\n}\n/)[0];
 check(
   '(c) saveUtilityData: collects per target, exactly one console.info',
   /_collectDuplicateCandidates\(/.test(saveFn) && (saveFn.match(/console\.info/g) || []).length === 1,

@@ -56,7 +56,7 @@ function load({ mode, syncHost, fetchImpl, classify }) {
       };
   const sandbox = {
     window: win,
-    document: env ? env.document : { addEventListener() {}, visibilityState: 'visible' },
+    document: env ? env.document : { addEventListener() {}, querySelectorAll: () => [], visibilityState: 'visible' },
     localStorage: {
       getItem: (k) => (k in store ? store[k] : null),
       setItem: (k, v) => {
@@ -897,11 +897,13 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     const lines = src.split('\n');
     let seen = 0;
     lines.forEach((ln, i) => {
-      if (!/^\s+saveUtilityData\(SAVE_ALL_PROJECTS\);/.test(ln)) return;
+      // The call may carry a second argument: the reason text for the Sync status panel (saveUtilityData(pid, why)).
+      if (!/^\s+saveUtilityData\(SAVE_ALL_PROJECTS(, '[^']*')?\);/.test(ln)) return;
       seen++;
-      assert.ok(/^\s*if \(.*> 0.*\) \{\s*$/.test(lines[i - 1]), 'unguarded load-time write at line ' + (i + 1));
+      // The guard is the line before: `if (... > 0) {`, or an `if (... > 0)` without braces that holds this one statement.
+      assert.ok(/^\s*if \(.*> 0.*\)( \{)?\s*$/.test(lines[i - 1]), 'unguarded load-time write at line ' + (i + 1));
     });
-    assert.ok(seen >= 3, 'expected the 3 repair writes (commodity heal, read-chain, facKW; one-time migrations removed 2026-10-21), saw ' + seen);
+    assert.ok(seen >= 4, 'expected the 4 repair writes (commodity heal, read-chain, facKW, contract baseline; one-time migrations removed 2026-10-21), saw ' + seen);
     // The dirty check (unchanged project is never written) must stay in saveUtilityData.
     assert.ok(/if \(_lastSavedSnapshot\[pid\] === _serialized\) return;/.test(src));
   });
@@ -1476,7 +1478,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     };
     const sandbox = {
       window: win,
-      document: { addEventListener() {}, visibilityState: 'visible' },
+      document: { addEventListener() {}, querySelectorAll: () => [], visibilityState: 'visible' },
       location: win.location,
       sessionStorage: fakeStorage(sess),
       BroadcastChannel: opts.net ? opts.net.FakeBC : undefined,
@@ -4771,7 +4773,7 @@ await t(
       sessionStorage: stor(ss),
       localStorage: stor({}),
       navigator: {},
-      document: { getElementById: () => null }, // the test page has no #app (core.js skips the login-screen reset then)
+      document: { getElementById: () => null, addEventListener() {}, querySelectorAll: () => [] }, // the test page has no #app (core.js skips the login-screen reset then)
       fetch: async () => ({ ok: false, status: 500, json: async () => ({}) }),
       setTimeout,
       setInterval: () => 0,
