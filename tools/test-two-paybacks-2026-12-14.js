@@ -58,12 +58,14 @@ vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'date-helpers.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'formatting.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'computations', 'cost-lines.js'), 'utf8'), sb);
+require('./estimate-percent-sandbox.js')(sb, REPO); // overhead and profit of a contractor quote (CQ-D1)
 vm.runInContext(cut('app/energy-savings.js', '// ── Cost lines and payback (Phase 7', 'function msrCostRefresh'), sb);
 vm.runInContext(cut('app/pricing-estimator.js', 'function _pricingSavingsLineHTML', 'function _pricingTopSavingsHTML'), sb);
 vm.runInContext(cut('app/pricing-estimator.js', 'function _pricingSelectedMeasures', 'function _pricingGetBudget'), sb);
 
 function mk(withIncentive) {
-  const lines = [CL.newCostLine('thirdParty', { label: 'Drive', amount: 20000 })];
+  // Parts, not a contractor quote: a quote reaches the client with overhead and profit (CQ-D1; tools/test-contractor-work-proposal.js checks its payback).
+  const lines = [CL.newCostLine('parts', { label: 'Drive', amount: 20000 })];
   if (withIncentive) lines.push(CL.newCostLine('incentive', { label: 'Rebate', amount: 5000 }));
   return { id: 'm1', selected: true, msrNum: '1', bldgId: 'b1', desc: 'Measure one', costLines: lines };
 }

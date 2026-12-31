@@ -41,9 +41,10 @@ const DB = (() => {
   const _cache = {};
   // Counts every change of the in-memory data cache; dataVersion() lets a cached result know whether any stored value changed since it was computed.
   let _dataVer = 0;
-  // The data version moves on every change of a stored value, except the site event log (a diagnostic list that no calculation reads; it is written at any moment and would empty the kept results).
+  // The data version moves on every change of a stored value, except two that no calculation reads and that are written at any moment (they would empty the kept results):
+  // the site event log, and the sync record of a key (RV_PREFIX), which is written a moment after each save.
   function _touchData(key) {
-    if (!_isEventKey(key)) _dataVer++;
+    if (!_isEventKey(key) && !String(key).startsWith(RV_PREFIX)) _dataVer++;
   }
   let _ready = false;
   let _usingFallback = false;

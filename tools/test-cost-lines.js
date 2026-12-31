@@ -161,6 +161,7 @@ vm.runInContext(
   fs.readFileSync(path.join(REPO, "computations", "cost-lines.js"), "utf8"),
   sb,
 );
+require('./estimate-percent-sandbox.js')(sb, REPO); // overhead and profit of a contractor quote (CQ-D1)
 vm.runInContext(
   cut(
     "app/energy-savings.js",

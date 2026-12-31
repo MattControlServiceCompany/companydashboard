@@ -429,7 +429,7 @@ async function runFeatures(context, partName) {
     dump('energy-savings-tab.txt', text);
     const annual = answer('measures.annual'), payback = answer('measures.payback');
     if (!hasAny(text, annual.strings)) problems.push('the tab lacks the annual savings ' + annual.strings[0]);
-    if (!hasAny(text, payback.strings.concat(['6 yr', '6.0 yr']))) problems.push('the tab lacks the payback ' + payback.strings[0] + ' years');
+    if (!hasAny(text, payback.strings)) problems.push('the tab lacks the payback ' + payback.strings[0] + ' years');
     if (!text.includes('Test Building 1') || !text.includes('$1,040') || !text.includes('$960')) problems.push('the tab lacks the building name or the two dollar lines of the measure ($1,040, $960)');
     return { ok: problems.length === 0, detail: problems.length ? problems.join(' ; ') : 'the Energy Savings tab shows the annual savings ' + annual.strings[0] + ' and payback ' + payback.strings[0] + ' years of the one measure' };
   });

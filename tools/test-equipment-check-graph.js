@@ -7,6 +7,7 @@ const assert = require('assert');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+require('vm').runInThisContext(require('fs').readFileSync(path.join(ROOT, 'lib', 'csv-parser.js'), 'utf8')); // csvCell, a global of the page
 const G = require(path.join(ROOT, 'app', 'equipment-check-graph.js'));
 
 let pass = 0;

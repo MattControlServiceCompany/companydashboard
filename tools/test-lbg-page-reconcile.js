@@ -23,7 +23,7 @@ const vm = require('vm');
 const path = require('path');
 
 const jsPath = process.argv[2] || path.join(__dirname, '..', 'app', 'energy-savings.js');
-const sandbox = { window: {}, calcDays: () => 30, console: { log() {}, warn() {}, error() {} } };
+const sandbox = { window: {}, calcDays: (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5), console: { log() {}, warn() {}, error() {} } };
 vm.createContext(sandbox);
 for (const lib of ['date-helpers.js', 'formatting.js', 'unit-conversion.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'lib', lib), 'utf8'), sandbox, { filename: lib });

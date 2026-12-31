@@ -39,6 +39,7 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
     projects: [{ id: 'p', savingsData: sd }],
     getProjSavingsData: () => sd,
     projHasContract: () => true,
+    _pricingDerivedMeasures: () => ({ rows: [] }),
     _pricingGetConfig: () => ({ hourlyRate: 100 }),
     sget: () => [],
     sset() {},
@@ -46,6 +47,7 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
   sb.window = sb;
   vm.createContext(sb);
   ['lib/date-helpers.js', 'lib/formatting.js', 'computations/rates.js', 'computations/cost-lines.js'].forEach((f) => vm.runInContext(read(f), sb));
+  require('./estimate-percent-sandbox.js')(sb, ROOT); // overhead and profit of a contractor quote (CQ-D1)
   const t = read('app/energy-savings.js');
   const a = t.indexOf('const RATE_WRITE_FIELDS');
   vm.runInContext(t.slice(a, t.indexOf('function _clMoney', a)), sb);
@@ -54,8 +56,10 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
   near(sb.getProjMatrixSavingsTotal('p'), 496, 0.000001, 'matrix project total = $496 (the unselected measure is out)');
   const c = sb.projCostSummary('p', measures.filter((m) => m.selected));
   near(c.gross, 1500, 0.000001, 'gross cost');
-  near(c.net, 1300, 0.000001, 'net cost');
-  near(c.years, 1300 / 496, 0.000001, 'payback = net / annual (simplePayback)');
+  // CQ-D1 (2026-12-31): the client pays the quote of $1,000 + 10% overhead + 30% profit = $1,430; with the parts of $500 the client cost is $1,930.
+  near(c.clientGross, 1930, 0.000001, 'client cost');
+  near(c.net, 1730, 0.000001, 'net cost = client cost - incentive of $200');
+  near(c.years, 1730 / 496, 0.000001, 'payback = net / annual (simplePayback)');
   // 2026-11-30: ONE owner of the hand-entered total (projMatrixSavings): the parts and the quarters foot to the same total.
   const owner = sb.projMatrixSavings('p', measures.filter((m) => m.selected !== false));
   near(owner.total, 496, 0.000001, 'owner total');

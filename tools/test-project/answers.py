@@ -182,7 +182,9 @@ for mid in meters:
     mv = sum(r['dollars'] for r in rows if r['meter'] == mid)
     add(f'sum.{mid}', f'Total savings of meter {mid} over 2026', 'sum of its meter-months (the Total row of the Meter Performance table)', mv, 'USD', 'cents', ['utility-meter-performance'], usd(mv, 2))
 
-# ---- measures: quarterly targets and payback (S5, S12): quantity x seasonal rate; summer = June to September; payback = net cost / annual savings ----
+# ---- measures: quarterly targets and payback (S5, S12): quantity x seasonal rate; summer = June to September; payback = client cost / annual savings;
+# CQ-D1 (2026-12-31): the client pays a contractor quote + overhead, then + profit on (quote + overhead); other cost lines count as they are.
+# The Test Project has its own Cost Estimate percentages: 12% overhead and 25% profit (part-audit.js, en_pricing_workbook_config) ----
 msr = seed['en_projects'][0]['savingsData']['measures'][0]
 def msr_month(mo):  # mo 0-11
     r = msr['rates']; summer = 5 <= mo <= 8
@@ -191,9 +193,9 @@ for qi, q in enumerate(QUARTERS):
     v = sum(msr_month(mo) for mo in range(qi * 3, qi * 3 + 3))
     add(f'target.{q}', f'Allocated target of {q} 2026 (measure dollars of its three months)', 'sum over months of kWh x seasonal kWh rate + therms x therm rate', v, 'USD', 'whole dollars', ['report-quarterly-pdf', 'report-quarterly-word'], usd(v, 0))
 annual = sum(msr_month(mo) for mo in range(12))
-cost_net = sum(c['amount'] for c in msr['costLines'])
+cost_net = sum(c['amount'] * (1.12 * 1.25 if c['kind'] == 'thirdParty' else 1) for c in msr['costLines'])
 add('measures.annual', 'Annual savings of the selected measure', 'sum of the 12 months', annual, 'USD', 'whole dollars', ['tab-savings'], usd(annual, 0))
-add('measures.payback', 'Simple payback of the measure', f'net cost {cost_net:,.0f} / annual savings {annual:,.0f}', cost_net / annual, 'years', '2 decimals', ['tab-savings'], num_str(cost_net / annual, 1) + num_str(cost_net / annual, 2))
+add('measures.payback', 'Simple payback of the measure', f'client cost {cost_net:,.0f} (quote + 12% overhead, then + 25% profit) / annual savings {annual:,.0f}', cost_net / annual, 'years', '2 decimals', ['tab-savings'], num_str(cost_net / annual, 1) + num_str(cost_net / annual, 2))
 
 # ---- BAS trend file planted by tools/section-s10-common.js trendCsv: 14 days from Monday 2026-02-02, one AHU, 15-minute rows ----
 # weekday (06:00-18:00 occupied): fan runs 05:00-20:00 = 3.0 h after hours; heating and cooling valves both 50 for 10:00-12:00 = 2.0 h;

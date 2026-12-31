@@ -1996,16 +1996,16 @@
   {
    "id": "measures.payback",
    "what": "Simple payback of the measure",
-   "formula": "net cost 12,000 / annual savings 2,000",
-   "value": 6.0,
+   "formula": "client cost 16,800 (quote + 12% overhead, then + 25% profit) / annual savings 2,000",
+   "value": 8.4,
    "unit": "years",
    "rounding": "2 decimals",
    "appears": [
     "tab-savings"
    ],
    "strings": [
-    "6.0",
-    "6.00"
+    "8.4",
+    "8.40"
    ]
   },
   {

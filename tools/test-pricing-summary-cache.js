@@ -193,6 +193,12 @@ async function run(dbSrc, peSrc) {
   if (sb.__builds === before) problems.push('a change of window._emActivePid did not recompute');
   // warm-up: after a change, the idle warm-up computes the summary; the next read builds no rows and equals the computed one
   DB.set('en_budget_synmatrix', DB.get('en_budget_synmatrix').map((m) => (m.id === 'b' ? Object.assign({}, m, { qty: 6 }) : m)));
+  // the sync record that the site writes a moment after the save is no data change: the counter stays (else each kept result is built again after every save)
+  const verOfSave = DB.dataVersion();
+  const markOfSave = JSON.stringify(DB.get('ch_rv::en_budget_synmatrix') || null);
+  for (let i = 0; i < 100 && JSON.stringify(DB.get('ch_rv::en_budget_synmatrix') || null) === markOfSave; i++) await new Promise((r) => setTimeout(r, 10));
+  if (JSON.stringify(DB.get('ch_rv::en_budget_synmatrix') || null) === markOfSave) problems.push('no sync record was written after the save: this check proves nothing');
+  if (DB.dataVersion() !== verOfSave) problems.push('the sync record of a save counted as a data change');
   sb._pricingKeepOff = false;
   sb._pricingWarmKeep(P);
   await new Promise((r) => setTimeout(r, 50));
@@ -250,8 +256,12 @@ async function run(dbSrc, peSrc) {
   t('MUTATION: a warm-up that computes nothing is caught', noWarm.length > 0, 'no problem found');
   const noWait = await run(dbSrc, peSrc.split('window.DB.hasPendingWrites()').join('false'));
   t('MUTATION: a warm-up that ignores a pending write is caught', noWait.length > 0, 'no problem found');
-  const evBump = await run(dbSrc.replace('if (!_isEventKey(key)) _dataVer++;', '_dataVer++;'), peSrc);
+  const BUMP = 'if (!_isEventKey(key) && !String(key).startsWith(RV_PREFIX)) _dataVer++;';
+  t('the line of app/db.js that counts a data change is found', dbSrc.split(BUMP).length === 2, 'the two mutations below change nothing');
+  const evBump = await run(dbSrc.replace(BUMP, 'if (!String(key).startsWith(RV_PREFIX)) _dataVer++;'), peSrc);
   t('MUTATION: a version bump for the site event log is caught', evBump.length > 0, 'no problem found');
+  const rvBump = await run(dbSrc.replace(BUMP, 'if (!_isEventKey(key)) _dataVer++;'), peSrc);
+  t('MUTATION: a version bump for the sync record of a key is caught', rvBump.length > 0, 'no problem found');
   if (noBump.length) console.log('     (no-bump build: ' + noBump.join(' | ') + ')');
   process.exit(failed ? 1 : 0);
 })().catch((e) => {

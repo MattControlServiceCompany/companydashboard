@@ -360,10 +360,6 @@
   }
 
   // ---- the CSV of the drawn points ---------------------------------------------------------------------------------------------------------------------------
-  function csvCell(value) {
-    var text = String(value === null || value === undefined ? '' : value);
-    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
-  }
   function pad2(n) {
     return n < 10 ? '0' + n : '' + n;
   }
@@ -376,7 +372,7 @@
     var ext = extentOf(points);
     return ext ? Check.periodText(ext.first, ext.last, now).text.replace(/ \([^)]*\)$/, '') : 'no time';
   }
-  /** One row for each sample time inside the window (local time of this computer), one column for each point; an empty cell = that point has no sample at that time. */
+  /** The cells are written by csvCell (lib/csv-parser.js, the one CSV cell writer). One row for each sample time inside the window (local time of this computer), one column for each point; an empty cell = that point has no sample at that time. */
   function csvText(points, t0, t1) {
     var times = {};
     points.forEach(function (point) {
@@ -385,7 +381,7 @@
     });
     var order = Object.keys(times).map(Number).sort(function (a, b) { return a - b; });
     var cursor = points.map(function () { return 0; });
-    var lines = [['Time'].concat(points.map(function (point) { return (point.unitLabel ? point.unitLabel + ' ' : '') + point.name; })).map(csvCell).join(',')];
+    var lines = [['Time'].concat(points.map(function (point) { return (point.unitLabel ? point.unitLabel + ' ' : '') + point.name; })).map(function (cell) { return csvCell(cell); }).join(',')];
     order.forEach(function (when) {
       var cells = [stamp(when)];
       points.forEach(function (point, pi) {
@@ -393,7 +389,7 @@
         while (cursor[pi] < t.length && t[cursor[pi]] < when) cursor[pi]++;
         cells.push(cursor[pi] < t.length && t[cursor[pi]] === when ? point.y[cursor[pi]] : '');
       });
-      lines.push(cells.map(csvCell).join(','));
+      lines.push(cells.map(function (cell) { return csvCell(cell); }).join(','));
     });
     return lines.join('\r\n') + '\r\n';
   }

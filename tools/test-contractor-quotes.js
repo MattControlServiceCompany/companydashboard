@@ -135,6 +135,7 @@ vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'date-helpers.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'formatting.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'computations', 'cost-lines.js'), 'utf8'), sb);
+require('./estimate-percent-sandbox.js')(sb, REPO); // overhead and profit of a contractor quote (CQ-D1)
 vm.runInContext(cut('app/energy-savings.js', '// ── Cost lines and payback (Phase 7', 'function msrCostRefresh'), sb);
 vm.runInContext(cut('app/pricing-estimator.js', 'function _pricingSelectedMeasures', 'function _pricingGetBudget'), sb);
 {
