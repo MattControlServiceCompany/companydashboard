@@ -1163,6 +1163,9 @@
     var rows = read.rows;
     rows.forEach(function (r, i) {
       if (r.slot || r.below || !r.value.raw) return;
+      // C2 (2026-12-30): a row with no letter in its label and no valid amount is a stray mark ("[55" beside the bill offset), not
+      // a printed line: the order rule never makes a Parallel Generation Credit slot out of it.
+      if (!r.value.ok && !/[A-Za-z]/.test(r.labelText)) return;
       var above = -1,
         below = order.length;
       for (var a = i - 1; a >= 0; a--)
@@ -2392,6 +2395,7 @@
     sumGroups: sumGroups,
     sumHolds: sumHolds,
     kindOfBand: kindOfBand,
+    kindsByOrder: kindsByOrder,
     rereadCrop: rereadCrop,
     readBestPass: readBestPass,
     readPage: readPage,

@@ -2523,6 +2523,14 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.30.529', date: '2026-12-30', title: 'Bill reader: wrong values are held, not saved',
+    items: [
+      { type: 'fix', text: 'PDF / OCR: an electric bill is held for review when its meter reads, difference, multiplier and kWh do not agree with each other. The message names the printed numbers.' },
+      { type: 'changed', text: 'PDF / OCR: on a City water, sewer and gas bill, billing dates are never copied from another bill of the file. A bill whose dates do not read is held.' },
+      { type: 'fix', text: 'PDF / OCR: a kWh value that the meter rows prove is no longer replaced by a value from the charge lines.' },
+      { type: 'fix', text: 'PDF / OCR: a summary page with no details is listed as a page, not made into a bill.' },
+      { type: 'changed', text: 'PDF / OCR: a bill is no longer held only because a customer name or an address has another spelling on another bill. The difference is shown on the bill.' },
+    ] },
   { v: 'v2026.12.30.528', date: '2026-12-30', title: 'Equipment Check: one page for what is not working right',
     items: [
       { type: 'new', text: 'Equipment Check: every unit of a project in one tree, with one list of problems: what is wrong, the measured value, what it should be, since when, and what to do.' },

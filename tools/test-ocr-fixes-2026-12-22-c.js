@@ -57,7 +57,8 @@ const byCommodity = (bills, c) => bills.find((b) => b.Commodity === c);
   });
   const cw = byCommodity(credit, 'Water');
   check('d1: credit meter: water usage is the sum -34430 (credit meter -71070)', cw && Number(cw.WaterUsage) === -34430, J(cw && cw.WaterUsage));
-  check('d1: the reads stay as printed (start 6871100, end 6800030)', cw && cw.StartRead === 6871100 && cw.EndRead === 6800030, J(cw && [cw.StartRead, cw.EndRead]));
+  // 2026-12-30 (C5): two meters, two pairs of reads: the sum shows none of them, each meter keeps its own
+  check('d1: the reads stay as printed per meter (start 6871100, end 6800030)', cw && !cw.StartRead && !cw.EndRead && cw._meterReads && cw._meterReads.some((m) => m.start === 6871100 && m.end === 6800030), J(cw && [cw.StartRead, cw.EndRead, cw._meterReads]));
   const cs = byCommodity(credit, 'Sewer');
   check('d1: sewer without printed usage next to a credit water usage is held, not copied and not 0', cs && heldWith(cs, 'sewer usage is not proved'), J(cs && [cs.SewerUsage, cs._gateReasons]));
   // the same line with a positive charge is a column mix-up: reads put in order as before, usage as before
